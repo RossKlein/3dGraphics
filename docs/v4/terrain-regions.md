@@ -76,9 +76,9 @@ Regions are computed separately and must fit together exactly:
 | Layer | Does |
 |---|---|
 | `HillLayer` | hills, flatter near the sea |
-| `MountainLayer` | ridges, spurs and terraces on top |
+| `MountainLayer` | ridges as chains of summits, side ridges and gullies on top |
 | `SeaFloorLayer` | the sea bed and reefs, where there is no land |
-| `CliffLayer` | coastal cliffs, bare rock, fallen boulders |
+| `CliffLayer` | the banks of the coastal cliffs, and where rock is bare |
 | `SoilLayer` | colour, from biome, height and cliffs |
 
 Tiles of one level always meet: the result does not depend on which tile asks. `SurfaceTest` checks that.
@@ -94,7 +94,6 @@ apart would be hit or missed by chance, which looks like saw teeth. Smoothing af
 |---|---|
 | How much of a feature this size still shows? | all of it from 4 points across, nothing below 2 |
 | How wide must a wall be? | at least 2 points |
-| How far does a hard cell border blend? | one point either side; not at all on level 0 |
 | How round is a crest? | about 3 points |
 
 - Whatever fades must fade to its **average**, not to zero, or cliffs and mountains shrink with distance.
@@ -104,22 +103,52 @@ apart would be hit or missed by chance, which looks like saw teeth. Smoothing af
 Computing a place once per level costs little: every tile has 64 x 64 points, and each level up covers four times the ground. All levels
 together are at most a third more work than the finest alone.
 
-**Cliffs** (`CliffLayer`) are a line, not a height to blend: 16 m cells would turn a wall into a ramp. Each point gets its distance behind the
-foot of the cliff. In front of it nothing changes; behind it the rock starts at once.
-- The line runs at the water for sea cliffs, at the back of the beach for beach cliffs, and curves from one to the other.
-- Four characters change gradually along the coast: sheer wall, ribbed wall, stepped wall, craggy slope.
-- Height goes up to 78 m, less on craggy slopes and where the cliff runs out. The rim has spikes and notches, and rock lies fallen at the foot.
+**The grid only carries shapes it can hold.** A height grid cannot show a wall or a sharp edge without turning it into
+saw teeth, and has one height per spot. So the ground is smooth at 1 m, at most about 70 degrees but for small spots,
+with rounded crests. Rocks placed on it are to make the cliffs, the rubble and everything else finer than about 40 m.
+`SurfaceProbe`, from `Surface.probe`, tells whoever places them about single points.
 
-**Rock uses its own noise** (`RockNoise`), because smooth noise looks soft:
+**Cliffs** (`CliffLayer`) are a line, not a height to blend: 16 m cells would turn them into a ramp. Each point gets its
+distance behind the foot of the cliff. In front of it nothing is raised; behind it rises an S-shaped bank with a rounded
+foot and rim.
+- The line runs at the water for sea cliffs, at the back of the beach for beach cliffs, and curves from one to the other.
+- Four characters change gradually along the coast: sheer, ribbed, stepped with two ledges, craggy slope.
+- Height goes up to 78 m, less on craggy slopes and where the cliff runs out. Headlands, buttresses, ribs and gullies
+  shape the line, and the top stands higher or lower from block to block.
+- The shore distance and cliff strength are splines over the cells, or every cell border would fold the bank.
+
+**Shapes come from `RockNoise`**, whose edges are as sharp as points can hold:
 
 | Noise | Shape | Used for |
 |---|---|---|
-| `crease` | `1 - abs(n)`: a sharp crest wherever the noise passes zero; small ones sit mostly on big ones | ribs, gullies, spikes, mountain ridges |
-| `cells` | flat patches with hard borders | headlands, buttresses, cracks, boulders, terraces |
+| `crease` | `1 - abs(n)` with a rounded crest; small ones sit mostly on big ones | ribs, gullies, mountain ridges and spurs |
+| `blocks` | irregular blocks that slope into each other | headlands, buttresses |
 
-To tune cliffs, change the numbers in `CliffLayer`: each idea is one short method. Colours are in `Palette`.
+To tune cliffs, change the numbers in `CliffLayer`: each idea is one short method. Colours are in `Palette`; the colour
+of rock is in `res/shaders/common/rock.glsl`.
 
-The ground has one height per spot, so rock can be vertical but never lean out.
+## Rocks
+
+The sixth stage of the pipeline, in `world/terrain/placement/`. `RockPlacer` puts copies of the world's rocks (`RockCatalog`)
+on one square of ground at a time, one size at a time, from single points of the surface. A square follows from the seed
+and its key alone, so it can be made on any worker, dropped and made again. `TerrainStreamer` asks for the squares within
+each size's reach, and `RockFeature` draws them instanced.
+
+Spots lie on a jittered grid, closer together by area where the ground is steep. Each rule decides for itself what goes
+on a spot:
+
+| Rule | Puts |
+|---|---|
+| `SteepRule` | walls of upright rock on steep coasts, outcrops along gentler banks |
+| `MountainRule` | all rock of mountains: walls of the largest rocks along bed levels of the flanks, broad clusters on summits, fallen rock only low down |
+| `RimRule` | broken rims and outcrops set back behind them |
+| `RubbleRule` | fallen rock below steep ground, and where a wall runs out |
+| `ShoreRule` | groups of boulders along the water |
+| `StackRule` | sea stacks off some headlands |
+| `FieldRule` | rare lone boulders and small groups on hills |
+
+Bare rock in the ground itself is the surface's decision (`CliffLayer` on coasts, `MountainLayer` on steep slopes and
+crests), and the terrain fragment shader draws it.
 
 ## Looking at a world
 

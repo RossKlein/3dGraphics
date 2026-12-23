@@ -1,0 +1,255 @@
+package Ross.Modules.world.terrain.placement;
+
+import Ross.Modules.rock.RockKind;
+import Ross.Modules.rock.RockSettings;
+
+import java.util.List;
+
+import static Ross.Modules.world.terrain.noise.Curves.smoothstep;
+
+/**
+ * What the rules share: which rock of the library to take, how to turn it, how to set it in the ground and how much
+ * soil lies against it.
+ *
+ * <p>A rock is taken to be an ellipsoid inside the box its settings promise, standing on the middle of the bottom of
+ * that box as its mesh does. Its middle is put straight above or below the spot, so that it stays in the spot's square.
+ */
+final class Laying {
+
+    /** Metres over which stretches of another style than the world's usual one come and go, and how rare they are. */
+    private static final double STYLE_SIZE = 600, OTHER_STYLE = 0.68;
+    /** Metres over which the common lean of the layers changes, and the most it is, as a rise per metre. */
+    private static final double LEAN_SIZE = 350, LEAN = 0.14;
+    /** The share of the soil's full amount that still lies on rocks on sheer ground. */
+    private static final double SHEER_SOIL = 0.25;
+    /** The rise per metre of the normal's level part from which soil no longer follows the slope of the ground. */
+    private static final double SHEER = 0.64;
+    /** Degrees of slope from which a mountain is bare rock, so that no soil lies on the rocks there either. */
+    private static final double BARE_MOUNTAIN = 33;
+    /** Where the lower front edge of a built rock is looked at, in half widths, heights and depths. */
+    private static final double EDGE_OUT = 0.9, EDGE_LOW = 0.85, EDGE_FRONT = 0.8;
+    /** Half heights a rock may be let down to bury that edge. */
+    private static final double MOST_LET_DOWN = 1.3;
+    /** Metres across from which a rock is too broad for soil to be painted up to a plane. */
+    private static final double BROAD = 60;
+    /** How much soil lies on an outcrop. */
+    private static final double OVERGROWN = 0.75;
+    /** Rocks whose tops are lower than this never show. */
+    private static final double DEEPEST = -6;
+    /**
+     * Share of its thickness by which every rock reaches into the ground, however the ground curves, and the least in
+     * metres: a mesh does not fill its box, so small rocks need more than their share.
+     */
+    private static final double GRIP = 0.4, LEAST_GRIP = 0.3;
+
+    private Laying() { }
+
+    /** Half the width, height and depth of a rock's mesh in metres, about. */
+    static double[] half(RockKind kind) {
+        RockSettings settings = kind.settings();
+        double s = settings.size() / 2;
+        double tall = settings.body().tall(), deep = settings.body().deep();
+        return switch (kind.form()) {
+            case FACE    -> new double[] {1.45 * s, s, 0.7 * s};
+            case CLUSTER -> new double[] {0.8 * s, 0.7 * s, 0.75 * s};
+            case SLAB    -> new double[] {s, 0.85 * s * tall, s * deep};
+            case BROKEN  -> new double[] {s, s * tall, s * deep};
+            case BOULDER, TALL -> new double[] {0.92 * s, 0.88 * s * tall, 0.92 * s * deep};
+        };
+    }
+
+    /**
+     * One of the rocks of the spot's size, in the style of its stretch of land.
+     *
+     * @param weights how much each {@link RockKind.Form} is wanted, by ordinal; forms a size does not have are left out
+     * @param n       which random number of the spot to use
+     */
+    static RockKind pick(Spot spot, double[] weights, int n) {
+        List<RockKind> group = spot.catalog.kinds(spot.size, style(spot));
+        int[] count = new int[weights.length];
+        for (RockKind kind : group) count[kind.form().ordinal()]++;
+        double total = 0;
+        for (int form = 0; form < weights.length; form++) if (count[form] > 0) total += weights[form];
+
+        double left = spot.random(n) * total;
+        for (RockKind kind : group) {
+            int form = kind.form().ordinal();
+            left -= weights[form] / count[form];
+            if (left < 0) return kind;
+        }
+        return group.get(group.size() - 1);
+    }
+
+    /** The world's lead style on most stretches; chosen by place and not by rock, so that a cliff is of one stone. */
+    private static RockKind.Style style(Spot spot) {
+        RockKind.Style lead = spot.catalog.character().lead();
+        RockKind.Style[] styles = RockKind.Style.values();
+        for (int other = 1; other < styles.length; other++) {
+            if (Hash.noise(spot.seed, other, spot.x, spot.z, STYLE_SIZE) > OTHER_STYLE + 0.06 * other) {
+                return styles[(lead.ordinal() + other) % styles.length];
+            }
+        }
+        return lead;
+    }
+
+    /**
+     * From the mesh to the world: first turned about its upright axis, then tipped so that up comes to
+     * {@code (upX, 1, upZ)}.
+     *
+     * @param heading angle about the upright axis that the front (+z) faces, 0 towards +z
+     */
+    static double[] turn(double heading, double upX, double upZ) {
+        double length = Math.sqrt(upX * upX + 1 + upZ * upZ);
+        // half way between straight up and the wanted up, which turns one into the other
+        double ax = upZ / length, az = -upX / length, aw = 1 + 1 / length;
+        double norm = Math.sqrt(ax * ax + az * az + aw * aw);
+        ax /= norm;
+        az /= norm;
+        aw /= norm;
+        double by = Math.sin(heading / 2), bw = Math.cos(heading / 2);
+        return new double[] {ax * bw - az * by, aw * by, ax * by + az * bw, aw * bw};
+    }
+
+    /**
+     * A turn for a rock that belongs to the bedrock: front down the slope, layers near level, leaning as all rocks
+     * around it do.
+     *
+     * @param yaw    most radians that the front strays from downhill
+     * @param follow share of the way from upright to the ground's normal
+     * @param out    further lean down the slope, as a rise per metre
+     */
+    static double[] bedded(Spot spot, double yaw, double follow, double out, int n) {
+        double level = Math.sqrt(spot.nx * spot.nx + spot.nz * spot.nz);
+        double downX = level > 1e-3 ? spot.nx / level : 0, downZ = level > 1e-3 ? spot.nz / level : 1;
+        double heading = Math.atan2(downX, downZ) + yaw * (2 * spot.random(n) - 1);
+        double tip = Math.tan(follow * Math.acos(spot.ny));
+        double leanX = LEAN * (2 * Hash.noise(spot.seed, 11, spot.x, spot.z, LEAN_SIZE) - 1);
+        double leanZ = LEAN * (2 * Hash.noise(spot.seed, 12, spot.x, spot.z, LEAN_SIZE) - 1);
+        return turn(heading, leanX + downX * (tip + out), leanZ + downZ * (tip + out));
+    }
+
+    /** A turn for a rock that has fallen: any heading, tipped up to {@code tip} radians any way. */
+    static double[] fallen(Spot spot, double tip, int n) {
+        double angle = 2 * Math.PI * spot.random(n), amount = Math.tan(tip * spot.random(n + 1));
+        return turn(2 * Math.PI * spot.random(n + 2), amount * Math.cos(angle), amount * Math.sin(angle));
+    }
+
+    /**
+     * Sets a rock into the ground at the spot and adds it, unless nothing of it would ever be seen.
+     *
+     * @param hidden share of the rock's thickness, measured along the ground's normal, that is below the ground
+     */
+    static void lay(Spot spot, RockKind kind, double[] turn, double scale, double hidden, List<PlacedRock> out) {
+        set(spot, kind, turn, scale, middle(spot, kind, turn, scale, hidden), soil(spot), out);
+    }
+
+    /** As {@link #lay}, for an outcrop that the soil has grown over wherever it is not too steep for it. */
+    static void layOvergrown(Spot spot, RockKind kind, double[] turn, double scale, double hidden,
+                             List<PlacedRock> out) {
+        int soil = spot.sandy || spot.height < 0.4 ? soil(spot) : RockPacking.soil(spot.soil, OVERGROWN);
+        set(spot, kind, turn, scale, middle(spot, kind, turn, scale, hidden), soil, out);
+    }
+
+    /**
+     * Adds a rock built into a flank, with its middle at {@code x, middle, z}. It is let down until the whole of its
+     * lower front edge is in the ground, so that nothing of it hangs, and left out if that would bury it or if the ground
+     * does not stand behind it.
+     */
+    static void build(Spot spot, RockKind kind, double[] turn, double scale, double x, double middle, double z,
+                      List<PlacedRock> out) {
+        double[] half = half(kind);
+        double[] back = rotate(turn, 0, 0, -half[2] * scale);
+        // on a crest it would stand free, seen from behind
+        if (spot.ground.height(x + back[0], z + back[2]) < middle) return;
+        double hanging = 0;
+        for (int side = -2; side <= 2; side++) {
+            double[] edge = rotate(turn, side * EDGE_OUT / 2 * half[0] * scale, -EDGE_LOW * half[1] * scale,
+                    EDGE_FRONT * half[2] * scale);
+            hanging = Math.max(hanging, middle + edge[1] - spot.ground.height(x + edge[0], z + edge[2]));
+        }
+        if (hanging > MOST_LET_DOWN * half[1] * scale) return;
+        double[] up = rotate(turn, 0, half[1] * scale, 0);
+        out.add(new PlacedRock(kind, x - up[0], middle - hanging - up[1], z - up[2], turn, scale, soil(spot)));
+    }
+
+    /** The height of the middle of a rock of which the share {@code hidden} is below the ground. */
+    private static double middle(Spot spot, RockKind kind, double[] turn, double scale, double hidden) {
+        double thick = thickness(spot, half(kind), turn, scale);
+        // straight up or down by this much is along the normal by the wanted depth, and keeps the middle on the spot
+        return spot.height + thick * (1 - 2 * hidden) / Math.max(spot.ny, 0.4);
+    }
+
+    /**
+     * Stands a rock upright on a bank, so that its front comes out of the slope as a sheer face and rocks further up
+     * stand on it like the next course of a wall.
+     *
+     * @param raised how far its top is above the ground at the spot, in half heights
+     */
+    static void stand(Spot spot, RockKind kind, double[] turn, double scale, double raised, List<PlacedRock> out) {
+        double[] half = half(kind);
+        double hy = half[1] * scale;
+        // no higher than the rim behind it, or the cliff would grow a parapet
+        double rim = spot.heightUphill(Math.min(Spot.FOOT_REACH, 2 * half[2] * scale + 4));
+        double top = Math.min(spot.height + raised * hy, rim + 0.2 * hy);
+        set(spot, kind, turn, scale, top - hy, soil(spot), out);
+    }
+
+    /** Half of how thick a rock is across the ground at the spot. */
+    private static double thickness(Spot spot, double[] half, double[] turn, double scale) {
+        double[] m = rotate(inverse(turn), spot.nx, spot.ny, spot.nz);
+        return scale * Math.sqrt(sq(m[0] * half[0]) + sq(m[1] * half[1]) + sq(m[2] * half[2]));
+    }
+
+    /** Adds the rock with its middle at the height {@code middle}, or lower if the ground would not hold it there. */
+    static void set(Spot spot, RockKind kind, double[] turn, double scale, double middle, int soil,
+                    List<PlacedRock> out) {
+        double[] half = half(kind);
+        double hx = half[0] * scale, hy = half[1] * scale, hz = half[2] * scale;
+        double[] m = rotate(inverse(turn), spot.nx, spot.ny, spot.nz);
+        double thick = thickness(spot, half, turn, scale);
+
+        // ground that curves away may leave a rock set this way in the air: its deepest point must be in the ground
+        double[] deep = rotate(turn, -m[0] * hx * hx / thick, -m[1] * hy * hy / thick, -m[2] * hz * hz / thick);
+        double[] bottom = rotate(turn, 0, -hy, 0);
+        double sunk = Math.max(spot.ground.height(spot.x + deep[0], spot.z + deep[2]) - (middle + deep[1]),
+                spot.ground.height(spot.x + bottom[0], spot.z + bottom[2]) - (middle + bottom[1]));
+        double needed = Math.max(LEAST_GRIP, GRIP * Math.min(thick, hy));
+        if (sunk < needed) middle -= needed - sunk;
+
+        if (middle + hy < DEEPEST || middle + Math.max(hy, thick) < spot.height - 0.2 * thick) return;
+
+        double[] up = rotate(turn, 0, hy, 0);
+        out.add(new PlacedRock(kind, spot.x - up[0], middle - up[1], spot.z - up[2], turn, scale, soil));
+    }
+
+    /**
+     * Whether the ground at a spot is so steep that soil cannot be painted up to the plane that touches it: the ground
+     * soon curves away below such a plane and would leave sheets of soil standing on the rock.
+     */
+    static boolean sheer(Spot spot) {
+        return spot.nx * spot.nx + spot.nz * spot.nz > SHEER * SHEER || bareMountain(spot);
+    }
+
+    private static boolean bareMountain(Spot spot) {
+        // under the largest rocks no plane follows the ground, whatever its slope
+        return spot.mountain > SteepRule.MOUNTAIN && (spot.slope > BARE_MOUNTAIN || spot.size.metres > BROAD);
+    }
+
+    private static double[] inverse(double[] q) { return new double[] {-q[0], -q[1], -q[2], q[3]}; }
+
+    static double[] rotate(double[] q, double x, double y, double z) {
+        double tx = 2 * (q[1] * z - q[2] * y), ty = 2 * (q[2] * x - q[0] * z), tz = 2 * (q[0] * y - q[1] * x);
+        return new double[] {x + q[3] * tx + q[1] * tz - q[2] * ty,
+                             y + q[3] * ty + q[2] * tx - q[0] * tz,
+                             z + q[3] * tz + q[0] * ty - q[1] * tx};
+    }
+
+    /** None on sand and under water, where rock ends in a hard line, and little on sheer faces. */
+    static int soil(Spot spot) {
+        if (spot.sandy || spot.height < 0.4 || bareMountain(spot)) return RockPacking.soil(spot.soil, 0);
+        double amount = 0.35 + 0.55 * spot.random(31);
+        return RockPacking.soil(spot.soil, amount * (SHEER_SOIL + (1 - SHEER_SOIL) * smoothstep(0.35, 0.75, spot.ny)));
+    }
+
+    private static double sq(double v) { return v * v; }
+}

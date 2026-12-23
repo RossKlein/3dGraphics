@@ -1,5 +1,6 @@
 package Ross.Instance;
 
+import Ross.Instance.features.rocks.RockFeature;
 import Ross.Instance.features.rocks.RockGalleryFeature;
 import Ross.Instance.features.sea.SeaRenderer;
 import Ross.Instance.features.sky.SkyRenderer;
@@ -8,14 +9,25 @@ import Ross.Instance.features.terrain.TerrainFeature;
 import Ross.Modules.config.SceneConfig;
 import Ross.Modules.math.Vec3f;
 import Ross.Modules.render.GodRaysPass;
-import Ross.Modules.rock.RockSettings;
+import Ross.Modules.rock.RockCatalog;
+import Ross.Modules.rock.RockKind;
+import Ross.Modules.rock.RockSize;
 import Ross.Modules.scene.SceneDefinition;
 import Ross.Modules.scene.SceneFeature;
 import Ross.Modules.view.FreeFly;
 import Ross.Modules.view.Orbit;
+import Ross.Modules.world.terrain.TerrainPipeline;
+import Ross.Modules.world.terrain.region.Region;
+import Ross.Modules.world.terrain.region.RegionCoord;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
+import java.util.stream.Stream;
 
 /**
  * The worlds that can be loaded. Adding one means adding a recipe here and an entry
@@ -24,15 +36,116 @@ import java.util.List;
  */
 public final class Worlds {
 
-    public static final SceneDefinition OVERWORLD = new SceneDefinition(
-            "overworld",
-            SceneConfig.OVERWORLD,
-            settings -> new FreeFly(SceneConfig.OVERWORLD.flySpeed(), settings.mouseSensitivity()),
-            () -> List.of(
-                    SceneFeature.drawing(new SkyRenderer()),
-                    new TerrainFeature(SceneConfig.OVERWORLD),
-                    SceneFeature.drawing(new SeaRenderer())),
-            () -> List.of(new GodRaysPass()));
+    /** The overworld of the usual seed. */
+    public static final SceneDefinition OVERWORLD = overworld(SceneConfig.OVERWORLD.seed());
+
+    /**
+     * The overworld made from {@code seed}. The usual seed starts in its usual place; for any other a place is looked
+     * for before the world is loaded, the same one every time.
+     */
+    public static SceneDefinition overworld(long seed) {
+        if (seed == SceneConfig.OVERWORLD.seed()) return overworld(SceneConfig.OVERWORLD);
+
+        SceneConfig config = SceneConfig.OVERWORLD.withSeed(seed);
+        return new SceneDefinition(
+                "overworld",
+                config,
+                settings -> new FreeFly(config.flySpeed(), settings.mouseSensitivity()),
+                List::of,
+                List::of,
+                cancelled -> overworld(config.withStartPosition(startPlace(seed, cancelled))));
+    }
+
+    private static SceneDefinition overworld(SceneConfig config) {
+        return new SceneDefinition(
+                "overworld",
+                config,
+                settings -> new FreeFly(config.flySpeed(), settings.mouseSensitivity()),
+                () -> overworldFeatures(config),
+                () -> List.of(new GodRaysPass()));
+    }
+
+    /** New each time. The rocks lie where the ground's streaming has them placed, so they share its store. */
+    private static List<SceneFeature> overworldFeatures(SceneConfig config) {
+        TerrainFeature terrain = new TerrainFeature(config);
+        return List.of(
+                SceneFeature.drawing(new SkyRenderer()),
+                terrain,
+                new RockFeature(terrain.rocks(), terrain.rockTiles()),
+                SceneFeature.drawing(new SeaRenderer()));
+    }
+
+    // ---- Where to start in an overworld ------------------------------------
+
+    /** Regions searched in this order, until one of them offers a good enough view. */
+    private static final List<RegionCoord> SEARCHED = List.of(
+            new RegionCoord(0, 0), new RegionCoord(-1, 0), new RegionCoord(0, -1), new RegionCoord(-1, -1),
+            new RegionCoord(1, 0), new RegionCoord(0, 1), new RegionCoord(1, -1), new RegionCoord(-1, 1),
+            new RegionCoord(1, 1));
+
+    /** How far the view reaches that is judged, and the margin that keeps it inside one region, in region cells. */
+    private static final int VIEW = 40;
+
+    /** A view with this much cliff in it, as {@link #cliffAhead} counts, is not worth looking further for. */
+    private static final float GOOD_VIEW = 50f;
+
+    /** Above the sea: well clear of the water, and low enough that cliffs still stand up against the sky. */
+    private static final float START_HEIGHT = 90f;
+
+    /**
+     * A place over open water with as much coastal cliff as possible ahead of it, which for a camera that has not
+     * turned yet is towards -z. Takes up to a few seconds, so it belongs on a worker.
+     *
+     * @return the place, or null if cancelled
+     */
+    private static Vec3f startPlace(long seed, BooleanSupplier cancelled) {
+        TerrainPipeline pipeline = new TerrainPipeline(seed);
+        Vec3f best      = null;
+        Vec3f overLand  = null;
+        float bestScore = -1f;
+        for (RegionCoord where : SEARCHED) {
+            Region region = pipeline.region(where, cancelled);
+            if (region == null) return null;
+            for (int z = VIEW + 8; z < RegionCoord.CELLS; z += 12) {
+                for (int x = VIEW; x < RegionCoord.CELLS - VIEW; x += 12) {
+                    // At least 100 m of water all round, so that nothing stands right in front of the camera.
+                    if (region.shoreDistance(x, z) > -100f) continue;
+                    float score = cliffAhead(region, x, z);
+                    if (score > bestScore) {
+                        bestScore = score;
+                        best      = place(region, x, z, START_HEIGHT);
+                    }
+                }
+            }
+            if (bestScore >= GOOD_VIEW) return best;
+            if (overLand == null) {
+                int middle = RegionCoord.CELLS / 2;
+                // Generous, because a region only knows the rough height.
+                overLand = place(region, middle, middle, region.height(middle, middle) + 150f);
+            }
+        }
+        return best != null ? best : overLand;
+    }
+
+    /** The strength of the coastal cliffs in the wedge ahead of a cell, near and central ones counting for more. */
+    private static float cliffAhead(Region region, int x, int z) {
+        float sum = 0f;
+        for (int ahead = 8; ahead <= VIEW; ahead += 2) {
+            float nearness = 1f - ahead / (1.5f * VIEW);
+            for (int side = -ahead * 3 / 4; side <= ahead * 3 / 4; side += 2) {
+                if ((region.flags(x + side, z - ahead) & (Region.SEA_CLIFF | Region.BEACH_CLIFF)) != 0) {
+                    float central = 1f - Math.abs(side) / (float) ahead;
+                    sum += nearness * central * region.cliffStrength(x + side, z - ahead);
+                }
+            }
+        }
+        return sum;
+    }
+
+    private static Vec3f place(Region region, int x, int z, float height) {
+        return new Vec3f((region.firstCellX + x) * (float) RegionCoord.CELL_SIZE, height,
+                         (region.firstCellZ + z) * (float) RegionCoord.CELL_SIZE);
+    }
 
     public static final SceneDefinition TEAPOT = new SceneDefinition(
             "teapot",
@@ -54,17 +167,42 @@ public final class Worlds {
 
     private Worlds() { }
 
-    /** A row of six stacks in each style, then a row of smaller rocks to lie around them. */
-    private static List<RockSettings> galleryRocks() {
-        List<RockSettings> styles = List.of(RockSettings.LAYERED, RockSettings.WORN, RockSettings.COLUMNS);
-        List<RockSettings> rocks  = new ArrayList<>();
-        for (RockSettings style : styles) {
-            for (int seed = 1; seed <= 6; seed++) rocks.add(style.withSeed(seed));
-        }
-        for (RockSettings style : styles) {
-            rocks.add(style.withShape(RockSettings.Shape.BOULDER).withSize(16).withSeed(7));
-            rocks.add(style.withShape(RockSettings.Shape.OUTCROP).withSeed(8));
-        }
+    /** Any seed; this one shows a good spread. */
+    private static final long GALLERY_SEED = 12345;
+
+    /**
+     * About a hundred of one world's rocks, smallest first. Each size is taken in turn from every form and style, so
+     * that neighbours differ.
+     */
+    private static List<RockKind> galleryRocks() {
+        RockCatalog catalog = new RockCatalog(GALLERY_SEED);
+        List<RockKind> rocks = new ArrayList<>();
+        addRocks(rocks, catalog, RockSize.SMALL, 30);
+        addRocks(rocks, catalog, RockSize.MEDIUM, 33);
+        addRocks(rocks, catalog, RockSize.LARGE, 27);
+        addRocks(rocks, catalog, RockSize.HUGE, 12);
+        addRocks(rocks, catalog, RockSize.COLOSSAL, 6);
         return rocks;
+    }
+
+    private static void addRocks(List<RockKind> rocks, RockCatalog catalog, RockSize size, int count) {
+        RockKind.Style[] styles = RockKind.Style.values();
+        // one queue per form and style
+        Map<RockKind.Form, List<Deque<RockKind>>> queues = new EnumMap<>(RockKind.Form.class);
+        for (int s = 0; s < styles.length; s++) {
+            for (RockKind kind : catalog.kinds(size, styles[s])) {
+                queues.computeIfAbsent(kind.form(), form -> Stream.<Deque<RockKind>>generate(ArrayDeque::new)
+                        .limit(styles.length).toList()).get(s).add(kind);
+            }
+        }
+        List<RockKind.Form> forms = List.copyOf(queues.keySet());
+        for (int i = 0, taken = 0; taken < count && i < count * 4; i++) {
+            // the style moves on one step more than the form each round, so that all pairs come up
+            RockKind kind = queues.get(forms.get(i % forms.size())).get((i + i / forms.size()) % styles.length).poll();
+            if (kind != null) {
+                rocks.add(kind);
+                taken++;
+            }
+        }
     }
 }

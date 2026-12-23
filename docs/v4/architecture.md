@@ -176,6 +176,10 @@ Added with one line in a recipe in `Instance/Worlds.java`. Removing the line rem
 
 Everything allocated is recorded in the scene's `GpuScope`, so features cannot leak it.
 
+`MeshPool` and `InstanceBuffer` exist, and so far serve the rocks: `RockRenderer` keeps every level of detail of every
+rock in one pool, and writes the instances and indirect draw commands of each frame into an `InstanceBuffer`. Which rocks
+lie where is the rock stage of the terrain pipeline (`terrain-regions.md`), streamed by `TerrainStreamer` with the tiles.
+
 **Shaders - `ShaderLibrary`** (Renderer)
 - Exists today: `ShaderDefines` passes Java constants to a shader, and `#include "common/atmosphere.glsl"` shares GLSL
 - Exists today: one `FrameData` uniform block (camera, sun, haze, time) at binding 0. A shader that includes
