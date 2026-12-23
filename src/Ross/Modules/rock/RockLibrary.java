@@ -31,28 +31,26 @@ public final class RockLibrary {
     /** Share of the volume of the finest level that a further level may be off by. */
     private static final double VOLUME_PLAY = .19;
     /** Faces that meet at more than this angle, as its cosine, do not share a normal. */
-    private static final double CREASE = .9;
-    /** The same for large broken rock, which shows as flat faces with hard edges. */
-    private static final double HARD_CREASE = .97;
+    private static final double CREASE = .8;
 
     private RockLibrary() { }
 
     /**
-     * How much finer the sampled grid is than the resolution of the size class. The largest rocks have large calm
-     * features and fine grids of their own, and sampling them finer would take longer than all the rest.
+     * How much finer the sampled grid is than the resolution of the size class. The largest classes have fine grids of
+     * their own, and sampling them much finer would take longer than all the rest.
      */
     private static double oversampling(RockSize size) {
         return switch (size) {
-            case COLOSSAL, HUGE -> 1;
-            case LARGE, MEDIUM  -> 1.4;
-            case SMALL          -> 1.5;
+            case COLOSSAL             -> 1;
+            case HUGE                 -> 1.4;
+            case LARGE, MEDIUM, SMALL -> 1.5;
         };
     }
 
     /** Of the finest level. */
     private static int triangles(RockSize size) {
         return switch (size) {
-            case COLOSSAL -> 6000;
+            case COLOSSAL -> 8000;
             case HUGE   -> 6000;
             case LARGE  -> 2000;
             case MEDIUM -> 1000;
@@ -69,9 +67,7 @@ public final class RockLibrary {
      */
     public static RockMesh[] make(RockKind kind, BooleanSupplier cancelled) {
         int resolution = kind.size().resolution;
-        boolean jointed = kind.settings().relief().jointed();
-        // only the jumps of broken rock need a finer grid to stay where they are
-        double finer = jointed ? oversampling(kind.size()) : 1;
+        double finer = oversampling(kind.size());
         RockGenerator.Sampled rock = RockGenerator.sample(kind.settings(), (int) (resolution * finer), false, cancelled);
         if (rock == null) return null;
 
@@ -115,10 +111,7 @@ public final class RockLibrary {
             }
         }
         centre(meshes);
-        boolean hard = kind.style() != RockKind.Style.WORN && kind.size() == RockSize.COLOSSAL;
-        for (int level = 0; level < levels; level++) {
-            meshes[level] = creased(meshes[level], hard ? HARD_CREASE : CREASE);
-        }
+        for (int level = 0; level < levels; level++) meshes[level] = creased(meshes[level]);
         return meshes;
     }
 
@@ -178,7 +171,7 @@ public final class RockLibrary {
      * Repeats each vertex once for every side of the sharp edges through it: the triangles around a vertex fall into
      * runs, each joined to the next across an edge that is not sharp, and every run gets the vertex with its own normal.
      */
-    private static RockMesh creased(RockMesh mesh, double crease) {
+    private static RockMesh creased(RockMesh mesh) {
         int vertices = mesh.vertices(), triangles = mesh.triangles();
         int[] indices = mesh.indices();
         float[] pos = mesh.positions();
@@ -219,7 +212,7 @@ public final class RockLibrary {
                     int t = around[from + j] / 3;
                     double cos = unit[s * 3] * unit[t * 3] + unit[s * 3 + 1] * unit[t * 3 + 1]
                             + unit[s * 3 + 2] * unit[t * 3 + 2];
-                    if (cos > crease && sharesEdge(indices, s, t, v)) run[find(run, i)] = find(run, j);
+                    if (cos > CREASE && sharesEdge(indices, s, t, v)) run[find(run, i)] = find(run, j);
                 }
             }
             int[] copy = new int[count];

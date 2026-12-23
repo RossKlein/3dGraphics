@@ -22,12 +22,6 @@ public final class RockGenerator {
 
     private RockGenerator() { }
 
-    /** Grid cells along the longest side for each cell of radius of what is taken off as too thin. */
-    private static final int THIN = 48;
-
-    /** From this many grid cells along the longest side, broken rock keeps its edges as the grid finds them. */
-    static final int SHARP = 56;
-
     /** Points along each side of a block that may be passed over at once. */
     private static final int BLOCK = 4;
 
@@ -68,8 +62,7 @@ public final class RockGenerator {
         double originX = shape.minX - cell, originY = shape.minY - cell, originZ = shape.minZ - cell;
         boolean jointed = settings.relief().jointed();
         // a crack thinner than a cell would come and go; broken rock keeps them as narrow as the grid can hold
-        // on the fine grid of a large rock, a joint much thinner than this comes out as a row of teeth
-        double thinnest = cell * (jointed ? 1.3 : 1.6);
+        double thinnest = cell * (jointed ? 1.1 : 1.6);
         RockRelief relief = new RockRelief(settings, Math.max(settings.relief().crackWidth(), thinnest),
                 coarse);
         double reach = RockRelief.reach(settings);
@@ -101,45 +94,9 @@ public final class RockGenerator {
             }
         }
         // the jumps of broken rock leave slivers and pinholes a cell wide, which no simplifying can take out again
-        if (jointed) {
-            // on a coarse grid even one cell of radius is a large share of the rock, and would eat most of it
-            if (!coarse) open(density, nx, ny, nz, resolution / THIN);
-            // averaging rounds every edge, so only the small and coarse grids, which need it, get it
-            if (coarse || resolution < SHARP) soften(density, nx, ny, nz);
-        }
+        if (jointed) soften(density, nx, ny, nz);
         DensityGrid grid = new DensityGrid(density, nx, ny, nz, originX, originY, originZ, cell);
         return new Sampled(grid, SurfaceNets.extract(grid, !jointed), settings, shape, relief);
-    }
-
-    /**
-     * Takes off whatever is thinner than twice the radius and a cell, such as needles and flakes: every point gets the
-     * least density around it, and then the most of those. Flat faces and clefts stay as they were. A radius of 0
-     * leaves everything.
-     */
-    private static void open(float[] density, int nx, int ny, int nz, int radius) {
-        extreme(density, nx, ny, nz, radius, -1);
-        extreme(density, nx, ny, nz, radius, 1);
-    }
-
-    /** The largest (sign 1) or smallest (sign -1) density within the radius, along x, then y, then z. */
-    private static void extreme(float[] density, int nx, int ny, int nz, int radius, int sign) {
-        int[] counts = {nx, ny, nz};
-        float[] line = new float[Math.max(nx, Math.max(ny, nz))];
-        for (int axis = 0, stride = 1; axis < 3; stride *= counts[axis], axis++) {
-            int length = counts[axis];
-            for (int start = 0; start < density.length; start++) {
-                // the first point of a line along this axis
-                if (start / stride % length != 0) continue;
-                for (int i = 0; i < length; i++) line[i] = density[start + i * stride] * sign;
-                for (int i = 0; i < length; i++) {
-                    float best = line[i];
-                    for (int j = Math.max(0, i - radius); j <= Math.min(length - 1, i + radius); j++) {
-                        if (line[j] > best) best = line[j];
-                    }
-                    density[start + i * stride] = best * sign;
-                }
-            }
-        }
     }
 
     /** Averages each inner point with its two neighbours, along x, then y, then z. */
@@ -153,7 +110,7 @@ public final class RockGenerator {
                 if (start / stride % length != 0) continue;
                 for (int i = 0; i < length; i++) line[i] = density[start + i * stride];
                 for (int i = 1; i < length - 1; i++) {
-                    density[start + i * stride] = .09f * line[i - 1] + .82f * line[i] + .09f * line[i + 1];
+                    density[start + i * stride] = .2f * line[i - 1] + .6f * line[i] + .2f * line[i + 1];
                 }
             }
         }

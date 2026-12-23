@@ -51,7 +51,7 @@ final class RockRelief {
     private double crack = 0;
 
     /** Single boulders higher than this share of their width are pillars. */
-    private static final double PILLAR = 1.2;
+    private static final double PILLAR = 1.28;
 
     /**
      * @param crackWidth in place of the one in the settings, as a grid cannot show cracks thinner than its cells
@@ -160,7 +160,7 @@ final class RockRelief {
     private double jointedOffset(double x, double y, double z) {
         int s = seed;
         // only a slight bend: joints are close to straight
-        double bend = bulgeSize, amount = blockSize * .05;
+        double bend = bulgeSize, amount = blockSize * .12;
         double wx = x + amount * noise3(x / bend * 2, y / bend * 2, z / bend * 2, s + 11);
         double wy = y + amount * .5 * noise3(x / bend * 2, y / bend * 2, z / bend * 2, s + 12);
         double wz = z + amount * noise3(x / bend * 2, y / bend * 2, z / bend * 2, s + 13);
@@ -172,7 +172,7 @@ final class RockRelief {
         double fr = b - k, bed = Math.min(fr, 1 - fr) * layerSize;
         double hard = hash(k, 3, 0, s + 2);
         // few joints gape: clefts read as clefts only with quiet rock between them
-        double bedOpen = smooth(.3, .6, hash(fr < .5 ? k : k + 1, 8, 0, s + 2));
+        double bedOpen = smooth(.35, .75, hash(fr < .5 ? k : k + 1, 8, 0, s + 2));
 
         // joints run obliquely to the axes, so that they cross every side of the rock
         double p = u * .83 + v * .56, q = v * .83 - u * .56;
@@ -190,33 +190,28 @@ final class RockRelief {
         // the flat face of this block: a plane through the middle of it, at a slant of its own
         double slantP = hash(cellId, course, 6, s + 3) - .5, slantQ = hash(cellId, course, 7, s + 3) - .5;
         double slantUp = pillar ? 0 : hash(cellId, k, 8, s + 3) - .5;
-        double face = block * (stand + 1.2 * (slantP * cellX + slantQ * cellZ) + .6 * slantUp * (fr - .5));
-        // bounded, so that no bed is left far behind the one above it
-        // a column of a pillar only ever falls back: standing forward, it would rise out of the top as a knob on a neck
-        face = block * Math.max(-1.2, Math.min(pillar ? 0 : 1.2, face / block));
+        double face = block * (stand + 2.4 * (slantP * cellX + slantQ * cellZ) + 1.2 * slantUp * (fr - .5));
+        // a column of a pillar only ever falls back, and not far: standing forward, it would rise out of the top as a
+        // knob on a neck
+        if (pillar) face = block * Math.max(-1.2, Math.min(0, face / block));
 
         double w = crackWidth;
         // from far off only the bed lines and the edges of the buttresses show, as wide shallow grooves
         double cut = far
                 ? Math.max((1 - smooth(w * .3, w * 1.5, bed)) * bedOpen, 1 - smooth(w * .5, w * 1.8, bigEdge))
-                : Math.max(Math.max((1 - smooth(w * .5, w, bed)) * bedOpen,
-                                    (1 - smooth(w * .5, w, joint)) * smooth(.45, .7, cellOpen)),
+                : Math.max(Math.max((1 - smooth(w * .4, w, bed)) * bedOpen,
+                                    (1 - smooth(w * .4, w, joint)) * smooth(.25, .7, cellOpen)),
                            (1 - smooth(w * .7, w * 1.6, bigEdge)) * .9);
-        // each bed stands out or back a little, a step at every bed line; a pillar instead steps in bed by bed, as
-        // beds taking turns would give it a waist
+        // each bed stands out or back, a ledge or an overhang at every bed line; a pillar instead steps in bed by bed,
+        // as beds taking turns would give it a waist
         double ledge = pillar
                 ? layer * .6 * Math.max(-1.2, Math.min(1.2, middleBed - k - .4 * hard))
-                : layer * (hard - .5);
+                : layer * (hard - .5) * 2;
 
+        double g = grainSize;
         double out = bulge * noise3(x / bulgeSize, y / bulgeSize * .55, z / bulgeSize, s + 1)
-                + ledge + face + block * (pillar ? Math.min(0, big) : big) * 1.6 - crackDepth * cut;
-        // Here the grain is not lumps: near their edges pieces that size have come away, leaving a step each, without
-        // which the face of a very large block looks like soap. This moves the cells on, so it comes last
-        double near = grain > 0 ? 1 - smooth(grainSize * .6, grainSize * 1.2, Math.min(joint, bed)) : 0;
-        if (near > 0) {
-            cells(p / grainSize, q / grainSize, s + 60 + (int) Math.floor(up / grainSize));
-            out -= grain * near * hash(cellId, 9, 0, s);
-        }
+                + ledge + face + block * big * 1.6 - crackDepth * cut
+                + grain * noise3(x / g, y / g, z / g, s + 6);
 
         tone  = clamp01(.2 + hard * .55 + stand * .18);
         crack = clamp01(far ? cut * .7 : cut);
