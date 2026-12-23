@@ -73,8 +73,13 @@ void main() {
         // With the same chips, cracks and light as the rocks that lie on it.
         vec3  world = vec3(vWorldXZ.x, vHeight, vWorldXZ.y);
         vec3  shade;
-        vec3  broken = rockDetail(world, ivec3(0), n, reach, 0.8, shade);
-        vec3  rock   = rockColour(0.5 + 0.1 * grain, world, vDamp) * shade;
+        // Mostly the light of the triangle itself, or the smoothed normals would wash the edges of the faces out
+        vec3  facet  = normalize(cross(dFdx(vRelPos), dFdy(vRelPos)));
+        vec3  hard   = normalize(mix(n, dot(facet, n) < 0.0 ? -facet : facet, 0.7));
+        vec3  broken = rockDetail(world, ivec3(0), hard, reach, 0.8, shade);
+        // Walls darker than ledges and each side its own tone, so that faces stay apart even with the sun behind.
+        float face   = 0.5 + 0.6 * (hard.y - 0.55) + 0.3 * dot(hard.xz, vec2(0.8, -0.6));
+        vec3  rock   = rockColour(face + 0.1 * (grain - 0.5), world, vDamp) * shade;
         lit = mix(lit, rockLight(broken, 1.0) * rock, rockAmount);
     }
 

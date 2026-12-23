@@ -225,13 +225,15 @@ vec3 rockColour(float tone, vec3 world, float damp) {
     // Whole stretches of rock lighter or darker than others.
     float patches = 0.65 * rockNoise(world / 85.0) + 0.35 * rockNoise(world / 41.0);
 
-    // Level bands of uneven thickness.  They fade out before they get thinner than a pixel or two.
-    float bend  = 9.0 * rockNoise(world / 80.0);
-    float thick = rockNoise(vec3((world.y + bend) / 8.0, 0.5, 0.5));
-    float thin  = rockNoise(vec3((world.y + bend) / 2.6, 7.5, 0.5));
+    // Faint beds of uneven thickness, somewhat tilted, bent, and only showing here and there: strong level stripes
+    // make a large face look like corduroy.  They fade out before they get thinner than a pixel or two.
+    float bed   = world.y + dot(world.xz, vec2(0.23, -0.14)) + 22.0 * rockNoise(world / 70.0);
+    float thick = rockNoise(vec3(bed / 11.0, 0.5, 0.5));
+    float thin  = rockNoise(vec3(bed / 3.7, 7.5, 0.5));
     float bands = mix(0.6 * thick + 0.4 * thin, 0.5, smoothstep(0.5, 2.0, pixel));
+    float shows = smoothstep(0.35, 0.75, rockNoise(world / 29.0));
 
-    float light  = clamp(tone + 0.9 * (patches - 0.5) - 0.7 * (bands - 0.5), 0.0, 1.0);
+    float light  = clamp(tone + 0.9 * (patches - 0.5) - 0.35 * shows * (bands - 0.5), 0.0, 1.0);
     // Which stone, with the same limits as the shingle has.
     float slate  = smoothstep(0.35, 0.6, damp);
     vec3  dark   = mix(DRY_DARK, ROCK_DARK, slate);

@@ -17,6 +17,11 @@ public final class RockNoise {
     // Cliff outline and height
     public static final int WARP_X = 0, WARP_Z = 1;
     public static final int DAMP = 2;
+
+    // Faces of mountains. Where a corner lies takes two numbers, one for each way
+    public static final int FACET_X = 3, FACET_Z = 12;
+    public static final int MOUNTAIN_CORNERS = 19, MOUNTAIN_CORNERS_HEIGHT = 21;
+    public static final int MOUNTAIN_FACES = 22, MOUNTAIN_FACES_HEIGHT = 24;
     public static final int CLIFF_HEIGHT = 4, CLIFF_HEIGHT_DETAIL = 5;
     public static final int CHARACTER_A = 6, CHARACTER_A_DETAIL = 7, CHARACTER_B = 8, CHARACTER_B_DETAIL = 9;
     public static final int HEADLAND_CELLS = 10, BUTTRESS_CELLS = 11;
@@ -118,6 +123,11 @@ public final class RockNoise {
             }
         }
         return detail.fade(sum / total, 0.5, size);
+    }
+
+    /** A number from 0 to 1 that belongs to place (i, j) of a lattice, the same however often it is asked. */
+    public double chance(int layer, long i, long j) {
+        return value(corner(seeds[layer], i, j));
     }
 
     // ---- Fading -----------------------------------------------------------

@@ -16,8 +16,6 @@ public final class SurfacePoint {
     RegionPatch region;
     /** How fine the ground can be at the spacing of these points. */
     final Detail detail;
-    /** Whether only single points are asked about, whose colour of rock on mountains nothing reads. */
-    boolean probing;
 
     // ---- The ground so far ------------------------------------------------
 
@@ -44,6 +42,8 @@ public final class SurfacePoint {
     /** The square of MountainLayer's grid that the corners kept here belong to. */
     long mountainColumn = Long.MIN_VALUE, mountainRow;
     final double[] mountainCorners = new double[16];
+    /** Made when the first mountain is met. */
+    MountainFacets facets;
 
     SurfacePoint(Detail detail) {
         this.detail = detail;

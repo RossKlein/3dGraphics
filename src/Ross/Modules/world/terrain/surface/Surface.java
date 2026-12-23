@@ -71,7 +71,6 @@ public final class Surface {
      */
     public SurfaceProbe probe(Regions regions, double minX, double minZ, double maxX, double maxZ) {
         SurfacePoint point = point(1, regions, minX, minZ, maxX, maxZ);
-        point.probing = true;
         return new SurfaceProbe(point, layers.toArray(SurfaceLayer[]::new));
     }
 
