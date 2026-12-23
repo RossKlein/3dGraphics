@@ -1,6 +1,12 @@
 #version 460 core
 #include "common/frame.glsl"
 
+// One mesh at a time, standing on no particular ground.
+
+// Metres that the rock is taken to be higher than it is, for its colour: rocks on show stand at y = 0, where rock in
+// a world is wet from the sea.
+const float ABOVE_SEA = 40.0;
+
 // ---- Inputs ----------------------------------------------------------
 
 layout(location = 0) in vec3 aPosition;   // metres from the mesh's origin
@@ -12,6 +18,7 @@ layout(location = 2) in vec4 aSurface;    // tone, crack, open, spare
 layout(location = 0) uniform vec3  rockOffset;   // camera-relative position of the mesh's origin
 layout(location = 1) uniform float rockScale;
 layout(location = 2) uniform mat3  rockTurn;
+layout(location = 3) uniform float flatTint;     // 0 = rock, 1 = plain sand, 2 = plain teal
 
 // ---- Outputs ---------------------------------------------------------
 
@@ -19,7 +26,15 @@ out vec3  vRelPos;      // camera-relative, world axes
 out vec3  vNormal;
 out vec3  vLocal;       // metres in the mesh's own space, so that detail stays on the rock however it is turned
 out vec3  vSurface;     // tone, crack, open
+out vec3  vWorld;       // metres from the anchor, which is the origin here; y above sea level
 out float vDepth;
+
+flat out mat3 vTurn;
+flat out vec4 vFoot;        // camera-relative point of the ground under the origin; w: metres across, 0 for no ground
+flat out vec3 vGround;      // normal of that ground
+flat out vec4 vSoil;        // colour, amount
+flat out vec2 vFadeTint;
+flat out float vDamp;
 
 // ---- Main ------------------------------------------------------------
 
@@ -34,5 +49,14 @@ void main() {
     vNormal  = rockTurn * aNormal.xyz;
     vLocal   = local;
     vSurface = aSurface.xyz;
+    vWorld   = uCameraPos + rel + vec3(0.0, ABOVE_SEA, 0.0);
     vDepth   = length(viewPos.xyz);
+
+    vTurn     = rockTurn;
+    vFoot     = vec4(0.0);
+    vGround   = vec3(0.0, 1.0, 0.0);
+    vSoil     = vec4(0.0);
+    vFadeTint = vec2(1.0, flatTint);
+    // Rocks on show left of the middle are of the dry stone, the others of the humid one.
+    vDamp     = step(0.0, uCameraPos.x + rockOffset.x);
 }

@@ -1,0 +1,426 @@
+package Ross.Instance.features.rocks;
+
+import Ross.Modules.math.Mat4f;
+import Ross.Modules.math.Vec3f;
+import Ross.Modules.render.GpuScope;
+import Ross.Modules.render.InstanceBuffer;
+import Ross.Modules.render.MeshPool;
+import Ross.Modules.render.RenderFeature;
+import Ross.Modules.render.RenderFrame;
+import Ross.Modules.render.RenderStage;
+import Ross.Modules.rock.RockCatalog;
+import Ross.Modules.rock.RockCharacter;
+import Ross.Modules.rock.RockKind;
+import Ross.Modules.rock.RockMesh;
+import Ross.Modules.rock.RockSize;
+import Ross.Modules.shaders.RockShader;
+import Ross.Modules.view.FrameSnapshot;
+import Ross.Modules.world.terrain.placement.RockKey;
+import Ross.Modules.world.terrain.placement.RockTile;
+import Ross.Modules.world.terrain.placement.RockTiles;
+import org.lwjgl.system.MemoryUtil;
+
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+import static org.lwjgl.opengl.GL33.glBindVertexArray;
+
+/**
+ * Draws every rock in sight with one call.
+ *
+ * <p>Each frame the squares within reach of each size are looked up, and every rock of those in view is tested by
+ * itself, given a level of detail and counted in the bucket of its mesh. The instance records are then written bucket
+ * by bucket, one draw command to a bucket. Everything is kept in flat arrays that are reused, so a frame allocates
+ * nothing.
+ */
+public final class RockRenderer implements RenderFeature {
+
+    /**
+     * A rock of the library, not yet on the GPU.
+     *
+     * @param levels finest first
+     * @param centre of a sphere that holds every level, from the mesh's origin
+     */
+    record Rock(List<Level> levels, float[] centre, float radius) {
+
+        /** One level of detail, packed. */
+        record Level(ByteBuffer vertices, ByteBuffer indices, double cell) { }
+
+        /** Packs the meshes of one rock, finest first. Makes no GL calls, so it runs on a worker. */
+        static Rock of(RockMesh[] meshes) {
+            float[] min = { Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE };
+            float[] max = { -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE };
+            for (RockMesh mesh : meshes) {
+                float[] p = mesh.positions();
+                for (int i = 0; i < p.length; i++) {
+                    min[i % 3] = Math.min(min[i % 3], p[i]);
+                    max[i % 3] = Math.max(max[i % 3], p[i]);
+                }
+            }
+            float[] centre = { (min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2 };
+
+            double      furthest = 0;
+            List<Level> levels   = new ArrayList<>(meshes.length);
+            for (RockMesh mesh : meshes) {
+                float[] p = mesh.positions();
+                for (int i = 0; i < p.length; i += 3) {
+                    double x = p[i] - centre[0], y = p[i + 1] - centre[1], z = p[i + 2] - centre[2];
+                    furthest = Math.max(furthest, x * x + y * y + z * z);
+                }
+                levels.add(new Level(RockVertices.vertices(mesh), RockVertices.indices(mesh), mesh.cell()));
+            }
+            return new Rock(levels, centre, (float) Math.sqrt(furthest));
+        }
+    }
+
+    /** A rock of the library on the GPU. */
+    private record Kind(MeshPool.Range[] levels, float[] cells,
+                        float x, float y, float z, float radius, float metres) { }
+
+    private static final RockSize[] SIZES = RockSize.values();
+
+    /** A coarse surface is off by roughly this much of its cell. */
+    private static final double ERROR_PER_CELL   = 0.35;
+    private static final double MAX_ERROR_PIXELS = 2.5;
+
+    /** The last share of a size's reach over which its rocks dissolve. */
+    private static final float FADE_SHARE = 0.15f;
+
+    /** Metres; see {@link RockShader#loadCamera}. */
+    private static final double ANCHOR_STEP = 4096;
+
+    private static final int INITIAL_INSTANCES = 1 << 14;
+    private static final int INITIAL_COMMANDS  = 1 << 9;
+
+    private final RockTiles     tiles;
+    private final RockCatalog   catalog;
+    private final Kind[]        kinds;
+    private int                 levelCount = 1;
+
+    private RockShader     shader;
+    private MeshPool       pool;
+    private InstanceBuffer instances;
+
+    /** The keys last looked up, per size, so that asking again allocates nothing. */
+    private final RockKey[][] keys   = new RockKey[SIZES.length][];
+    private final int[]       window = new int[SIZES.length];
+
+    // The rocks in view this frame, in the order they were found.
+    private RockTile[] seenTiles = new RockTile[64];
+    private int        seenTileCount;
+    private int[]      seenTile   = new int[INITIAL_INSTANCES];
+    private int[]      seenRock   = new int[INITIAL_INSTANCES];
+    private int[]      seenBucket = new int[INITIAL_INSTANCES];
+    private float[]    seenX      = new float[INITIAL_INSTANCES];
+    private float[]    seenY      = new float[INITIAL_INSTANCES];
+    private float[]    seenZ      = new float[INITIAL_INSTANCES];
+    private float[]    seenFade   = new float[INITIAL_INSTANCES];
+    private int        seen;
+
+    /** Per bucket, which is a level and a kind: how many rocks, then where the next one's record goes. */
+    private int[] buckets = new int[0];
+    private int   commands;
+
+    /** Inward unit normals of the four sides of the view, camera-relative; all four go through the camera. */
+    private final float[] planes = new float[12];
+
+    // Of this frame.
+    private double cameraX, cameraY, cameraZ;
+    private float  errorDistance;   // metres at which one metre of error is as small as is allowed
+
+    RockRenderer(RockCatalog catalog, RockTiles tiles) {
+        this.catalog = catalog;
+        this.tiles   = tiles;
+        this.kinds   = new Kind[catalog.kinds().size()];
+        for (int i = 0; i < SIZES.length; i++) {
+            window[i] = 2 * (SIZES[i].reach / SIZES[i].tile) + 4;
+            keys[i]   = new RockKey[window[i] * window[i]];
+        }
+    }
+
+    @Override public RenderStage stage() { return RenderStage.OPAQUE; }
+
+    // ---- Initialisation and uploads (GL thread) ----------------------------
+
+    @Override
+    public void init(GpuScope gpu) {
+        RockCharacter character = catalog.character();
+        shader = gpu.own(RockShader.instanced(character.dry(), character.damp()), RockShader::exit);
+        pool   = gpu.own(new MeshPool(RockVertices.STRIDE, RockVertices.LAYOUT), MeshPool::dispose);
+        instances = gpu.own(new InstanceBuffer(RockShader.INSTANCE_BYTES, INITIAL_INSTANCES, INITIAL_COMMANDS),
+                InstanceBuffer::dispose);
+    }
+
+    void upload(RockKind kind, Rock rock) {
+        if (rock == null) return;
+        MeshPool.Range[] levels = new MeshPool.Range[rock.levels().size()];
+        float[]          cells  = new float[levels.length];
+        for (int i = 0; i < levels.length; i++) {
+            Rock.Level level = rock.levels().get(i);
+            levels[i] = pool.add(level.vertices(), level.indices());
+            cells[i]  = (float) level.cell();
+        }
+        float[] c = rock.centre();
+        kinds[kind.id()] = new Kind(levels, cells, c[0], c[1], c[2], rock.radius(), (float) kind.size().metres);
+        levelCount = Math.max(levelCount, levels.length);
+    }
+
+    // ---- Draw (GL thread) -------------------------------------------------
+
+    @Override
+    public void draw(RenderFrame frame) {
+        if (prepare(frame.view(), frame.height()) > 0) submit();
+    }
+
+    /**
+     * Picks the rocks in view and writes their records and draw commands.
+     *
+     * @param frameHeight pixels
+     * @return how many rocks there are to draw
+     */
+    int prepare(FrameSnapshot view, int frameHeight) {
+        Vec3f camera = view.cameraPos();
+        cameraX = camera.x();
+        cameraY = camera.y();
+        cameraZ = camera.z();
+        errorDistance = (float) (ERROR_PER_CELL / MAX_ERROR_PIXELS * view.projection().m11() * frameHeight / 2.0);
+        sides(view.view(), view.projection());
+
+        int bucketCount = levelCount * kinds.length;
+        if (buckets.length != bucketCount) buckets = new int[bucketCount];
+        else Arrays.fill(buckets, 0);
+        seen = 0;
+        seenTileCount = 0;
+        commands = 0;
+        for (int i = 0; i < SIZES.length; i++) gather(i);
+        if (seen > 0) write();
+        // Squares that are dropped must not be held on to.
+        Arrays.fill(seenTiles, 0, seenTileCount, null);
+        return seen;
+    }
+
+    /** Draws what {@link #prepare} wrote. */
+    void submit() {
+        int anchorX = (int) (Math.floor(cameraX / ANCHOR_STEP) * ANCHOR_STEP);
+        int anchorZ = (int) (Math.floor(cameraZ / ANCHOR_STEP) * ANCHOR_STEP);
+        shader.startShader();
+        shader.loadCamera(anchorX, anchorZ,
+                (float) (cameraX - anchorX), (float) cameraY, (float) (cameraZ - anchorZ));
+        pool.bind();
+        long offset = instances.bind(RockShader.INSTANCES);
+        pool.drawIndirect(offset, commands);
+        instances.end(RockShader.INSTANCES);
+        glBindVertexArray(0);
+        shader.stopShader();
+    }
+
+    // ---- Culling ----------------------------------------------------------
+
+    /** The sides of the view: the last row of projection times view, plus and minus each of the first two. */
+    private void sides(Mat4f v, Mat4f p) {
+        for (int plane = 0; plane < 4; plane++) {
+            int   row  = plane / 2;
+            float sign = plane % 2 == 0 ? 1 : -1;
+            float a = (row == 0 ? p.m00() : p.m10()) * sign + p.m30();
+            float b = (row == 0 ? p.m01() : p.m11()) * sign + p.m31();
+            float c = (row == 0 ? p.m02() : p.m12()) * sign + p.m32();
+            float x = a * v.m00() + b * v.m10() + c * v.m20();
+            float y = a * v.m01() + b * v.m11() + c * v.m21();
+            float z = a * v.m02() + b * v.m12() + c * v.m22();
+            float length = (float) Math.sqrt(x * x + y * y + z * z);
+            planes[3 * plane]     = x / length;
+            planes[3 * plane + 1] = y / length;
+            planes[3 * plane + 2] = z / length;
+        }
+    }
+
+    private boolean sphereInView(float x, float y, float z, float radius) {
+        float[] p = planes;
+        return p[0] * x + p[1] * y + p[2]  * z >= -radius
+            && p[3] * x + p[4] * y + p[5]  * z >= -radius
+            && p[6] * x + p[7] * y + p[8]  * z >= -radius
+            && p[9] * x + p[10] * y + p[11] * z >= -radius;
+    }
+
+    /** Whether any of the box can be seen: for each side, its corner furthest inwards is tried. */
+    private boolean boxInView(float x0, float y0, float z0, float x1, float y1, float z1) {
+        float[] p = planes;
+        for (int i = 0; i < 12; i += 3) {
+            float a = p[i], b = p[i + 1], c = p[i + 2];
+            if (a * (a > 0 ? x1 : x0) + b * (b > 0 ? y1 : y0) + c * (c > 0 ? z1 : z0) < 0) return false;
+        }
+        return true;
+    }
+
+    /** Looks at the squares of one size around the camera. */
+    private void gather(int sizeIndex) {
+        RockSize size  = SIZES[sizeIndex];
+        double   tile  = size.tile;
+        double   reach = size.reach;
+        double   slack = 2 * size.metres;      // how far a rock may stick out of its square, before it is looked up
+        int      wide  = window[sizeIndex];
+        RockKey[] known = keys[sizeIndex];
+
+        int x0 = (int) Math.floor((cameraX - reach - slack) / tile);
+        int x1 = (int) Math.floor((cameraX + reach + slack) / tile);
+        int z0 = (int) Math.floor((cameraZ - reach - slack) / tile);
+        int z1 = (int) Math.floor((cameraZ + reach + slack) / tile);
+        for (int z = z0; z <= z1; z++) {
+            double dz = Math.max(0, Math.max(z * tile - cameraZ, cameraZ - (z + 1) * tile));
+            for (int x = x0; x <= x1; x++) {
+                double dx  = Math.max(0, Math.max(x * tile - cameraX, cameraX - (x + 1) * tile));
+                double far = reach + slack;
+                if (dx * dx + dz * dz > far * far) continue;
+
+                int     slot = Math.floorMod(z, wide) * wide + Math.floorMod(x, wide);
+                RockKey key  = known[slot];
+                if (key == null || key.x() != x || key.z() != z) known[slot] = key = new RockKey(size, x, z);
+                RockTile found = tiles.rocks(key);
+                if (found != null && found.count() > 0) look(found, size);
+            }
+        }
+    }
+
+    /** Tests every rock of one square and notes those in view. */
+    private void look(RockTile tile, RockSize size) {
+        float[] radii   = tile.radius();
+        float   largest = 0;
+        for (float r : radii) largest = Math.max(largest, r);
+
+        RockKey key     = tile.key();
+        float   cornerX = (float) (key.minX() - cameraX);
+        float   cornerZ = (float) (key.minZ() - cameraZ);
+        float   margin  = 1.5f * largest;
+        if (!boxInView(cornerX - margin, (float) (tile.minY() - cameraY), cornerZ - margin,
+                       cornerX + size.tile + margin, (float) (tile.maxY() - cameraY), cornerZ + size.tile + margin)) {
+            return;
+        }
+
+        int count = tile.count();
+        reserve(seen + count);
+        if (seenTileCount == seenTiles.length) seenTiles = Arrays.copyOf(seenTiles, 2 * seenTileCount);
+        int tileIndex = seenTileCount;
+        seenTiles[seenTileCount++] = tile;
+
+        short[] kind  = tile.kind();
+        float[] place = tile.place();
+        int[]   look  = tile.look();
+        // Differences of large numbers are taken once per square, in double, so that nothing shakes far out.
+        double  fromX = key.minX() - cameraX;
+        double  fromZ = key.minZ() - cameraZ;
+        float   reach = size.reach;
+        float   fadeLength = FADE_SHARE * reach;
+
+        for (int i = 0; i < count; i++) {
+            Kind k = kinds[kind[i] & 0xFFFF];
+            if (k == null) continue;
+            int   at    = i * RockTile.PLACE;
+            float x     = (float) (fromX + place[at]);
+            float y     = (float) (place[at + 1] - cameraY);
+            float z     = (float) (fromZ + place[at + 2]);
+            float scale = place[at + 3];
+            float radius = k.radius * scale;
+
+            // Cheaply first: most of what is too far is so wherever the rock's middle is turned to.
+            float roughly = reach + radius + (Math.abs(k.x) + Math.abs(k.y) + Math.abs(k.z)) * scale;
+            if (x * x + y * y + z * z > roughly * roughly) continue;
+
+            // The middle of the sphere, turned as the rock is.
+            int   first  = look[i * RockTile.LOOK];
+            int   second = look[i * RockTile.LOOK + 1];
+            float qx = (short) first * (1f / 32767), qy = (first >> 16) * (1f / 32767);
+            float qz = (short) second * (1f / 32767), qw = (second >> 16) * (1f / 32767);
+            float vx = k.x * scale, vy = k.y * scale, vz = k.z * scale;
+            float tx = 2 * (qy * vz - qz * vy), ty = 2 * (qz * vx - qx * vz), tz = 2 * (qx * vy - qy * vx);
+            float mx = x + vx + qw * tx + qy * tz - qz * ty;
+            float my = y + vy + qw * ty + qz * tx - qx * tz;
+            float mz = z + vz + qw * tz + qx * ty - qy * tx;
+
+            float squared = mx * mx + my * my + mz * mz;
+            if (squared >= reach * reach || !sphereInView(mx, my, mz, radius)) continue;
+            float distance = (float) Math.sqrt(squared);
+
+            // From the surface, not the middle: the near side of a large rock is what shows its coarseness.
+            float nearest = distance - radius;
+            float perCell = scale * errorDistance;
+            int   level   = k.cells.length - 1;
+            while (level > 0 && k.cells[level] * perCell >= nearest) level--;
+
+            int bucket = level * kinds.length + (kind[i] & 0xFFFF);
+            buckets[bucket]++;
+            seenTile[seen]   = tileIndex;
+            seenRock[seen]   = i;
+            seenBucket[seen] = bucket;
+            seenX[seen]      = x;
+            seenY[seen]      = y;
+            seenZ[seen]      = z;
+            seenFade[seen]   = Math.min(1f, (reach - distance) / fadeLength);
+            seen++;
+        }
+    }
+
+    private void reserve(int rocks) {
+        if (rocks <= seenRock.length) return;
+        int length = Math.max(rocks, 2 * seenRock.length);
+        seenTile   = Arrays.copyOf(seenTile, length);
+        seenRock   = Arrays.copyOf(seenRock, length);
+        seenBucket = Arrays.copyOf(seenBucket, length);
+        seenX      = Arrays.copyOf(seenX, length);
+        seenY      = Arrays.copyOf(seenY, length);
+        seenZ      = Arrays.copyOf(seenZ, length);
+        seenFade   = Arrays.copyOf(seenFade, length);
+    }
+
+    // ---- Writing ----------------------------------------------------------
+
+    /** Sorts by counting: first where each bucket starts, then every record straight to its place. */
+    private void write() {
+        for (int count : buckets) {
+            if (count > 0) commands++;
+        }
+        instances.begin(seen, commands);
+
+        // Finest levels first, which are mostly the nearest, so that they hide what is drawn after them.
+        long command = instances.commands();
+        int  start   = 0;
+        for (int b = 0; b < buckets.length; b++) {
+            int count = buckets[b];
+            if (count == 0) continue;
+            MeshPool.Range mesh = kinds[b % kinds.length].levels[b / kinds.length];
+            MemoryUtil.memPutInt(command, mesh.indexCount());
+            MemoryUtil.memPutInt(command + 4, count);
+            MemoryUtil.memPutInt(command + 8, mesh.firstIndex());
+            MemoryUtil.memPutInt(command + 12, mesh.baseVertex());
+            MemoryUtil.memPutInt(command + 16, start);
+            command += InstanceBuffer.COMMAND_BYTES;
+            buckets[b] = start;
+            start += count;
+        }
+
+        long records = instances.records();
+        for (int i = 0; i < seen; i++) {
+            RockTile tile  = seenTiles[seenTile[i]];
+            int      rock  = seenRock[i];
+            int[]    look  = tile.look();
+            int      at    = rock * RockTile.LOOK;
+            float    scale = tile.place()[rock * RockTile.PLACE + 3];
+            float    ground = Float.intBitsToFloat(look[at + 3]);
+
+            long to = records + (long) buckets[seenBucket[i]]++ * RockShader.INSTANCE_BYTES;
+            MemoryUtil.memPutFloat(to, seenX[i]);
+            MemoryUtil.memPutFloat(to + 4, seenY[i]);
+            MemoryUtil.memPutFloat(to + 8, seenZ[i]);
+            MemoryUtil.memPutFloat(to + 12, scale);
+            MemoryUtil.memPutInt(to + 16, look[at]);
+            MemoryUtil.memPutInt(to + 20, look[at + 1]);
+            MemoryUtil.memPutInt(to + 24, look[at + 2]);
+            MemoryUtil.memPutFloat(to + 28, (float) (ground - cameraY));
+            MemoryUtil.memPutInt(to + 32, look[at + 4]);
+            MemoryUtil.memPutFloat(to + 36, seenFade[i]);
+            MemoryUtil.memPutFloat(to + 40, kinds[tile.kind()[rock] & 0xFFFF].metres * scale);
+            MemoryUtil.memPutInt(to + 44, look[at + 5]);
+        }
+    }
+}

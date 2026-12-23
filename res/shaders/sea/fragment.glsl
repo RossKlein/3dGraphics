@@ -39,6 +39,13 @@ const float FOAM_UNDER   = 1.2;   // metres of water at which foam ends
 const float FOAM_MOST    = 0.75;
 const float FOAM_NOISE   = 1.6;   // size of a noise cell of its edge, in metres
 const float FOAM_BREAKUP = 1.0;   // metres by which noise moves the edge
+// The broad foam above is for beaches.  Where the ground under water is steep or uneven, as around a rock, there is
+// only a thin broken line where it breaks the surface.
+const float SHORE_SLOPE  = 0.25;  // rise over run up to which ground counts as a beach
+const float ROCK_SLOPE   = 0.45;  // and from which it has no broad foam
+const float PROBE_REACH  = 0.8;    // metres around the point at which the ground is looked at
+const float LINE_UNDER   = 0.18;  // metres of water at which the line ends
+const float LINE_NOISE   = 0.7;   // size of a noise cell that breaks it up, in metres
 
 const float NOTHING = 1e9;        // distance to what is not there
 
@@ -104,6 +111,29 @@ float groundDistance(float viewZ) {
     return near / (1.0 - depth) / -viewZ;
 }
 
+// The steepest rise over run from the solid point rel, camera-relative, to what is seen a little way around it.
+float steepness(vec3 rel) {
+    ivec2 size  = textureSize(uSceneDepth, 0);
+    float near  = -uProjection[3][2] / 2.0;
+    float worst = 0.0;
+    for (int i = 0; i < 4; i++) {
+        vec3 aside = vec3(i < 2 ? PROBE_REACH : 0.0, 0.0, i < 2 ? 0.0 : PROBE_REACH) * ((i & 1) == 0 ? 1.0 : -1.0);
+        vec4 clip  = uProjection * vec4(mat3(uView) * (rel + aside), 1.0);
+        if (clip.w <= 0.0) continue;
+        vec2 at = clip.xy / clip.w * 0.5 + 0.5;
+        if (any(lessThan(at, vec2(0.0))) || any(greaterThanEqual(at, vec2(1.0)))) continue;
+
+        ivec2 texel = ivec2(at * vec2(size));
+        float depth = texelFetch(uSceneDepth, texel, 0).r;
+        if (depth >= 1.0) continue;
+        vec2  seen  = (vec2(texel) + 0.5) / vec2(size) * 2.0 - 1.0;
+        vec3  view  = vec3(seen.x / uProjection[0][0], seen.y / uProjection[1][1], -1.0) * (near / (1.0 - depth));
+        vec3  there = transpose(mat3(uView)) * view - rel;
+        worst = max(worst, abs(there.y) / max(length(there.xz), PROBE_REACH));
+    }
+    return worst;
+}
+
 // ---- Main -----------------------------------------------------------
 
 void main() {
@@ -124,6 +154,10 @@ void main() {
     } else if (ray.y > 0.0) {
         tEnd = min(tGround, -uCameraPos.y / ray.y);
     }
+
+    // How level the solid surface is, 1 for flat ground.  Taken here, where all pixels of a block still do the same.
+    vec3  bed      = cross(dFdx(ray * tGround), dFdy(ray * tGround));
+    float flatness = abs(bed.y) / max(length(bed), 1e-20);
 
     float path  = min(tEnd - tSea, MAX_PATH);
     float under = tGround < NOTHING ? -(uCameraPos.y + ray.y * tGround) : OPEN_UNDER;
@@ -156,6 +190,15 @@ void main() {
         // By the depth straight down, so that the edge stays put as the camera moves.
         float edge = under + (noise(offset, FOAM_NOISE, 3u).x - 0.5) * FOAM_BREAKUP * fade;
         float foam = FOAM_MOST * (1.0 - smoothstep(0.5 * FOAM_UNDER, FOAM_UNDER, edge));
+        if (foam > 0.0) {
+            // A rock's side is steep where it is seen; its top is flat there but drops away around.
+            float slope = sqrt(max(1.0 - flatness * flatness, 0.0)) / max(flatness, 0.05);
+            foam *= 1.0 - smoothstep(SHORE_SLOPE, ROCK_SLOPE, max(slope, steepness(ray * tGround)));
+            float broken = noise(offset, LINE_NOISE, 4u).x;
+            float line   = FOAM_MOST * (1.0 - smoothstep(0.5 * LINE_UNDER, LINE_UNDER, under))
+                         * smoothstep(0.4, 0.6, broken);
+            foam = max(foam, line);
+        }
         added     = mix(added, FOAM_COLOR * daylight, foam);
         filtered *= 1.0 - foam;
     }

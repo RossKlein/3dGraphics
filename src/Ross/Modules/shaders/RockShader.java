@@ -1,9 +1,17 @@
 package Ross.Modules.shaders;
 
+import Ross.Modules.rock.RockCharacter;
 import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
 
 /**
- * Shader for generated rocks, and for plain coloured things that stand among them.
+ * Shader for generated rocks. Its two vertex shaders share the fragment shader, so a rock looks the same however it is
+ * drawn:
+ *
+ * <ul>
+ *   <li>one mesh at a time, set by uniforms, for rocks on show and plain coloured things that stand among them</li>
+ *   <li>{@link #instanced}, any number of copies in the ground, each read from a storage block</li>
+ * </ul>
  *
  * <h3>Per-mesh uniforms</h3>
  * <ul>
@@ -13,6 +21,18 @@ import org.lwjgl.opengl.GL20;
  *   <li>{@code flatTint}   — 0 for rock, {@link #SAND_TINT} or {@link #TEAL_TINT} for a plain colour</li>
  * </ul>
  *
+ * <h3>Instanced</h3>
+ * The storage block at {@link #INSTANCES} holds a record of {@link #INSTANCE_BYTES} per copy, in words:
+ * <ol start="0">
+ * <li>x, y, z: camera-relative position of the mesh's origin, floats; 3: its scale
+ * <li value="4">turn and ground normal, as in {@code RockPacking}
+ * <li value="7">camera-relative height of the ground under the origin, a float
+ * <li>soil, as in {@code RockPacking}
+ * <li>how much of the rock is there, 0 to 1, for dissolving at the edge of sight
+ * <li>metres across, a float
+ * <li>dampness of the climate, 0 to 1, a float, which decides the stone
+ * </ol>
+ *
  * <p>Camera, sun and haze come from the {@code FrameData} uniform block.
  */
 public class RockShader extends Shader {
@@ -21,23 +41,47 @@ public class RockShader extends Shader {
     public static final float SAND_TINT = 1f;
     public static final float TEAL_TINT = 2f;
 
-    private static final String VERT = "/shaders/rock/vertex.glsl";
-    private static final String FRAG = "/shaders/rock/fragment.glsl";
+    /** Binding point of the instance records. */
+    public static final int INSTANCES      = 0;
+    public static final int INSTANCE_BYTES = 48;
+
+    private static final String VERT      = "/shaders/rock/vertex.glsl";
+    private static final String INSTANCED = "/shaders/rock/instanced.glsl";
+    private static final String FRAG      = "/shaders/rock/fragment.glsl";
+
+    private static final RockCharacter.Stone SHOWN_DRY  = new RockCharacter.Stone(0xC4C6C3, 0x939799);
+    private static final RockCharacter.Stone SHOWN_DAMP = new RockCharacter.Stone(0x87909C, 0x545D68);
 
     // Fixed by layout qualifiers in the GLSL.
     private static final int OFFSET = 0;
     private static final int SCALE  = 1;
     private static final int TURN   = 2;
     private static final int TINT   = 3;
+    private static final int ANCHOR = 4;
+    private static final int CAMERA = 0;    // of the instanced vertex shader
 
     public RockShader() {
-        super(VERT, FRAG, defines());
+        super(VERT, FRAG, defines(SHOWN_DRY, SHOWN_DAMP));
     }
 
-    private static ShaderDefines defines() {
+    private RockShader(RockCharacter.Stone dry, RockCharacter.Stone damp) {
+        super(INSTANCED, FRAG, defines(dry, damp));
+    }
+
+    /**
+     * @param dry  the world's stone in arid places
+     * @param damp its stone in humid ones
+     */
+    public static RockShader instanced(RockCharacter.Stone dry, RockCharacter.Stone damp) {
+        return new RockShader(dry, damp);
+    }
+
+    private static ShaderDefines defines(RockCharacter.Stone dry, RockCharacter.Stone damp) {
         return new ShaderDefines()
-                .putColor("ROCK_LIGHT", 0xC6B496)
-                .putColor("ROCK_DARK",  0x93836B)
+                .putColor("ROCK_LIGHT", damp.light())
+                .putColor("ROCK_DARK",  damp.dark())
+                .putColor("DRY_LIGHT",  dry.light())
+                .putColor("DRY_DARK",   dry.dark())
                 .putColor("SAND",       0xC9B68E)
                 .putColor("TEAL",       0x1F8A8A);
     }
@@ -59,5 +103,18 @@ public class RockShader extends Shader {
         GL20.glUniform1f(SCALE, scale);
         GL20.glUniformMatrix3fv(TURN, false, turn);
         GL20.glUniform1f(TINT, tint);
+    }
+
+    /**
+     * Says where the camera is, for the noise of an {@link #instanced} shader, which must be started. The position is
+     * split into an anchor and the rest, because a float alone is too coarse for it far from the origin.
+     *
+     * @param anchorX whole multiple of 4096 metres, as is {@code anchorZ}
+     * @param x       camera position from the anchor, as is {@code z}
+     * @param y       camera height above sea level
+     */
+    public void loadCamera(int anchorX, int anchorZ, float x, float y, float z) {
+        GL30.glUniform3i(ANCHOR, anchorX, 0, anchorZ);
+        GL20.glUniform3f(CAMERA, x, y, z);
     }
 }
