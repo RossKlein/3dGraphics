@@ -1,6 +1,6 @@
 # v4 Architecture
 
-Status: agreed direction. Build steps 1 and 2 (config and shaders, job system) are implemented; **the rest is not yet**.
+Status: agreed direction. Build steps 1 to 3 (config and shaders, job system, World View) are implemented; **the rest is not yet**.
 Unless a section says "today", it describes the target.
 Where another v4 doc disagrees with this one, this one wins.
 
@@ -28,11 +28,9 @@ Rules
 - CPU to GPU crossings: immutable `FrameSnapshot`, immutable `TerrainTile`, and GL upload jobs.
 
 ### Why: what couples a world together today
-- `TerrainLayer.render()` and `TestWorldLayer.render()` both copy mouse look and FOV into `JobModule`.
-  With neither layer present, the camera cannot turn.
 - `SkyLayer` adds `GodRaysPass` to the global post-process chain itself.
 - `TerrainRing` takes a concrete `HeightmapGenerator`, and biome thresholds are fixed in the shader.
-- `GameState` mixes bird, weather and per-frame sun data; `JobModule` holds the only camera.
+- `GameState` mixes bird and weather data.
 - `Main` hardcodes the layer list; `Scenes` is mostly commented out.
 
 ### Detail per module
@@ -44,7 +42,8 @@ Rules
 
 **Platform** - GLFW, OpenGL context creation
 - `Window`, `InputHandler`, `Engine` loops
-- New `InputState`: immutable copy of keys and mouse, polled on the render/main thread as GLFW requires
+- `InputState`: immutable copy of the keys, with the mouse and wheel movement since the last tick. `InputHandler` collects it on the
+  render/main thread, as GLFW requires; the update thread takes one per tick
 
 **Jobs** - worker threads, locks, atomics
 - `Job`, `JobScheduler` (3 workers, frame + streaming lanes, GL lane), `CancelToken`, `JobProfiler`
@@ -59,9 +58,10 @@ Rules
 - `LODSelector` for props
 
 **World View** - quaternions, matrices, elapsed-time movement
-- `Camera` (position, rotation, FOV, projection), `WorldClock` (time of day, pause)
+- Exists today in `Ross.Modules.view`; `WorldView` owns the pieces below
+- `Camera` (position, rotation, FOV), `WorldClock` (time of day, pause)
 - `MovementController` interface: `FreeFly` (today's `controls`), later `BirdFlight`, `Orbit`
-- Builds the camera part of `FrameSnapshot`; no terrain, no OpenGL
+- Publishes one `FrameSnapshot` per tick (camera, matrices, sun, haze); no terrain, no OpenGL
 - Flight physics that needs ground height gets a read-only height query, not the generator
 
 **Scenes** - composition only
@@ -224,7 +224,7 @@ Job size target: about 1-5 ms. Smaller work runs inline; larger work gets split.
 
 | Job | Lane | Size | Depends on | Notes |
 |---|---|---|---|---|
-| Move camera + publish snapshot | update thread, inline | microseconds | - | Today one `camera` job does the work of `controls` + `matrixWork`; small enough to run inline |
+| Move camera + publish snapshot | update thread, inline | microseconds | - | `WorldView.advance` and `publish`; too small to be a job |
 | Plan streaming | update thread, inline | target < 0.1 ms | snapshot | Diffs needed tiles against cache; issues and cancels jobs |
 | Generate tile (64x64 samples) | stream | 4.8 ms measured | - | Coarse levels first, then nearest |
 | Place assets for a chunk (via `LoadRecipe`) | stream | to be measured | its level-0 tile | The real use of `dependsOn` |
@@ -284,8 +284,8 @@ cache hit, or generate job -> tile immutable once published -> ring copies the n
 | Record | Holds |
 |---|---|
 | `EngineConfig` | tick rate, workers, streaming cap, GL upload budget |
-| `UserSettings` | starting window size, FOV, vsync, frame cap, wireframe |
-| `SceneConfig` | per world: seed, starting time of day, haze, near plane, `BiomeRules` |
+| `UserSettings` | starting window size, FOV, mouse sensitivity, vsync, frame cap, wireframe |
+| `SceneConfig` | per world: seed, starting time of day, haze, near plane, camera start and speed, `BiomeRules` |
 | `BiomeRules` | sea level, height and humidity limits, snow fade, rock slope |
 
 `World` keeps the grid sizes, and derives what follows from them. The current window size comes from `Window`.
@@ -303,14 +303,14 @@ Still open:
    now makes that deliberate.
 3. **LOD changes are not hidden by haze:** haze starts at 1500 units; rings end near 127, 255, 510 and 1020.
    Needs blending between rings (geomorphing), not just skirts.
-4. **Camera races:** movement and matrices now share one `camera` job, so they no longer race. `FrameData`
-   gives every layer the same values, but it reads position and matrices separately, so one frame can still mix two
-   ticks. The snapshot fixes this.
-5. **Movement ignores elapsed time:** speed depends on tick rate.
+4. **Camera races (fixed):** the update thread publishes one immutable `FrameSnapshot` per tick, and a frame reads it once,
+   so a frame can no longer mix two ticks.
+5. **Movement ignored elapsed time (fixed):** speed is now `SceneConfig.flySpeed` in units per second, and mouse look is in degrees
+   per pixel, so neither depends on tick or frame rate.
 6. **Per-vertex colour noise is keyed to each ring's own grid**, so shading changes at ring boundaries.
-7. **`JobModule` has too many roles:** window, camera, input, scheduling and rendering.
+7. **`JobModule` still has several roles:** window, input, scheduling and rendering. The camera has moved to `WorldView`.
 8. **`LayerManager.dispose()` is never called**, and layer pop would delete GL objects on whichever thread calls it.
-9. **No portable build and few tests:** a Windows `.bat` with a hardcoded LWJGL path, only the job system has tests,
+9. **No portable build and few tests:** a Windows `.bat` with a hardcoded LWJGL path, only the job system and World View have tests,
    and the RmlUi DLL is Windows-only.
 
 What is solid: the clipmap approach, seamless world-space noise, GL upload budgeting, layer/post-process
@@ -321,7 +321,7 @@ structure, uniform caching, and explicit native memory frees.
 1. Config records; `ShaderLibrary` with `#define`s, includes and the `FrameData` block; near plane fix. **Implemented**,
    except sharing programs in `ShaderLibrary` (section 3).
 2. Job system fixes and tests; `JobGroup`, `LoadRecipe`. **Implemented.**
-3. World View: camera and movement out of `JobModule` and the layers; `FrameSnapshot`.
+3. World View: camera and movement out of `JobModule` and the layers; `FrameSnapshot`. **Implemented.**
 4. Scenes: `SceneDefinition`, `SceneManager`, feature split, render stages, `GpuScope`; port today's world and the teapot world.
 5. `TerrainSource`, `TerrainTile`, `TileCache`, generate jobs, planner.
 6. Rings read from tiles; no generator calls on the render thread.

@@ -60,7 +60,7 @@ Persistence becomes necessary only for:
 - Cached generation results for startup speed (premature optimization)
 
 **Decision**: Skip persistence entirely for M1. The only "save" is the world seed (a single
-`long` in `GameState` or a config file).
+`long` in `SceneConfig`).
 
 ---
 
@@ -137,14 +137,12 @@ Each step is independently testable.
 
 - **`StaticShader` currently handles all model rendering.** Terrain needs at minimum a
   `TerrainShader` with fog uniforms (see game-vision.md — atmosphere hides LOD transitions).
-  The fog parameters (density, color, far distance) come from `GameState`. Can reuse `StaticShader`
+  The fog parameters come from `SceneConfig` through the `FrameData` uniform block. Can reuse `StaticShader`
   initially with fog added as a uniform, then split into `TerrainShader` when it diverges enough.
 
-- **`position` in `JobModule` is the camera position in world space (Vec3f).** The chunk manager
-  reads this directly to determine which chunks to load. No additional camera abstraction is
-  needed for M1.
+- **The camera position is `Tick.camera().position()` in `update` and `FrameSnapshot.cameraPos()` in `render`.** Both are true
+  world positions. The chunk manager uses the first to determine which chunks to load.
 
-- **`jobs.modelview` is a pure rotation matrix** (no translation — see the `camera` job in
-  `JobModule`). The terrain chunk model matrix must translate each chunk to its world position.
+- **`FrameSnapshot.view()` is a pure rotation matrix** (no translation: positions are relative to the camera). The terrain chunk model matrix must translate each chunk to its world position.
   Per-chunk model matrix = `T(cx * 64, 0, cz * 64)`. This is the `transform()` call in
   `TerrainChunk.render()` from entity-system.md.

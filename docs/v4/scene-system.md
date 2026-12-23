@@ -54,12 +54,13 @@ interface Layer {
     // state == ACTIVE: both run
     // state == PAUSED: render runs, update does not
     // state == HIDDEN: neither runs
-    List<Job> update(JobModule module);
-    List<Job> render(JobModule module, FrameData frame, RenderTarget target, double deltaTime);
+    List<Job> update(JobModule module, Tick tick);
+    List<Job> render(JobModule module, FrameSnapshot frame, RenderTarget target, double deltaTime);
 }
 ```
 
-`FrameData` holds the camera, sun and haze. It is captured once per frame, so every layer draws the same moment.
+`Tick` holds the input, elapsed time and camera of one update. `FrameSnapshot` holds the camera, sun and haze to draw. `WorldView`
+publishes one per tick and a frame reads it once, so every layer draws the same moment.
 
 The `RenderTarget` passed to `render()` is the appropriate FBO for WORLD layers, or the screen framebuffer for SCREEN layers. Layers don't manage their own render targets — the `LayerManager` handles that.
 
@@ -159,12 +160,13 @@ class GameState {
     volatile float birdSpeed;
     volatile float birdAltitude;
     volatile float birdHeading;
-    volatile float timeOfDay;
     // written by WorldLayer update jobs, read by HudLayer render jobs
 }
 ```
 
-Marked `volatile` for the same reason as `JobModule`'s shared fields in v3 — update thread writes, render thread reads, volatile provides the memory barrier.
+Marked `volatile` because the update thread writes and the render thread reads.
+
+Time of day and pause are not here: they belong to `WorldClock`, which `WorldView` owns.
 
 ---
 
