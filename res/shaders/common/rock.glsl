@@ -220,6 +220,10 @@ vec3 rockDetail(vec3 p, ivec3 origin, vec3 n, float pixel, float strength, float
         float size = CHIP_SIZE[i];
         float part = (i == 0 ? 1.0 - mountain : CHIP_CALM * mountain) * side * (1.0 - smoothstep(0.17 * size, 0.4 * size, pixel));
         if (part <= 0.0) continue;
+        // Close by the shapes of the mesh are enough, and whole chips in view would look like paving.
+        part *= mix(0.25, 1.0, smoothstep(0.004 * size, 0.03 * size, pixel));
+        // In patches, with whole planes left between them.
+        part *= smoothstep(0.35, 0.65, rockNoiseAt(p / (4.0 * size) , ivec3(vec3(origin) / (4.0 * size))));
         vec3 perMetre = vec3(1.0, CHIP_FLAT, 1.0) / size;
         chips(p * perMetre, ivec3(vec3(origin) * perMetre), pixel / size, strength * part, slope, dark);
     }
