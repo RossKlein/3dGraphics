@@ -1,6 +1,6 @@
 # v4 Architecture
 
-Status: agreed direction. Build steps 1 to 3 (config and shaders, job system, World View) are implemented; **the rest is not yet**.
+Status: agreed direction. Build steps 1 to 4 (config and shaders, job system, World View, Scenes) are implemented; **the rest is not yet**.
 Unless a section says "today", it describes the target.
 Where another v4 doc disagrees with this one, this one wins.
 
@@ -27,11 +27,9 @@ Rules
 - World Data has no OpenGL. Renderer never generates terrain. Scenes make no OpenGL calls.
 - CPU to GPU crossings: immutable `FrameSnapshot`, immutable `TerrainTile`, and GL upload jobs.
 
-### Why: what couples a world together today
-- `SkyLayer` adds `GodRaysPass` to the global post-process chain itself.
-- `TerrainRing` takes a concrete `HeightmapGenerator`, and biome thresholds are fixed in the shader.
-- `GameState` mixes bird and weather data.
-- `Main` hardcodes the layer list; `Scenes` is mostly commented out.
+### What still couples a world together
+- `TerrainRing` takes a concrete `HeightmapGenerator`.
+- `GameState` mixes bird and weather data. Nothing uses it yet.
 
 ### Detail per module
 
@@ -60,28 +58,27 @@ Rules
 **World View** - quaternions, matrices, elapsed-time movement
 - Exists today in `Ross.Modules.view`; `WorldView` owns the pieces below
 - `Camera` (position, rotation, FOV), `WorldClock` (time of day, pause)
-- `MovementController` interface: `FreeFly` (today's `controls`), later `BirdFlight`, `Orbit`
-- Publishes one `FrameSnapshot` per tick (camera, matrices, sun, haze); no terrain, no OpenGL
+- `MovementController` interface: `FreeFly`, `Orbit`, later `BirdFlight`
+- Makes one `FrameSnapshot` per tick (camera, matrices, sun, haze), which `SceneManager` publishes; no terrain, no OpenGL
 - Flight physics that needs ground height gets a read-only height query, not the generator
 
-**Scenes** - composition only
-- `SceneDefinition`: the recipe. Terrain source, movement, features, render profile, config, UI
-- `Scene`: a running recipe. Owns its World View, tile cache, planner, job group and GPU resource scope
+**Scenes** - composition only. Implemented, see [scene-system.md](scene-system.md)
+- `SceneDefinition`: the recipe. Config, movement, features, post passes; a terrain source later
+- `Scene`: a running recipe. Owns its World View, job group and GPU resource scope; tile cache and planner later
 - `SceneFeature`: one addable piece (sky, terrain, props, water, particles) with an update half and a render half
-- `SceneManager`: load, activate, pause, swap, dispose. One active scene plus one loading
+- `SceneManager`: load, activate, swap, free. One active scene plus one loading
 
 **Renderer** - OpenGL 4.6, GLSL
-- `RenderFeature` interface: `init`, `draw`, `dispose`; implementations `SkyRenderer`, `ClipmapTerrainRenderer`,
-  `InstancedMeshRenderer`
-- `RenderProfile`: ordered features and post passes, near plane, haze, ring count. This is the per-world rendering rules
+- `RenderFeature` interface: `stage`, `init`, `draw`; implementations `SkyRenderer`, `TerrainRenderer`, `TeapotRenderer`,
+  later `InstancedMeshRenderer`
+- `Renderer`: the frame function. World buffer -> post passes -> screen -> UI
 - `TerrainRing`, shaders, `TerrainVboPool`, `ModelBuilder`, `Framebuffer`, `PostProcessChain`
-- `GpuScope`: tracks a scene's GL objects and frees them on the GL thread
+- `GpuScope`: tracks a scene's GL objects and frees them on the GL thread, so features need no `dispose`
+- There is no separate render profile: stages order the features, and the recipe holds the post passes
 
 **UI** - RmlUi (JNI), flamegraph
-- `RmlUi`, HUD, pause menu, debug overlay. Debug belongs to the engine, HUD to the scene
-
-Today's `Layer` splits in two: its update half becomes `SceneFeature`, its GL half `RenderFeature`.
-`LayerManager`'s frame code (world buffer -> post-process -> screen) becomes the Renderer's frame function.
+- `RmlUi`, HUD, pause menu, debug overlay. All belong to the engine for now, as overlays that stay when worlds change. The HUD
+  moves into the recipes once a world needs its own
 
 ### Example recipes
 
@@ -89,8 +86,8 @@ Today's `Layer` splits in two: its update half becomes `SceneFeature`, its GL ha
 |---|---|---|
 | Terrain | `HeightmapGenerator(seed)` | none, or flat |
 | Movement | `FreeFly`, later `BirdFlight` | `Orbit` |
-| Features | sky, terrain, props | sky, model |
-| Render profile | haze, god rays, 5 rings | no haze, no post passes |
+| Features | sky, terrain, later props | sky, model |
+| Look | haze, god rays, 5 rings | no haze, no post passes |
 
 Keep it to these four interfaces (`TerrainSource`, `MovementController`, `SceneFeature`, `RenderFeature`).
 No plugin system, scene files or full ECS until two real worlds need one. Building both worlds above is the test.
@@ -128,7 +125,7 @@ Two loops run at once, both targeting 100 per second (10 ms). They never wait fo
 - One tile of margin gives 1.28 s to do it. At 500 units/s it gives 128 ms, still enough on these timings.
 
 **Swapping worlds:** the new scene loads its tiles in the background while the old one (or a loading screen) draws.
-When its coarse tiles are ready, the next snapshot names the new scene. The old scene's jobs are cancelled and
+When it is ready (today: textures and all rings; later: coarse tiles), the next snapshot names the new scene. The old scene's jobs are cancelled and
 its `GpuScope` is freed on the render thread.
 
 ## 3. Adding new things to a world
@@ -156,10 +153,12 @@ features/water/
   water.vert / water.frag
 ```
 
-Added with one line in a `SceneDefinition`. Removing the line removes its jobs, buffers and draws.
+Added with one line in a recipe in `Instance/Worlds.java`. Removing the line removes its jobs, buffers and draws. Features live in
+`Instance/features/<name>/`; their shaders stay in `res/shaders/<name>/`.
 
-`SceneFeature` hooks (all optional): `load(chunk)` returns a load recipe; `unload(chunk)`; `update(tick)`;
-`extract(snapshot)`. `RenderFeature` hooks: `init(gpu)`, `draw(frame)`, `dispose()`.
+`SceneFeature` hooks (all optional): `load(loader)` asks for what the world needs before it is shown; `update(tick)`; `renderer()`.
+`RenderFeature` hooks: `stage()`, `init(gpu)`, `draw(frame)`. Still to come, with chunks: `load(chunk)`, `unload(chunk)` and
+`extract(snapshot)`.
 
 ### Shared services a feature asks for
 
@@ -192,8 +191,9 @@ LoadRecipe.cpu("rocks", cancelled -> placeRocks(tile, cancelled))   // worker, s
 The caller sets the name, needed jobs, `JobGroup`, priority and optional cancel token; the recipe creates the jobs and
 links them. This keeps the rule already in `entity-system.md`: game code never creates jobs directly.
 
-**Render stages** (Renderer): Background -> Opaque -> Cutout -> Transparent -> Post -> UI.
-Each stage sets depth and blend state, replacing the render layer numbers in `entity-system.md`.
+**Render stages** (Renderer): Background -> Opaque -> Post -> UI exist today; Cutout and Transparent go between Opaque and
+Post with the first feature that needs them. Each stage sets depth and blend state, replacing the render layer numbers in
+`entity-system.md`.
 
 ### Individual objects
 
@@ -210,9 +210,7 @@ and render reading state while update changes it.
 - A service is added only when a second feature needs it.
 
 ### In the way today
-- `Renderer.renderModel` always uses `StaticShader`; no other material is possible through it.
-- Every layer repeats its own `glReady` setup.
-- `StaticShader` does not use `FrameData` yet: its matrices are passed as queued string-named values, and `ModelRenderer` leaves wireframe and attribute state changed.
+- There is no material: each renderer picks its own shader and textures in code, and nothing draws a `TexturedModel`.
 
 ## 4. CPU jobs (4 hardware threads)
 
@@ -224,7 +222,7 @@ Job size target: about 1-5 ms. Smaller work runs inline; larger work gets split.
 
 | Job | Lane | Size | Depends on | Notes |
 |---|---|---|---|---|
-| Move camera + publish snapshot | update thread, inline | microseconds | - | `WorldView.advance` and `publish`; too small to be a job |
+| Move camera + publish snapshot | update thread, inline | microseconds | - | `WorldView.advance` and `snapshot`; too small to be a job |
 | Plan streaming | update thread, inline | target < 0.1 ms | snapshot | Diffs needed tiles against cache; issues and cancels jobs |
 | Generate tile (64x64 samples) | stream | 4.8 ms measured | - | Coarse levels first, then nearest |
 | Place assets for a chunk (via `LoadRecipe`) | stream | to be measured | its level-0 tile | The real use of `dependsOn` |
@@ -245,7 +243,7 @@ Now: view and projection matrices, sun, haze and time; 7 uniforms per ring; any 
 
 | Work | Today | Verdict |
 |---|---|---|
-| Height + humidity noise | CPU, **render thread** | Move to jobs. Keep on CPU: physics and props need the values too |
+| Height + humidity noise | CPU: jobs for the first fill, **render thread** while flying | Move the rest to jobs. Keep on CPU: physics and props need the values too |
 | Vertex position, normals | GPU | Correct place |
 | Biome colour, texturing, haze | GPU | Correct place; pass a biome/material channel once generation outgrows height + humidity |
 | `uplift` + ruggedness noise | Computed in both `heightAt` and `humidityAt` | Compute once per sample (6 of 63 noise calls) |
@@ -254,7 +252,7 @@ Now: view and projection matrices, sun, haze and time; 7 uniforms per ring; any 
 | Sun direction, horizon colour | Derived in two places each | Once, in the snapshot / a shared shader include |
 
 Cost of generation on the render thread: about 0.3 ms per 256-sample strip.
-- Startup: about 370 ms for the first fill, so a visible stall.
+- Startup and world loads: about 370 ms for the first fill, now done by jobs before the world is shown.
 - Today's speed (0.5 units x 100 ticks = 50 units/s) along one axis: about 97 strips/s, 29 ms per second. Fine.
 - At 500 units/s: about 2.9 ms of every 10 ms frame, before adding any new generation layers.
 
@@ -308,12 +306,12 @@ Still open:
 5. **Movement ignored elapsed time (fixed):** speed is now `SceneConfig.flySpeed` in units per second, and mouse look is in degrees
    per pixel, so neither depends on tick or frame rate.
 6. **Per-vertex colour noise is keyed to each ring's own grid**, so shading changes at ring boundaries.
-7. **`JobModule` still has several roles:** window, input, scheduling and rendering. The camera has moved to `WorldView`.
-8. **`LayerManager.dispose()` is never called**, and layer pop would delete GL objects on whichever thread calls it.
-9. **No portable build and few tests:** a Windows `.bat` with a hardcoded LWJGL path, only the job system and World View have tests,
+7. **`JobModule` had too many roles (mostly fixed):** it now only wires window, input, scheduler, `Renderer` and `SceneManager` together.
+8. **GPU memory was never freed (fixed):** a world's `GpuScope` is freed on the GL thread once its jobs have ended.
+9. **No portable build and few tests:** a Windows `.bat` with a hardcoded LWJGL path, only the job system, World View and world swapping have tests,
    and the RmlUi DLL is Windows-only.
 
-What is solid: the clipmap approach, seamless world-space noise, GL upload budgeting, layer/post-process
+What is solid: the clipmap approach, seamless world-space noise, GL upload budgeting, post-process
 structure, uniform caching, and explicit native memory frees.
 
 ## 9. Build order
@@ -322,7 +320,7 @@ structure, uniform caching, and explicit native memory frees.
    except sharing programs in `ShaderLibrary` (section 3).
 2. Job system fixes and tests; `JobGroup`, `LoadRecipe`. **Implemented.**
 3. World View: camera and movement out of `JobModule` and the layers; `FrameSnapshot`. **Implemented.**
-4. Scenes: `SceneDefinition`, `SceneManager`, feature split, render stages, `GpuScope`; port today's world and the teapot world.
+4. Scenes: `SceneDefinition`, `SceneManager`, feature split, render stages, `GpuScope`; the overworld and the teapot world. **Implemented.**
 5. `TerrainSource`, `TerrainTile`, `TileCache`, generate jobs, planner.
 6. Rings read from tiles; no generator calls on the render thread.
 7. Ring blending and detail cutoff per LOD.
@@ -331,7 +329,8 @@ structure, uniform caching, and explicit native memory frees.
 
 ## 10. How to check each step
 - Job system: the tests in `test/Ross/Modules` pass.
-- Scenes: swapping between the two worlds repeatedly leaves no jobs or GL objects behind.
+- Scenes: swapping between the two worlds repeatedly leaves no jobs or GL objects behind. Checked for step 4: 20 swaps, plus
+  requests in the middle of loads, return to the same counts.
 - Terrain: the flamegraph shows no terrain generation on the render thread.
 - Visual checks: the engine also runs on Linux with software OpenGL 4.6 under a virtual display, without the
   RmlUi HUD. Only real frame rates need the target PC.

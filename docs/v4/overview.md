@@ -51,14 +51,14 @@ Sky gradient, atmospheric haze (distance fog), god rays, wind vertex shader, wat
 
 → See [shaders.md](shaders.md) *(to be written)*
 
-### 6. Scene and Layer System
-Multiple layers active simultaneously, rendered in a fixed pipeline: world-space layers (terrain, sky, bird) render to an offscreen FBO, the post-process chain runs over it, then screen-space layers (HUD, menus) draw on top. Pause/resume is just toggling layer states.
+### 6. Scene System
+A world is a recipe: config, movement, features and post passes. Worlds load in the background and can be swapped while running. Features draw in a fixed pipeline: the world renders to an offscreen FBO, the post-process passes run over it, then the UI draws on top.
 
 → See [scene-system.md](scene-system.md)
 
 ### 7. Physics — Bullet + Air Physics
 
-Bullet Physics (via LWJGL bindings) handles all collision geometry: terrain heightfields, props, and bird intersection tests. Custom `AirPhysics` drives the bird's movement via force integration (lift, drag, thrust, thermals) and uses Bullet sweep tests for collision response. `PhysicsWorld` is a shared object passed to any layer that needs it — same pattern as `GameState`.
+Bullet Physics (via LWJGL bindings) handles all collision geometry: terrain heightfields, props, and bird intersection tests. Custom `AirPhysics` drives the bird's movement via force integration (lift, drag, thrust, thermals) and uses Bullet sweep tests for collision response. `PhysicsWorld` is a shared object passed to any feature that needs it — same pattern as `GameState`.
 
 → See [flight-physics.md](flight-physics.md)
 
@@ -109,13 +109,16 @@ Ross/
       SkeletonBuilder.java     (NEW — builds Skeleton from AssimpData)
       AnimationClipBuilder.java (NEW — builds clips from AssimpData)
     scene/
-      Layer.java               (NEW — replaces Scene interface)
-      LayerManager.java        (NEW — owns layer stack, drives render pipeline)
-      PostProcessChain.java    (NEW — world FBO → post passes → screen)
-      PostProcessPass.java     (NEW — one fullscreen shader pass)
-      GameState.java           (NEW — shared volatile state across layers)
-      Scenes.java              (NEW — push/pop sets of layers for each game state)
-      Utils.java               (extended)
+      SceneDefinition.java     (a world's recipe)
+      Scene.java               (a running recipe and what it owns)
+      SceneManager.java        (loads, swaps and frees worlds)
+      SceneFeature.java        (one thing in a world, without OpenGL)
+      GameState.java           (planned values shared between features)
+    render/
+      Renderer.java            (world FBO → post passes → screen → UI)
+      RenderFeature.java       (GL half of a feature)
+      GpuScope.java            (frees what a world created on the GPU)
+      PostProcessPass.java     (one fullscreen shader pass)
     world/
       World.java               (NEW — chunk map, lifecycle, streaming)
       Chunk.java               (NEW — one terrain tile)

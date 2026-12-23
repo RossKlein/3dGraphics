@@ -95,10 +95,10 @@ Flying means roughly 50% of loaded chunks are always behind the camera. Without 
 culling, they are sent through the full render pipeline (state changes, draw calls) for nothing.
 
 For a 20-chunk radius, that's ~312 redundant draw calls per frame. Not catastrophic but worth
-doing early — it's a few lines per chunk in `TerrainLayer.render()`:
+doing early — it's a few lines per chunk in the renderer's `draw()`:
 
 ```java
-// In TerrainLayer render loop:
+// In the draw loop:
 if (!frustum.intersectsAABB(chunk.worldBounds())) continue;
 ```
 
