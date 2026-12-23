@@ -14,7 +14,7 @@ Build a bird flight game: an open world aerial experience driven by procedural t
 
 | System | Notes |
 |--------|-------|
-| Job system (work-stealing, subtasks) | Keep. Extend with priority levels and cancellation. |
+| Job system (work-stealing, subtasks) | Keep. Now has priority levels and cancellation. |
 | Quaternion camera | Keep. Replace with flight physics camera. |
 | Flamegraph profiler | Keep as-is. |
 | `ModelBuilder` (arrays → GPU) | Keep as the GPU upload layer. |
@@ -63,7 +63,7 @@ Bullet Physics (via LWJGL bindings) handles all collision geometry: terrain heig
 → See [flight-physics.md](flight-physics.md)
 
 ### 8. Job System — Priority + Cancellation
-The existing job scheduler sorts by duration but has no explicit priority levels and no way to cancel in-flight jobs. Flying fast means you can outrun your chunk generation. Needs: priority tiers, cancellation tokens, and a proper dependency graph.
+Flying fast means you can outrun your chunk generation. The job scheduler has priority tiers, cancellation tokens and job dependencies for this.
 
 → See [job-system.md](job-system.md)
 
@@ -78,8 +78,8 @@ Ross/
     BirdScene.java             (new main scene)
   Modules/
     Engine.java                (unchanged)
-    JobModule.java             (extended: priority queues)
-    JobQueue.java              (extended: priority + cancellation)
+    JobModule.java             (extended: owns the scheduler)
+    JobScheduler.java          (NEW: lanes, priority, cancellation)
     Job.java                   (extended: priority field, cancel token)
     Renderer.java              (extended: entity batching, instanced draw)
     Window.java                (unchanged)

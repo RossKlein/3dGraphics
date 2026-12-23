@@ -251,7 +251,7 @@ Each `PostProcessPass` is a fullscreen quad draw with its own shader. Passes can
 
 ## How This Connects to the Job System
 
-Each active layer returns update jobs and render jobs, exactly as the current `Scene` interface does. `LayerManager.collectUpdateJobs()` merges them all into one list for the `JobQueue`.
+Each active layer returns update jobs and render jobs, exactly as the current `Scene` interface does. `LayerManager.collectUpdateJobs()` merges them all into one list for `JobScheduler.runAndWait()`.
 
 The existing `JobModule.updateJobs()` and `JobModule.renderJobs()` calls are unchanged — they just call into the `LayerManager` instead of a single `Scene`.
 

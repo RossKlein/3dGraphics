@@ -19,8 +19,9 @@ package Ross.Modules;
  * token.cancel();
  * }</pre>
  *
- * The job still runs to completion on the worker thread — it just returns early
- * at each safe point. The result is discarded without being uploaded.
+ * A job cancelled before it starts never runs. A running job is not interrupted:
+ * it should return early at its next safe point. Either way it ends CANCELLED,
+ * so jobs that depend on it, such as an upload, do not run.
  */
 public final class CancelToken {
 

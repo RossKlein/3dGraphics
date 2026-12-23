@@ -48,7 +48,7 @@ public class JobModule {
     Scene        currentScene  = null;
     LayerManager layerManager = null;
 
-    /** When true, gameplay movement (controls job) and camera mouse look are frozen; UI may use mouse. */
+    /** When true, gameplay movement (camera job) and camera mouse look are frozen; UI may use mouse. */
     public volatile boolean paused = false;
 
     /** Optional: e.g. RmlUi {@code setDimensions} when the framebuffer size changes (GL thread). */

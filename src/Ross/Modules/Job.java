@@ -60,7 +60,7 @@ public abstract class Job implements Comparable<Job> {
         HIGH,       // near-field chunk generation, LOD updates
         NORMAL,     // load-ahead chunks, standard scene work
         LOW,        // prefetch / background generation
-        IDLE        // deferred if frame is over time budget
+        IDLE        // sorted last; nothing defers it
     }
 
     /** Controls queue ordering. Default is {@link Priority#NORMAL}. */

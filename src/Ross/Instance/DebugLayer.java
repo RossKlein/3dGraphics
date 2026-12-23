@@ -62,7 +62,7 @@ public class DebugLayer extends BaseLayer {
         return Collections.emptyList();
     }
 
-    // ---- Update (non-GL, runs on thread pool) ------------------------------
+    // ---- Update (non-GL, frame lane) ---------------------------------------
 
     @Override
     public List<Job> update(JobModule jobs) {

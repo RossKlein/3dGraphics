@@ -27,11 +27,11 @@ properly disposed during the session are safe to "double-delete" at shutdown.
 
 ## Job System Gaps
 
-GL-thread pinning (`Job.glThread`, `JobModule.glJobs`, 2 ms per frame), priority and `CancelToken` are implemented.
+GL-thread pinning (`Job.glThread`, `JobScheduler.drainGl`, 2 ms per frame), priority, `CancelToken` and
+dependencies are implemented. See [job-system.md](job-system.md).
 What remains:
 
 - Terrain does not use the job system. `TerrainRing` generates noise on the render thread.
-- `dependsOn` has bugs that need fixing before chunk streaming relies on it.
 - Layers still create GL objects lazily in their first `render()` call.
 
 See [architecture.md](architecture.md) section 4.
@@ -144,7 +144,7 @@ Each step is independently testable.
   reads this directly to determine which chunks to load. No additional camera abstraction is
   needed for M1.
 
-- **`jobs.modelview` is a pure rotation matrix** (no translation — see `matrixWork` job in
+- **`jobs.modelview` is a pure rotation matrix** (no translation — see the `camera` job in
   `JobModule`). The terrain chunk model matrix must translate each chunk to its world position.
   Per-chunk model matrix = `T(cx * 64, 0, cz * 64)`. This is the `transform()` call in
   `TerrainChunk.render()` from entity-system.md.

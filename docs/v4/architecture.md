@@ -1,6 +1,7 @@
 # v4 Architecture
 
-Status: agreed direction, **not implemented yet**. Unless a section says "today", it describes the target.
+Status: agreed direction. The job system step is implemented and its tests pass; **the rest is not yet**.
+Unless a section says "today", it describes the target.
 Where another v4 doc disagrees with this one, this one wins.
 
 Many class names below do not exist yet. Search `src/` to check.
@@ -45,9 +46,9 @@ Rules
 - `Window`, `InputHandler`, `Engine` loops
 - New `InputState`: immutable copy of keys and mouse, polled on the render/main thread as GLFW requires
 
-**Jobs** - `ExecutorService`, atomics
-- `Job`, `JobQueue`, `CancelToken`, `JobProfiler`
-- New `JobScheduler` (3 workers, frame + streaming lanes, GL queue), `JobGroup` (cancel everything a scene started)
+**Jobs** - worker threads, locks, atomics
+- `Job`, `JobScheduler` (3 workers, frame + streaming lanes, GL lane), `CancelToken`, `JobProfiler`
+- `JobGroup` (cancel everything a scene started), `LoadRecipe` (load on a worker, upload on the GL thread)
 
 **World Data** - noise, concurrent map + LRU, file channels
 - New `TerrainSource` interface: `sample(tileKey) -> TerrainTile`; `HeightmapGenerator` is the first implementation
@@ -179,13 +180,15 @@ Everything allocated is recorded in the scene's `GpuScope`, so features cannot l
 **Jobs - `LoadRecipe`** (Jobs). A feature describes steps and never touches a queue:
 
 ```java
-LoadRecipe.cpu(() -> placeRocks(tile))        // worker, streaming lane
-          .needs(tile(0, x, z))               // waits for terrain
-          .thenUpload(data -> instances.put(chunk, data));   // GL thread, inside the 2 ms budget
+LoadRecipe.cpu("rocks", cancelled -> placeRocks(tile, cancelled))   // worker, streaming lane
+          .needs(terrainJob)                                      // waits for terrain
+          .group(sceneJobs)
+          .thenUpload(data -> instances.put(chunk, data))         // GL thread, inside the 2 ms budget
+          .submit(scheduler);
 ```
 
-The engine adds the dependency, cancel token, scene `JobGroup`, priority and profiler name. This keeps the rule already in
-`entity-system.md`: game code never creates jobs directly.
+The caller sets the name, needed jobs, `JobGroup`, priority and optional cancel token; the recipe creates the jobs and
+links them. This keeps the rule already in `entity-system.md`: game code never creates jobs directly.
 
 **Render stages** (Renderer): Background -> Opaque -> Cutout -> Transparent -> Post -> UI.
 Each stage sets depth and blend state, replacing the render layer numbers in `entity-system.md`.
@@ -212,16 +215,15 @@ and render reading state while update changes it.
 
 ## 4. CPU jobs (4 hardware threads)
 
-Today: render thread + update thread + 4 foreground + 3 background workers = 9 threads.
-
-Target: render thread, update thread (mostly asleep), and **one pool of 3 workers** with two lanes.
-Frame jobs go first, and at most 2 streaming jobs run at once, so a worker is always free for frame work.
+Today: render thread + update thread (mostly asleep) + **one pool of 3 workers** = 5 threads.
+The pool has a frame lane and a streaming lane. Frame jobs go first, and at most 2 streaming jobs run at once,
+so a worker is always free for frame work. GL jobs have their own lane, drained by the render thread.
 
 Job size target: about 1-5 ms. Smaller work runs inline; larger work gets split.
 
 | Job | Lane | Size | Depends on | Notes |
 |---|---|---|---|---|
-| Move camera + publish snapshot | update thread, inline | microseconds | - | Replaces `controls` + `matrixWork`; too small to be jobs |
+| Move camera + publish snapshot | update thread, inline | microseconds | - | Today one `camera` job does the work of `controls` + `matrixWork`; small enough to run inline |
 | Plan streaming | update thread, inline | target < 0.1 ms | snapshot | Diffs needed tiles against cache; issues and cancels jobs |
 | Generate tile (64x64 samples) | stream | 4.8 ms measured | - | Coarse levels first, then nearest |
 | Place assets for a chunk (via `LoadRecipe`) | stream | to be measured | its level-0 tile | The real use of `dependsOn` |
@@ -231,21 +233,9 @@ Job size target: about 1-5 ms. Smaller work runs inline; larger work gets split.
 Tile sizes measured: 32x32 = 1.2 ms, **64x64 = 4.8 ms**, 128x128 = 19 ms. 64 also equals today's
 `CHUNK_SIZE` at LOD 0. Filling all five rings (80 tiles): 391 ms on 1 worker, 128 ms on 3.
 
-### Is the dependency system sound? Not yet.
-It exists and handles a simple A -> B, but nothing in the engine uses `dependsOn`. I stress-tested the real classes:
-
-| # | Problem | Evidence |
-|---|---|---|
-| 1 | A dependent job can be queued **twice** when two jobs finish together (`onJobComplete` ignores the result of `heldJobs.remove`) | 262 of 50,000 runs |
-| 2 | Cancelling the middle of a chain leaves the later jobs held forever | Reproduced |
-| 3 | A job whose dependency **failed** still runs, on missing data | Reproduced |
-| 4 | Reused jobs stay `complete` after their first run, so depending on `controls` never waits | Reproduced |
-| 5 | A parent can miss its last subtask finishing and never complete | By reading; 0 of 50,000 runs |
-| 6 | `assign` can miss a dependency finishing at that instant; the next job completion rescues it | By reading |
-| 7 | Released jobs wait for the next 10 ms tick | By reading |
-
-Fix: per-job atomic count of remaining dependencies, a done/failed/cancelled end state passed to dependents,
-immediate dispatch when the count hits zero, and one-shot job instances. Keep the public `Job` API.
+### Dependencies
+The dependency system had problems: double dispatch, chains stuck after a cancel, and jobs running after a failed
+dependency. These are fixed. [job-system.md](job-system.md) describes how it works now.
 
 ## 5. What reaches the GPU each frame
 
@@ -308,13 +298,14 @@ from engine constants, and terrain constants injected into shaders as `#define`s
    +1000 would clip terrain. Make it deliberately infinite.
 3. **LOD changes are not hidden by haze:** haze starts at 1500 units; rings end near 127, 255, 510 and 1020.
    Needs blending between rings (geomorphing), not just skirts.
-4. **Camera races:** `matrixWork` can read `rotation` while `controls` writes it, and the renderer reads position
-   and matrices separately, so one frame can mix two ticks. The snapshot fixes both.
+4. **Camera races:** movement and matrices now share one `camera` job, so they no longer race. The renderer still
+   reads position and matrices separately, so one frame can mix two ticks. The snapshot fixes this.
 5. **Movement ignores elapsed time:** speed depends on tick rate.
 6. **Per-vertex colour noise is keyed to each ring's own grid**, so shading changes at ring boundaries.
 7. **`JobModule` has too many roles:** window, camera, input, scheduling and rendering.
 8. **`LayerManager.dispose()` is never called**, and layer pop would delete GL objects on whichever thread calls it.
-9. **No portable build and no tests:** a Windows `.bat` with a hardcoded LWJGL path, and Windows-only DLLs.
+9. **No portable build and few tests:** a Windows `.bat` with a hardcoded LWJGL path, only the job system has tests,
+   and the RmlUi DLL is Windows-only.
 
 What is solid: the clipmap approach, seamless world-space noise, GL upload budgeting, layer/post-process
 structure, uniform caching, and explicit native memory frees.
@@ -322,7 +313,7 @@ structure, uniform caching, and explicit native memory frees.
 ## 9. Build order
 
 1. Config records; `ShaderLibrary` with `#define`s, includes and the `FrameData` block; near plane fix.
-2. Job system fixes, with the stress cases above as tests; `JobGroup`, `LoadRecipe`.
+2. Job system fixes and tests; `JobGroup`, `LoadRecipe`. **Implemented.**
 3. World View: camera and movement out of `JobModule` and the layers; `FrameSnapshot`.
 4. Scenes: `SceneDefinition`, `SceneManager`, feature split, render stages, `GpuScope`; port today's world and the teapot world.
 5. `TerrainSource`, `TerrainTile`, `TileCache`, generate jobs, planner.
@@ -332,7 +323,8 @@ structure, uniform caching, and explicit native memory frees.
 9. Water as the first new feature. Test: nothing outside `features/water/` changes except the recipe line and scene depth texture.
 
 ## 10. How to check each step
-- Job system: the stress cases in section 4 report 0 failures.
+- Job system: the tests in `test/Ross/Modules` pass.
 - Scenes: swapping between the two worlds repeatedly leaves no jobs or GL objects behind.
 - Terrain: the flamegraph shows no terrain generation on the render thread.
-- Visual checks need a Windows machine for now, because the native libraries are Windows-only.
+- Visual checks: the engine also runs on Linux with software OpenGL 4.6 under a virtual display, without the
+  RmlUi HUD. Only real frame rates need the target PC.

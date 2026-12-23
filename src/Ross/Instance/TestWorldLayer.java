@@ -86,7 +86,7 @@ public class TestWorldLayer extends BaseLayer {
         return Collections.emptyList();
     }
 
-    // ---- Update (non-GL, thread pool) --------------------------------------
+    // ---- Update (non-GL, frame lane) ---------------------------------------
 
     private final Job matrixJob = new Job() {
         @Override
@@ -118,7 +118,7 @@ public class TestWorldLayer extends BaseLayer {
 
         if (!glReady) return Collections.emptyList(); // still parsing
 
-        // Mirror mouse delta → rotation inputs read by JobModule.controls.
+        // Mirror mouse delta → rotation inputs read by JobModule's camera job.
         if (!jobs.paused && jobs.getUtils() != null) {
             jobs.xrotate = (float) (jobs.getUtils().xvel / 4.0);
             jobs.yrotate = (float) (jobs.getUtils().yvel / 4.0);
