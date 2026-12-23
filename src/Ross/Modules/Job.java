@@ -1,6 +1,8 @@
 package Ross.Modules;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -18,22 +20,30 @@ import java.util.concurrent.atomic.AtomicInteger;
  * {@link JobModule#glJobs} queue instead of the worker pool. They are drained
  * synchronously at the start of each render frame before any layer renders.
  *
+ * <h3>Lifecycle</h3>
+ * A run goes NEW &rarr; WAITING &rarr; QUEUED &rarr; RUNNING and ends DONE,
+ * FAILED or CANCELLED. A finished job may be submitted again, which starts a
+ * fresh run.
+ *
  * <h3>Cancellation</h3>
  * Assign a {@link CancelToken} and check {@link #isCancelled()} at safe points
- * inside {@link #code()}. A cancelled job returns early without doing its work.
- * Cancelled dependent jobs (in {@link #dependsOn}) are skipped automatically.
+ * inside {@link #code()}. A job cancelled before it starts never runs
+ * {@code code()}; one cancelled while running should return early. Either way it
+ * ends CANCELLED, and so does everything that {@link #dependsOn} it.
  *
  * <h3>Cross-job dependencies</h3>
- * Populate {@link #dependsOn} before assigning to a queue. The queue holds the
- * job in a "held" set until all listed jobs are {@link #isComplete()}. Example:
+ * Populate {@link #dependsOn} before assigning to a queue. The job is dispatched
+ * once, when every listed job has finished, and only if all of them are DONE.
  * <pre>{@code
  * Job gen    = new ChunkGenerateJob(chunk);
  * Job upload = new ChunkUploadJob(chunk);
  * upload.glThread   = true;
  * upload.dependsOn.add(gen);
  * queue.assign(gen);
- * queue.assign(upload);   // held until gen completes
+ * queue.assign(upload);   // waits until gen is DONE
  * }</pre>
+ * A reused dependency must be submitted before its dependent, otherwise the
+ * result of its previous run counts.
  *
  * <h3>Subtask tree (intra-job parallelism)</h3>
  * Calling {@link #addSubtask(Job)} inside {@link #code()} forks child jobs.
@@ -71,8 +81,8 @@ public abstract class Job implements Comparable<Job> {
      * therefore does not block waiting for it to finish.
      *
      * Use for long-running work whose result is consumed asynchronously
-     * (e.g. chunk generation — the GL upload job fires via
-     * {@link JobQueue#onJobComplete} when this job completes).
+     * (e.g. chunk generation — the GL upload job {@link #dependsOn} this one
+     * and is dispatched when it completes).
      */
     public boolean background = false;
 
@@ -92,42 +102,71 @@ public abstract class Job implements Comparable<Job> {
     // ---- Cross-job dependencies -------------------------------------------
 
     /**
-     * Jobs that must be complete before this job becomes eligible to run.
-     * Populate before calling {@link JobQueue#assign(Job)}.
+     * Jobs that must be DONE before this job runs. Read when the job is
+     * submitted, so populate it before that.
      */
     public final List<Job> dependsOn = new ArrayList<>();
 
     /**
-     * Returns true when every job in {@link #dependsOn} has completed.
-     * An empty list means the job is immediately ready.
+     * Returns true when no job in {@link #dependsOn} is unfinished. Diagnostic
+     * only: a ready job may still be cancelled because a dependency failed.
      */
     public boolean isReady() {
         for (Job dep : dependsOn) {
-            if (!dep.complete) return false;
+            if (!dep.status.isFinished()) return false;
         }
         return true;
     }
 
     // ---- Completion state -------------------------------------------------
 
-    /**
-     * Set to true by {@link #postExecute()} after this job (and all its
-     * subtasks) have finished. Read by dependent jobs via {@link #isReady()}.
-     */
-    volatile boolean complete = false;
+    public enum Status {
+        NEW, WAITING, QUEUED, RUNNING, DONE, FAILED, CANCELLED;
 
-    public boolean isComplete() { return complete; }
+        public boolean isFinished() {
+            return this == DONE || this == FAILED || this == CANCELLED;
+        }
+    }
+
+    /**
+     * Written last when a run finishes, so whoever reads a finished status also
+     * sees everything the job wrote.
+     */
+    private volatile Status status = Status.NEW;
+
+    public Status getStatus() { return status; }
+
+    public boolean isComplete() { return status == Status.DONE; }
 
     // ---- Internal state ---------------------------------------------------
 
-    private JobQueue jobQueue;
+    /**
+     * Guards status changes, {@link #dependents} and the run counters. Never
+     * held while taking another job's lock or calling out.
+     */
+    private final Object lock = new Object();
 
-    private final List<Job> subtasks   = new ArrayList<>();
-    private Job              parent     = null;
+    private JobDispatcher dispatcher;
 
-    /** Counts running subtasks. When it reaches 0 the parent can finish. */
-    private final AtomicInteger pendingSubtasks = new AtomicInteger(0);
-    private volatile boolean    waitingOnSubtasks = false;
+    /** Jobs waiting for this one to finish. Kept across a resubmit. */
+    private List<Job> dependents;
+
+    /** Unfinished dependencies, plus one while they are still being registered. */
+    private final AtomicInteger pendingDependencies = new AtomicInteger();
+    private volatile boolean    dependencyBroken;
+
+    /** Unfinished subtasks, plus one while {@link #code()} runs. */
+    private final AtomicInteger outstanding = new AtomicInteger();
+    private Job                 parent;
+    private volatile boolean    subtaskFailed;
+    private volatile boolean    subtaskCancelled;
+
+    private boolean          claimed;  // a thread has taken this run off QUEUED
+    private volatile boolean skipped;  // ends CANCELLED without having run
+    private boolean          threw;
+
+    private long submittedRuns;
+    private long settledRuns;          // runs whose notifications are all sent
 
     protected long lastDuration = 0;
 
@@ -180,100 +219,245 @@ public abstract class Job implements Comparable<Job> {
      */
     public void postCode() { }
 
-    // ---- Execution --------------------------------------------------------
+    // ---- Submission -------------------------------------------------------
 
     /**
-     * Wraps this job as a {@link Runnable} for submission to a thread pool or
-     * direct execution. Sets the back-reference to the queue so subtasks and
-     * dependency notifications route correctly.
+     * Start a run on the given dispatcher.
      *
-     * @param queue the queue this job belongs to (used for subtask assignment
-     *              and completion notifications)
+     * @return false, changing nothing, if a run is already in progress
      */
-    public Runnable asRunnable(JobQueue queue) {
-        this.jobQueue = queue;
-        return () -> {
-            long start = System.nanoTime();
+    boolean submitTo(JobDispatcher d) {
+        return submit(d, null);
+    }
 
-            try {
-                code();
-            } catch (Throwable t) {
-                // Log but do NOT rethrow — postExecute() must always run so
-                // dependent jobs (e.g. upload waiting on generate) are not
-                // left orphaned in heldJobs forever, causing permanent holes.
-                System.err.println("[Job] Uncaught exception in '" + name + "': " + t);
-                t.printStackTrace(System.err);
+    private boolean submit(JobDispatcher d, Job forkedBy) {
+        synchronized (lock) {
+            if (status != Status.NEW && !status.isFinished()) return false;
+            status           = Status.WAITING;
+            dispatcher       = d;
+            parent           = forkedBy;
+            dependencyBroken = false;
+            subtaskFailed    = false;
+            subtaskCancelled = false;
+            claimed          = false;
+            skipped          = false;
+            threw            = false;
+            submittedRuns++;
+            // The extra one stops a dependency that finishes during
+            // registration from releasing the job early.
+            pendingDependencies.set(1);
+        }
+        for (Job dep : dependsOn) {
+            pendingDependencies.incrementAndGet();
+            Status ended = dep.addDependent(this);
+            if (ended != null) {
+                if (ended != Status.DONE) dependencyBroken = true;
+                pendingDependencies.decrementAndGet();
             }
+        }
+        if (pendingDependencies.decrementAndGet() == 0) {
+            Deque<Job> finished = new ArrayDeque<>();
+            release(finished);
+            settleAll(finished);
+        }
+        return true;
+    }
 
-            long end = System.nanoTime();
-            lastDuration = end - start;
-            JobProfiler.record(
-                    name,
-                    initTime, start, end,
-                    Thread.currentThread().getName(),
-                    flags());
-
-            if (pendingSubtasks.get() > 0) {
-                // Subtasks still running — defer postExecute until the last
-                // subtask calls decSubtaskCounter().
-                waitingOnSubtasks = true;
-            } else {
-                postExecute();
-            }
-        };
+    /** Registers a waiting job, or returns how this one ended if it already has. */
+    private Status addDependent(Job dependent) {
+        synchronized (lock) {
+            if (status.isFinished()) return status;
+            if (dependents == null) dependents = new ArrayList<>();
+            dependents.add(dependent);
+            return null;
+        }
     }
 
     /**
-     * Final step after all work (code + subtasks) is done.
-     * Marks complete, notifies the queue's dependency graph, runs postCode,
-     * and notifies the parent job if this was a subtask.
-     *
-     * Must only be called once per job instance.
+     * Called by whoever dropped the dependency count to zero, hence once per run.
+     * A job that must not run is added to {@code finished} rather than settled
+     * here, so a long chain of them does not recurse.
      */
-    private void postExecute() {
-        complete = true;
-        jobQueue.onJobComplete(this);
-        postCode();
-        if (parent != null) {
-            parent.decSubtaskCounter();
+    private void release(Deque<Job> finished) {
+        if (dependencyBroken || isCancelled()) {
+            skipped = true;
+            finished.add(this);
+            return;
         }
+        JobDispatcher target = dispatcher;
+        synchronized (lock) {
+            status = Status.QUEUED;
+        }
+        target.dispatch(this);
+    }
+
+    // ---- Execution --------------------------------------------------------
+
+    /**
+     * Run a QUEUED job on the current thread. Does nothing in any other state,
+     * so a stale queue entry is harmless. Never throws.
+     */
+    void execute() {
+        synchronized (lock) {
+            if (status != Status.QUEUED || claimed) return;
+            claimed = true;
+            if (!isCancelled()) status = Status.RUNNING;
+        }
+        if (status != Status.RUNNING) {
+            skipped = true;
+            settle();
+            return;
+        }
+
+        outstanding.set(1);
+        long start = System.nanoTime();
+
+        try {
+            code();
+        } catch (Throwable t) {
+            // Log but do NOT rethrow — the run must always finish, or dependent
+            // jobs (e.g. upload waiting on generate) wait forever.
+            threw = true;
+            report(t);
+        }
+
+        long end = System.nanoTime();
+        lastDuration = end - start;
+        JobProfiler.record(
+                name,
+                initTime, start, end,
+                Thread.currentThread().getName(),
+                flags());
+
+        if (outstanding.decrementAndGet() == 0) settle();
+    }
+
+    /** Finish a QUEUED job as CANCELLED without running {@link #code()}. */
+    void cancelBeforeRun() {
+        synchronized (lock) {
+            if (status != Status.QUEUED || claimed) return;
+            claimed = true;
+        }
+        skipped = true;
+        settle();
+    }
+
+    /** Blocks until the current (or, if NEW, the first) run finishes. Never call from a job. */
+    public void await() throws InterruptedException {
+        synchronized (lock) {
+            long run = Math.max(submittedRuns, 1);
+            while (settledRuns < run) lock.wait();
+        }
+    }
+
+    // ---- Completion -------------------------------------------------------
+
+    private void settle() {
+        Deque<Job> finished = new ArrayDeque<>();
+        finished.add(this);
+        settleAll(finished);
+    }
+
+    /** Finishes each listed job, and every job that finishing it completes. */
+    private static void settleAll(Deque<Job> finished) {
+        Job job;
+        while ((job = finished.poll()) != null) {
+            job.finish(finished);
+        }
+    }
+
+    /** The single end of a run: reached once, by whoever completed the job. */
+    private void finish(Deque<Job> finished) {
+        Status outcome = decideOutcome();
+
+        List<Job> waiting;
+        Job       owner;
+        long      run;
+        // Read everything belonging to this run now: once the status is
+        // finished another thread may submit the job again.
+        synchronized (lock) {
+            status     = outcome;
+            waiting    = dependents;
+            dependents = null;
+            owner      = parent;
+            parent     = null;
+            run        = submittedRuns;
+        }
+
+        if (waiting != null) {
+            for (Job dependent : waiting) {
+                if (outcome != Status.DONE) dependent.dependencyBroken = true;
+                if (dependent.pendingDependencies.decrementAndGet() == 0) {
+                    dependent.release(finished);
+                }
+            }
+        }
+
+        if (owner != null) {
+            if (outcome == Status.FAILED)    owner.subtaskFailed    = true;
+            if (outcome == Status.CANCELLED) owner.subtaskCancelled = true;
+            if (owner.outstanding.decrementAndGet() == 0) finished.add(owner);
+        }
+
+        synchronized (lock) {
+            settledRuns = Math.max(settledRuns, run);
+            lock.notifyAll();
+        }
+    }
+
+    private Status decideOutcome() {
+        if (skipped)                          return Status.CANCELLED;
+        if (threw || subtaskFailed)           return Status.FAILED;
+        if (isCancelled() || subtaskCancelled) return Status.CANCELLED;
+        try {
+            postCode();
+        } catch (Throwable t) {
+            report(t);
+            return Status.FAILED;
+        }
+        return Status.DONE;
+    }
+
+    private void report(Throwable t) {
+        System.err.println("[Job] Uncaught exception in '" + name + "': " + t);
+        t.printStackTrace(System.err);
     }
 
     // ---- Subtask tree -----------------------------------------------------
 
     /**
-     * Forks a child job. The child is immediately assigned to the same queue.
-     * This job will not call {@link #postCode()} until all subtasks complete.
+     * Forks a child job onto this job's dispatcher. This job will not call
+     * {@link #postCode()} until all subtasks complete. The child takes this
+     * job's priority and background flag, and its cancel token if it has none.
      * Must be called from within {@link #code()}.
+     *
+     * @throws IllegalStateException if this job is not running its code, or the
+     *                               child already has a run in progress
      */
     public void addSubtask(Job subtask) {
-        subtask.setParent(this);
-        subtasks.add(subtask);
-        pendingSubtasks.incrementAndGet();
-        jobQueue.assign(subtask);
-    }
+        int count;
+        do {
+            count = outstanding.get();
+            if (count == 0) {
+                throw new IllegalStateException("addSubtask outside code() of '" + name + "'");
+            }
+        } while (!outstanding.compareAndSet(count, count + 1));
 
-    private void setParent(Job p) { this.parent = p; }
+        subtask.priority   = priority;
+        subtask.background = background;
+        if (subtask.cancelToken == null) subtask.cancelToken = cancelToken;
+        subtask.initTime = System.nanoTime();
 
-    /**
-     * Called by a finishing subtask. When the count reaches zero and this job
-     * was waiting, trigger the deferred {@link #postExecute()}.
-     */
-    void decSubtaskCounter() {
-        int remaining = pendingSubtasks.decrementAndGet();
-        if (remaining == 0 && waitingOnSubtasks) {
-            waitingOnSubtasks = false;
-            postExecute();
+        if (!subtask.submit(dispatcher, this)) {
+            outstanding.decrementAndGet();
+            throw new IllegalStateException("Subtask '" + subtask.name + "' is already in flight");
         }
     }
 
     // ---- Accessors --------------------------------------------------------
 
-    public List<Job>  getSubtasks()      { return subtasks; }
-    public boolean    isWaiting()        { return waitingOnSubtasks; }
     public long       getLastDuration()  { return lastDuration; }
     public long       getInitTime()      { return initTime; }
-    public JobQueue   getJobQueue()      { return jobQueue; }
 
     // ---- Ordering ---------------------------------------------------------
 

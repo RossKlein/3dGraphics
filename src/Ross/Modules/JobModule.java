@@ -148,36 +148,7 @@ public class JobModule {
         for (Job getjob : currentScene.start(this, utils)) {
             startQueue.assign(getjob);
         }
-        LinkedList<Job> queue = startQueue.frameCall();
-
-        int poolCount = 0;
-        for (Job job : queue) {
-            if (job.glThread) {
-                job.asRunnable(startQueue).run(); // run on main thread — GL context is live
-            } else {
-                poolCount++;
-            }
-        }
-
-        if (poolCount > 0) {
-            AtomicInteger jobsInFlight = new AtomicInteger(poolCount);
-            CountDownLatch latch = new CountDownLatch(1);
-            for (Job job : queue) {
-                if (job.glThread) continue;
-                pool.submit(() -> {
-                    try {
-                        job.asRunnable(startQueue).run();
-                    } finally {
-                        if (jobsInFlight.decrementAndGet() == 0) latch.countDown();
-                    }
-                });
-            }
-            try {
-                latch.await();
-            } catch (InterruptedException e) {
-                e.printStackTrace();
-            }
-        }
+        runStartJobs(startQueue);
 
 
         //last thing to do
@@ -221,34 +192,11 @@ public class JobModule {
         // returned by lm.push() calls in Main and collected by LayerManager.
         // GL uploads happen lazily in each layer's first render() call instead.
         LinkedList<Job> startJobs = lm.drainPushJobs();
-        if (!startJobs.isEmpty()) {
-            JobQueue startQueue = new JobQueue();
-            // GL-pinned start jobs are unusual but supported — run them here on
-            // the main thread before the render loop begins (GL context is live).
-            int poolCount = 0;
-            for (Job job : startJobs) {
-                if (job.glThread) {
-                    job.asRunnable(startQueue).run();
-                } else {
-                    poolCount++;
-                }
-            }
-            if (poolCount > 0) {
-                AtomicInteger inFlight = new AtomicInteger(poolCount);
-                CountDownLatch latch   = new CountDownLatch(1);
-                for (Job job : startJobs) {
-                    if (job.glThread) continue;
-                    pool.submit(() -> {
-                        try {
-                            job.asRunnable(startQueue).run();
-                        } finally {
-                            if (inFlight.decrementAndGet() == 0) latch.countDown();
-                        }
-                    });
-                }
-                try { latch.await(); } catch (InterruptedException e) { e.printStackTrace(); }
-            }
+        JobQueue startQueue = new JobQueue();
+        for (Job job : startJobs) {
+            startQueue.assign(job);
         }
+        runStartJobs(startQueue);
 
         Thread updateThread = new Thread(engine.updateLoop(this));
         updateThread.setName("updateThread");
@@ -263,6 +211,45 @@ public class JobModule {
     }
 
 
+
+    /**
+     * Run everything on the start queue and wait for it. GL-pinned jobs run here
+     * on the main thread (GL context is live), the rest on the pool. Repeats
+     * because finishing one round can release dependents and subtasks.
+     */
+    private void runStartJobs(JobQueue startQueue) {
+        LinkedList<Job> queue;
+        while (!(queue = startQueue.frameCall()).isEmpty()) {
+            int poolCount = 0;
+            for (Job job : queue) {
+                if (job.glThread) {
+                    job.execute();
+                } else {
+                    poolCount++;
+                }
+            }
+            if (poolCount == 0) continue;
+
+            AtomicInteger jobsInFlight = new AtomicInteger(poolCount);
+            CountDownLatch latch = new CountDownLatch(1);
+            for (Job job : queue) {
+                if (job.glThread) continue;
+                pool.submit(() -> {
+                    try {
+                        job.execute();
+                    } finally {
+                        if (jobsInFlight.decrementAndGet() == 0) latch.countDown();
+                    }
+                });
+            }
+            try {
+                latch.await();
+            } catch (InterruptedException e) {
+                e.printStackTrace();
+                return;
+            }
+        }
+    }
 
     private Job controls = new Job() {
         { name = "controls"; }
@@ -415,7 +402,7 @@ public class JobModule {
         if (poolJobCount == 0) {
             for (Job job : queue) {
                 if (!job.glThread) {
-                    bgPool.submit(() -> job.asRunnable(updateQueue).run());
+                    bgPool.submit(() -> job.execute());
                 }
             }
             return;
@@ -428,11 +415,11 @@ public class JobModule {
             if (job.glThread) continue;
             if (job.background) {
                 // Fire and forget on the BG pool — FG pool stays free for controls/matrix.
-                bgPool.submit(() -> job.asRunnable(updateQueue).run());
+                bgPool.submit(() -> job.execute());
             } else {
                 pool.submit(() -> {
                     try {
-                        job.asRunnable(updateQueue).run();
+                        job.execute();
                     } finally {
                         if (jobsInFlight.decrementAndGet() == 0) {
                             latch.countDown();
@@ -464,8 +451,11 @@ public class JobModule {
         long uploadStart = System.nanoTime();
         Job glJob;
         while ((glJob = glJobs.poll()) != null) {
-            if (!glJob.isCancelled()) {
-                glJob.asRunnable(updateQueue).run();
+            // A cancelled job must still finish, or its dependents wait forever.
+            if (glJob.isCancelled()) {
+                glJob.cancelBeforeRun();
+            } else {
+                glJob.execute();
             }
             double elapsedMs = (System.nanoTime() - uploadStart) / 1_000_000.0;
             if (elapsedMs >= GL_UPLOAD_BUDGET_MS) break;
@@ -487,7 +477,7 @@ public class JobModule {
         }
         LinkedList<Job> queue = renderQueue.frameCall();
         for (Job job : queue) {
-            job.asRunnable(renderQueue).run();
+            job.execute();
         }
         //all gpu Scene happen in render tasks
         //render tasks has gpu context
