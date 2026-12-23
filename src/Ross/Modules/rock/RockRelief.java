@@ -31,39 +31,62 @@ final class RockRelief {
     private final double grainSize;
     private final double tiltCos;
     private final double tiltSin;
+    private final boolean jointed;
+    private final boolean far;
+    /** A single boulder much higher than wide, which must not be cut back below its own top. */
+    private final boolean pillar;
+    /** The number of the bed that lies at the middle of a pillar. */
+    private final double  middleBed;
 
     // the block that the last call of cells() found
     private int    cellId;
     private double cellEdge;
     private double cellOpen;
+    /** From the middle of that block to the point, in blocks. */
+    private double cellX;
+    private double cellZ;
 
     // by-products of the last call of offset(), for colouring
     private double tone  = .5;
     private double crack = 0;
 
-    /** @param crackWidth in place of the one in the settings, as a grid cannot show cracks thinner than its cells */
-    RockRelief(RockSettings settings, double crackWidth) {
-        this.seed       = settings.seed();
-        this.bulge      = settings.bulge();
-        this.bulgeSize  = settings.bulgeSize();
-        this.layer      = settings.layer();
-        this.layerSize  = settings.layerSize();
-        this.block      = settings.block();
-        this.blockSize  = settings.blockSize();
-        this.crackWidth = crackWidth;
-        this.crackDepth = settings.crackDepth();
-        this.grain      = settings.grain();
-        this.grainSize  = settings.grainSize();
+    /** Single boulders higher than this share of their width are pillars. */
+    private static final double PILLAR = 1.2;
 
-        double tilt = settings.tilt() * Math.PI / 180;
+    /**
+     * @param crackWidth in place of the one in the settings, as a grid cannot show cracks thinner than its cells
+     * @param far        for the coarse sample behind the far levels, which keeps only the clefts that show from there
+     */
+    RockRelief(RockSettings settings, double crackWidth, boolean far) {
+        RockSettings.Relief r = settings.relief();
+        this.seed       = settings.seed();
+        this.bulge      = r.bulge();
+        this.bulgeSize  = r.bulgeSize();
+        this.layer      = r.layer();
+        this.layerSize  = r.layerSize();
+        this.block      = r.block();
+        this.blockSize  = r.blockSize();
+        this.crackWidth = crackWidth;
+        this.crackDepth = r.crackDepth();
+        this.grain      = r.grain();
+        this.grainSize  = r.grainSize();
+        this.jointed    = r.jointed();
+
+        double tilt = r.tilt() * Math.PI / 180;
         this.tiltCos = StrictMath.cos(tilt);
         this.tiltSin = StrictMath.sin(tilt);
+
+        double tall = settings.body().tall();
+        this.far       = far;
+        this.pillar    = settings.shape() == RockSettings.Shape.BOULDER && tall > PILLAR;
+        this.middleBed = settings.size() * tall * .35 * tiltCos / layerSize;
     }
 
     /** No point farther than this from the surface of the shape can be moved across it. */
     static double reach(RockSettings settings) {
-        return settings.bulge() + settings.layer() + settings.block() * 1.8 + settings.crackDepth() * 1.2
-                + settings.grain() * 2;
+        RockSettings.Relief r = settings.relief();
+        double blocks = r.jointed() ? 3 : 1.8;
+        return r.bulge() + r.layer() + r.block() * blocks + r.crackDepth() * 1.2 + r.grain() * 2;
     }
 
     /** Of the point of the last {@link #offset}: 0 for soft dark layers to 1 for hard light ones. */
@@ -76,6 +99,7 @@ final class RockRelief {
 
     /** Metres to push the surface outward at a point. */
     double offset(double x, double y, double z) {
+        if (jointed) return jointedOffset(x, y, z);
         int s = seed;
 
         // 0. bend space a little, so layers and cracks are never perfectly straight
@@ -126,6 +150,73 @@ final class RockRelief {
         return out;
     }
 
+    // ---------- broken rock ----------
+
+    /**
+     * Rock that has come apart along its joints. Tilted beds, each harder or softer than the next, meet in sharp ledges;
+     * every bed is split into blocks that stand forward or fall back, each with a flat face at its own slant; the joints
+     * between them are narrow grooves. Nothing is blended, as it is the jumps that make the edges.
+     */
+    private double jointedOffset(double x, double y, double z) {
+        int s = seed;
+        // only a slight bend: joints are close to straight
+        double bend = bulgeSize, amount = blockSize * .05;
+        double wx = x + amount * noise3(x / bend * 2, y / bend * 2, z / bend * 2, s + 11);
+        double wy = y + amount * .5 * noise3(x / bend * 2, y / bend * 2, z / bend * 2, s + 12);
+        double wz = z + amount * noise3(x / bend * 2, y / bend * 2, z / bend * 2, s + 13);
+        double up = wy * tiltCos + wx * tiltSin * .8 + wz * tiltSin * .6, u = wx * tiltCos - wy * tiltSin, v = wz;
+
+        double b = up / layerSize;
+        b += .3 * StrictMath.sin(b * 1.9 + s) + .15 * StrictMath.sin(b * 4.3 + s * 2);
+        int k = (int) Math.floor(b);
+        double fr = b - k, bed = Math.min(fr, 1 - fr) * layerSize;
+        double hard = hash(k, 3, 0, s + 2);
+        // few joints gape: clefts read as clefts only with quiet rock between them
+        double bedOpen = smooth(.55, .85, hash(fr < .5 ? k : k + 1, 8, 0, s + 2));
+
+        // joints run obliquely to the axes, so that they cross every side of the rock
+        double p = u * .83 + v * .56, q = v * .83 - u * .56;
+
+        // whole buttresses, across several beds
+        double wide = blockSize * 2.6;
+        cells(p / wide + 7, q / wide, s + 80 + (pillar ? 0 : Math.floorDiv(k, 4)));
+        double big = hash(cellId, 6, 0, s) - .5, bigEdge = cellEdge * wide;
+
+        // the joints of a pillar run all the way up it: blocks that differed from bed to bed would neck it
+        int course = pillar ? 0 : k;
+        cells(p / blockSize, q / blockSize, s + 40 + course);
+        double joint = cellEdge * blockSize;
+        double stand = hash(cellId, course, 5, s + 3) * 2 - 1;
+        // the flat face of this block: a plane through the middle of it, at a slant of its own
+        double slantP = hash(cellId, course, 6, s + 3) - .5, slantQ = hash(cellId, course, 7, s + 3) - .5;
+        double slantUp = pillar ? 0 : hash(cellId, k, 8, s + 3) - .5;
+        double face = block * (stand + 1.2 * (slantP * cellX + slantQ * cellZ) + .6 * slantUp * (fr - .5));
+        // bounded, so that no bed is left far behind the one above it
+        face = block * Math.max(-1.2, Math.min(1.2, face / block));
+
+        double w = crackWidth;
+        // from far off only the bed lines and the edges of the buttresses show, as wide shallow grooves
+        double cut = far
+                ? Math.max((1 - smooth(w * .3, w * 1.5, bed)) * bedOpen, 1 - smooth(w * .5, w * 1.8, bigEdge))
+                : Math.max(Math.max((1 - smooth(w * .4, w, bed)) * bedOpen,
+                                    (1 - smooth(w * .4, w, joint)) * smooth(.55, .8, cellOpen)),
+                           (1 - smooth(w * .7, w * 1.6, bigEdge)) * .9);
+        // hard and soft beds take turns, so that every bed line is a ledge or an overhang; a pillar instead steps in
+        // bed by bed, so that no bed is narrower than one above it
+        double ledge = pillar
+                ? layer * .6 * Math.max(-1.2, Math.min(1.2, middleBed - k - .4 * hard))
+                : layer * ((k & 1) == 0 ? 1 : -1) * (.35 + .65 * hard);
+
+        double g = grainSize;
+        double out = bulge * noise3(x / bulgeSize, y / bulgeSize * .55, z / bulgeSize, s + 1)
+                + ledge + face + block * big * 1.6 - crackDepth * cut
+                + grain * noise3(x / g, y / g, z / g, s + 6);
+
+        tone  = clamp01(.2 + hard * .55 + stand * .18);
+        crack = clamp01(far ? cut * .7 : cut);
+        return out;
+    }
+
     /** 2D cells: which block is this point in, how far is the nearest crack, and how open is that crack? */
     private void cells(double x, double z, int s) {
         int i = (int) Math.floor(x), k = (int) Math.floor(z);
@@ -151,6 +242,8 @@ final class RockRelief {
                 if (d < edge) { edge = d; neighbour = idOfCell(bi + a, bk + c); }
             }
         }
+        cellX    = -bx;
+        cellZ    = -bz;
         cellId   = idOfCell(bi, bk);
         cellEdge = edge;
         cellOpen = hash(cellId ^ neighbour, 4, 4, s);

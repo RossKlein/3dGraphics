@@ -20,17 +20,22 @@ final class SurfaceNets {
 
     private SurfaceNets() { }
 
-    /** @param grid with every outermost point outside, which makes the surface closed */
-    static Surface extract(DensityGrid grid) {
+    /**
+     * @param grid   with every outermost point outside, which makes the surface closed
+     * @param smooth evens out the ripples of the grid, which also rounds off edges
+     */
+    static Surface extract(DensityGrid grid, boolean smooth) {
         int[] vertexOfCell = new int[grid.density().length];
         Doubles positions = vertices(grid, vertexOfCell);
         Ints indices = triangles(grid, vertexOfCell);
 
         double[] pos = positions.toArray();
         int[] idx = indices.toArray();
-        // one pass inward and a slightly stronger one outward, so the rock does not shrink
-        smooth(pos, idx, .5);
-        smooth(pos, idx, -.52);
+        if (smooth) {
+            // one pass inward and a slightly stronger one outward, so the rock does not shrink
+            smooth(pos, idx, .5);
+            smooth(pos, idx, -.52);
+        }
         return withoutChips(pos, idx);
     }
 

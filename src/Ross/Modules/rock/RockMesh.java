@@ -3,7 +3,14 @@ package Ross.Modules.rock;
 /**
  * A finished rock at one level of detail. Holds no OpenGL objects.
  *
- * @param positions x, y, z per vertex, in metres; y is up and 0 is the foot of the rock
+ * <p>Meshes from {@link RockLibrary} have their origin in the middle of the footprint: x and z are 0 halfway across the
+ * rock and y is 0 at its lowest point, the same for every level of detail. Those of {@link RockGenerator} keep the
+ * origin of the shape, which lies a little above the lowest point.
+ *
+ * <p>Where {@link RockLibrary} has a sharp edge, the vertices along it are repeated with a normal for each side, so
+ * neighbouring triangles meet in the same positions without sharing indices.
+ *
+ * @param positions x, y, z per vertex, in metres; y is up and 0 is the foot of the rock, see above
  * @param normals   x, y, z per vertex, of length 1
  * @param tone      per vertex, 0 for soft dark layers to 1 for hard light ones
  * @param crack     per vertex, 0 on open faces to 1 deep in a crack

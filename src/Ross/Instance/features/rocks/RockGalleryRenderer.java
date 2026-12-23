@@ -7,6 +7,7 @@ import Ross.Modules.render.RenderFeature;
 import Ross.Modules.render.RenderFrame;
 import Ross.Modules.render.RenderStage;
 import Ross.Modules.rock.RockMesh;
+import Ross.Modules.rock.RockSize;
 import Ross.Modules.shaders.RockShader;
 
 import java.nio.ByteBuffer;
@@ -15,7 +16,10 @@ import java.util.List;
 
 import static org.lwjgl.opengl.GL33.glBindVertexArray;
 
-/** Draws the rocks of the gallery in rows of six, with a floor and a figure for scale. */
+/**
+ * Draws the rocks of the gallery in rows, small ones in front and each larger size behind, with a floor and a figure for
+ * scale.
+ */
 public final class RockGalleryRenderer implements RenderFeature {
 
     /** One level of detail of a rock, not yet on the GPU. */
@@ -33,11 +37,8 @@ public final class RockGalleryRenderer implements RenderFeature {
     /** A rock on the GPU and where it stands. */
     private record Placed(MeshPool.Range[] levels, double[] cellSizes, float x, float z, float[] min, float[] max) { }
 
-    private static final int   ROW       = 6;
-    private static final float SPACING_X = 60f;
-    private static final float SPACING_Z = 70f;
-    /** Metres of each rock that are in the ground, as its foot is rounded. */
-    private static final float SUNK      = 1.5f;
+    /** Share of each rock's height that is in the ground, as its foot is rounded. */
+    private static final float SUNK = .08f;
 
     /** A coarse surface is off by roughly this much of its cell. */
     private static final double ERROR_PER_CELL   = 0.35;
@@ -46,19 +47,26 @@ public final class RockGalleryRenderer implements RenderFeature {
     private static final float FLOOR_HALF    = 1000f;
     private static final float FIGURE_HEIGHT = 1.8f;
     private static final float FIGURE_RADIUS = 0.3f;
-    private static final float FIGURE_GAP    = 4f;
+    private static final float FIGURE_GAP    = 3f;
 
     private static final float[] NO_TURN = { 1, 0, 0,  0, 1, 0,  0, 0, 1 };
 
     private final Placed[] rocks;
+    /** Where each rock stands. */
+    private final float[]  x;
+    private final float[]  z;
 
     private RockShader     shader;
     private MeshPool       pool;
     private MeshPool.Range floor;
     private MeshPool.Range figure;
 
-    RockGalleryRenderer(int count) {
-        rocks = new Placed[count];
+    /** @param sizes of the rocks, those of one size together and the smallest first */
+    RockGalleryRenderer(List<RockSize> sizes) {
+        rocks = new Placed[sizes.size()];
+        x     = new float[rocks.length];
+        z     = new float[rocks.length];
+        layOut(sizes);
     }
 
     @Override public RenderStage stage() { return RenderStage.OPAQUE; }
@@ -82,7 +90,7 @@ public final class RockGalleryRenderer implements RenderFeature {
             levels[i]    = pool.add(level.vertices(), level.indices());
             cellSizes[i] = level.cell();
         }
-        rocks[index] = new Placed(levels, cellSizes, columnX(index), rowZ(index), rock.min(), rock.max());
+        rocks[index] = new Placed(levels, cellSizes, x[index], z[index], rock.min(), rock.max());
     }
 
     private MeshPool.Range add(RockMesh mesh) {
@@ -91,14 +99,47 @@ public final class RockGalleryRenderer implements RenderFeature {
 
     // ---- Layout -----------------------------------------------------------
 
-    /** Rows are centred on x = 0, where the camera starts. */
-    private static float columnX(int index) {
-        return (index % ROW - (ROW - 1) / 2f) * SPACING_X;
+    /** Metres between rocks of a size, and how many stand in one row. */
+    private static float spacing(RockSize size) {
+        return switch (size) {
+            case SMALL  -> 5f;
+            case MEDIUM -> 12f;
+            case LARGE  -> 26f;
+            case HUGE   -> 60f;
+            case COLOSSAL -> 135f;
+        };
     }
 
-    /** The first row is at z = 0 and the others are behind it, seen from the front. */
-    private static float rowZ(int index) {
-        return -(index / ROW) * SPACING_Z;
+    private static int perRow(RockSize size) {
+        return switch (size) {
+            case SMALL  -> 10;
+            case MEDIUM -> 11;
+            case LARGE  -> 9;
+            case HUGE   -> 6;
+            case COLOSSAL -> 6;
+        };
+    }
+
+    /**
+     * Rows centred on x = 0, where the camera starts, the first at z = 0 and the others behind it. Every other row is
+     * moved half a place aside, so that those behind show through.
+     */
+    private void layOut(List<RockSize> sizes) {
+        float depth = 0;
+        int   row   = 0;
+        for (int first = 0; first < sizes.size(); row++) {
+            RockSize size = sizes.get(first);
+            int      end  = first;
+            while (end < sizes.size() && end - first < perRow(size) && sizes.get(end) == size) end++;
+            float space = spacing(size);
+            // a row of another size needs the room of both
+            if (first > 0) depth += (space + spacing(sizes.get(first - 1))) / 2f;
+            for (int i = first; i < end; i++) {
+                x[i] = (i - first - (end - first - 1) / 2f + (row % 2 == 0 ? -.25f : .25f)) * space;
+                z[i] = -depth;
+            }
+            first = end;
+        }
     }
 
     // ---- Level of detail --------------------------------------------------
@@ -142,20 +183,20 @@ public final class RockGalleryRenderer implements RenderFeature {
         shader.startShader();
         pool.bind();
 
-        float centreZ = rowZ(Math.max(0, rocks.length - 1)) / 2f;
+        float centreZ = rocks.length > 0 ? z[rocks.length - 1] / 2f : 0f;
         drawMesh(floor, camera, 0f, 0f, centreZ, RockShader.SAND_TINT);
 
         for (Placed rock : rocks) {
             if (rock == null) continue;
             int level = level(distance(camera, rock), rock.cellSizes(), frame.height(), projectionY);
-            drawMesh(rock.levels()[level], camera, rock.x(), -SUNK, rock.z(), RockShader.NO_TINT);
+            float sunk = SUNK * (rock.max()[1] - rock.min()[1]);
+            drawMesh(rock.levels()[level], camera, rock.x(), -sunk, rock.z(), RockShader.NO_TINT);
         }
 
-        // In front of the first rock's face, which is wherever that rock happens to end.
-        if (rocks.length > 0 && rocks[0] != null) {
-            Placed first = rocks[0];
-            drawMesh(figure, camera, first.x(), 0f, first.z() + first.max()[2] + FIGURE_GAP,
-                    RockShader.TEAL_TINT);
+        // Among the small rocks, between the two in the middle of the first row.
+        int middle = Math.min(rocks.length, perRow(RockSize.SMALL)) / 2;
+        if (middle > 0) {
+            drawMesh(figure, camera, (x[middle - 1] + x[middle]) / 2f, 0f, FIGURE_GAP, RockShader.TEAL_TINT);
         }
 
         glBindVertexArray(0);

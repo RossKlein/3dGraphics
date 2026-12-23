@@ -14,9 +14,6 @@ import java.util.function.BooleanSupplier;
  */
 public final class RockGenerator {
 
-    /** Grid cells along the longest side of a rock, for each level of detail. The first is for close up. */
-    public static final int[] LEVELS = {80, 40, 20, 10};
-
     /** The density of the outermost points of the grid, where the shape does not already say less. */
     private static final double OUTSIDE = -.01;
 
@@ -25,11 +22,39 @@ public final class RockGenerator {
 
     private RockGenerator() { }
 
+    /** Grid cells along the longest side for each cell of radius of what is taken off as too thin. */
+    private static final int THIN = 32;
+
+    /** Points along each side of a block that may be passed over at once. */
+    private static final int BLOCK = 4;
+
+    /**
+     * The surface of a rock before it has been coloured, and what colouring it takes. One instance serves one thread.
+     */
+    record Sampled(DensityGrid grid, SurfaceNets.Surface surface, RockSettings settings, RockShape shape,
+                   RockRelief relief) {
+
+        /** The mesh of the given surface of this rock, with normals, colours and openness. */
+        RockMesh mesh(double[] positions, int[] indices) {
+            return RockGenerator.mesh(positions, indices, this);
+        }
+    }
+
     /**
      * @param resolution grid cells along the longest side
      * @param cancelled  polled now and then; once true the result is null
      */
     public static RockMesh generate(RockSettings settings, int resolution, BooleanSupplier cancelled) {
+        Sampled rock = sample(settings, resolution, false, cancelled);
+        return rock == null ? null : rock.mesh(rock.surface().positions(), rock.surface().indices());
+    }
+
+    /**
+     * As {@link #generate}, up to the surface.
+     *
+     * @param coarse for the far levels of detail, see {@link RockRelief}
+     */
+    static Sampled sample(RockSettings settings, int resolution, boolean coarse, BooleanSupplier cancelled) {
         RockShape shape = RockShape.of(settings);
         double cell = Math.max(Math.max(shape.maxX - shape.minX, shape.maxY - shape.minY), shape.maxZ - shape.minZ)
                 / resolution;
@@ -38,23 +63,93 @@ public final class RockGenerator {
         int ny = points(shape.maxY - shape.minY, cell) + 2;
         int nz = points(shape.maxZ - shape.minZ, cell) + 2;
         double originX = shape.minX - cell, originY = shape.minY - cell, originZ = shape.minZ - cell;
-        RockRelief relief = new RockRelief(settings, Math.max(settings.crackWidth(), cell * 1.6));
+        boolean jointed = settings.relief().jointed();
+        // a crack thinner than a cell would come and go; broken rock keeps them as narrow as the grid can hold
+        double thinnest = cell * (jointed ? 1.1 : 1.6);
+        RockRelief relief = new RockRelief(settings, Math.max(settings.relief().crackWidth(), thinnest),
+                coarse);
         double reach = RockRelief.reach(settings);
 
         float[] density = new float[nx * ny * nz];
-        for (int k = 0, o = 0; k < nz; k++) {
+        // farther than this from the shape the relief cannot change which side a point is on, nor its neighbours'
+        double far = reach + cell * 2 + cell * BLOCK * .87 * 1.1;
+        boolean wall = settings.shape() == RockSettings.Shape.CLIFF || settings.shape() == RockSettings.Shape.STACK;
+        for (int k0 = 0; k0 < nz; k0 += BLOCK) {
             if (cancelled.getAsBoolean()) return null;
-            for (int j = 0; j < ny; j++) {
-                for (int i = 0; i < nx; i++, o++) {
-                    double d = density(settings, shape, relief, reach, cell,
-                            originX + i * cell, originY + j * cell, originZ + k * cell);
-                    boolean outermost = i == 0 || j == 0 || k == 0 || i == nx - 1 || j == ny - 1 || k == nz - 1;
-                    density[o] = (float) (outermost ? Math.min(d, OUTSIDE) : d);
+            for (int j0 = 0; j0 < ny; j0 += BLOCK) {
+                for (int i0 = 0; i0 < nx; i0 += BLOCK) {
+                    double middle = shape.inside(originX + (i0 + 1.5) * cell, originY + (j0 + 1.5) * cell,
+                            originZ + (k0 + 1.5) * cell);
+                    // the top of a wall is cut after the shape, so being deep inside the shape says nothing there
+                    boolean passed = middle < -far || middle > far && !wall;
+                    for (int k = k0; k < Math.min(k0 + BLOCK, nz); k++) {
+                        for (int j = j0; j < Math.min(j0 + BLOCK, ny); j++) {
+                            for (int i = i0; i < Math.min(i0 + BLOCK, nx); i++) {
+                                double d = passed ? middle : density(settings, shape, relief, reach, cell,
+                                        originX + i * cell, originY + j * cell, originZ + k * cell);
+                                boolean outermost = i == 0 || j == 0 || k == 0
+                                        || i == nx - 1 || j == ny - 1 || k == nz - 1;
+                                density[i + nx * (j + ny * k)] = (float) (outermost ? Math.min(d, OUTSIDE) : d);
+                            }
+                        }
+                    }
                 }
             }
         }
+        // the jumps of broken rock leave slivers and pinholes a cell wide, which no simplifying can take out again
+        if (jointed) {
+            open(density, nx, ny, nz, Math.max(1, resolution / THIN));
+            soften(density, nx, ny, nz);
+        }
         DensityGrid grid = new DensityGrid(density, nx, ny, nz, originX, originY, originZ, cell);
-        return mesh(SurfaceNets.extract(grid), grid, settings, shape, relief);
+        return new Sampled(grid, SurfaceNets.extract(grid, !jointed), settings, shape, relief);
+    }
+
+    /**
+     * Takes off whatever is thinner than twice the radius and a cell, such as needles and flakes: every point gets the
+     * least density around it, and then the most of those. Flat faces and clefts stay as they were.
+     */
+    private static void open(float[] density, int nx, int ny, int nz, int radius) {
+        extreme(density, nx, ny, nz, radius, -1);
+        extreme(density, nx, ny, nz, radius, 1);
+    }
+
+    /** The largest (sign 1) or smallest (sign -1) density within the radius, along x, then y, then z. */
+    private static void extreme(float[] density, int nx, int ny, int nz, int radius, int sign) {
+        int[] counts = {nx, ny, nz};
+        float[] line = new float[Math.max(nx, Math.max(ny, nz))];
+        for (int axis = 0, stride = 1; axis < 3; stride *= counts[axis], axis++) {
+            int length = counts[axis];
+            for (int start = 0; start < density.length; start++) {
+                // the first point of a line along this axis
+                if (start / stride % length != 0) continue;
+                for (int i = 0; i < length; i++) line[i] = density[start + i * stride] * sign;
+                for (int i = 0; i < length; i++) {
+                    float best = line[i];
+                    for (int j = Math.max(0, i - radius); j <= Math.min(length - 1, i + radius); j++) {
+                        if (line[j] > best) best = line[j];
+                    }
+                    density[start + i * stride] = best * sign;
+                }
+            }
+        }
+    }
+
+    /** Averages each inner point with its two neighbours, along x, then y, then z. */
+    private static void soften(float[] density, int nx, int ny, int nz) {
+        int[] counts = {nx, ny, nz};
+        float[] line = new float[Math.max(nx, Math.max(ny, nz))];
+        for (int axis = 0, stride = 1; axis < 3; stride *= counts[axis], axis++) {
+            int length = counts[axis];
+            for (int start = 0; start < density.length; start++) {
+                // the first point of a line along this axis
+                if (start / stride % length != 0) continue;
+                for (int i = 0; i < length; i++) line[i] = density[start + i * stride];
+                for (int i = 1; i < length - 1; i++) {
+                    density[start + i * stride] = .09f * line[i - 1] + .82f * line[i] + .09f * line[i + 1];
+                }
+            }
+        }
     }
 
     /** Grid points along one side of the box. */
@@ -84,7 +179,7 @@ public final class RockGenerator {
     private static double reliefStrength(RockSettings settings, RockShape shape, double x, double y) {
         double size = settings.size();
         double towardsTop = settings.shape() == RockSettings.Shape.STACK
-                ? RockRelief.mix(.3, 1, RockRelief.smooth(0, size * .1, size - y))
+                ? RockRelief.mix(settings.relief().jointed() ? .7 : .3, 1, RockRelief.smooth(0, size * .1, size - y))
                 : 1;
         return shape.fade(x, y) * towardsTop;
     }
@@ -96,31 +191,36 @@ public final class RockGenerator {
      */
     private static double flatTopCalm(RockSettings settings, RockShape shape, double cell,
                                       double x, double y, double z, double inside) {
-        if (settings.shape() == RockSettings.Shape.CLIFF) return 1;
+        // broken rock keeps its ledges right up to the top
+        if (settings.shape() == RockSettings.Shape.CLIFF || settings.relief().jointed()) return 1;
         return 1 - .55 * RockRelief.smooth(.55, .95, (inside - shape.inside(x, y + cell, z)) / cell);
     }
 
     /** Ends a wall at its height, with an uneven rim. */
     private static double topCut(RockSettings settings, double x, double y, double z) {
-        double bulgeSize = settings.bulgeSize(), blockSize = settings.blockSize();
+        RockSettings.Relief r = settings.relief();
+        double bulgeSize = r.bulgeSize(), blockSize = r.blockSize();
         int seed = settings.seed();
         return settings.size() - y
-                + .5 * settings.bulge() * RockRelief.noise3(x / bulgeSize, 0, z / bulgeSize, seed + 5)
-                + settings.layer() * .4 * RockRelief.noise3(x / blockSize / 2, 1, z / blockSize / 2, seed + 6);
+                + .5 * r.bulge() * RockRelief.noise3(x / bulgeSize, 0, z / bulgeSize, seed + 5)
+                + r.layer() * .4 * RockRelief.noise3(x / blockSize / 2, 1, z / blockSize / 2, seed + 6);
     }
 
     // ---------- vertices ----------
 
-    private static RockMesh mesh(SurfaceNets.Surface surface, DensityGrid grid, RockSettings settings,
-                                 RockShape shape, RockRelief relief) {
-        double[] pos = surface.positions();
+    private static RockMesh mesh(double[] pos, int[] indices, Sampled rock) {
+        DensityGrid grid = rock.grid();
+        RockSettings settings = rock.settings();
+        RockShape shape = rock.shape();
+        RockRelief relief = rock.relief();
         int vertices = pos.length / 3;
         float[] positions = new float[pos.length];
         for (int i = 0; i < pos.length; i++) positions[i] = (float) pos[i];
 
         // The relief gives full contrast however little the layers and blocks stand out, which on worn rock would paint
         // bands where there are none to see
-        double contrast = Math.min(1, (settings.layer() + settings.block()) / FULL_CONTRAST);
+        RockSettings.Relief r = settings.relief();
+        double contrast = Math.min(1, (r.layer() + r.block()) / (FULL_CONTRAST * r.scale()));
         float[] tone = new float[vertices];
         float[] crack = new float[vertices];
         for (int i = 0; i < vertices; i++) {
@@ -131,13 +231,13 @@ public final class RockGenerator {
             crack[i] = (float) (relief.crack() * shape.fade(x, y) * contrast);
         }
 
-        float[] normals = normals(pos, surface.indices());
-        float[] open = Openness.of(grid, pos, normals, surface.indices(), settings.size());
-        return new RockMesh(positions, normals, tone, crack, open, surface.indices(), grid.cell());
+        float[] normals = normals(pos, indices);
+        float[] open = Openness.of(grid, pos, normals, indices, settings.size());
+        return new RockMesh(positions, normals, tone, crack, open, indices, grid.cell());
     }
 
     /** The mean of the normals of the triangles around each vertex, larger triangles counting for more. */
-    private static float[] normals(double[] pos, int[] indices) {
+    static float[] normals(double[] pos, int[] indices) {
         double[] sum = new double[pos.length];
         for (int t = 0; t < indices.length; t += 3) {
             int a = indices[t] * 3, b = indices[t + 1] * 3, c = indices[t + 2] * 3;
