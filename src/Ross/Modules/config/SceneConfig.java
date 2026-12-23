@@ -19,5 +19,5 @@ public record SceneConfig(
         BiomeRules biomes) {
 
     public static final SceneConfig OVERWORLD =
-            new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.45f, 1500f, 0.005f, 0.01f, BiomeRules.DEFAULT);
+            new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.45f, 1500f, 0.005f, 1f, BiomeRules.DEFAULT);
 }

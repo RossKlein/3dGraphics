@@ -271,7 +271,7 @@ public class JobModule {
     }
 
     private void updateMatrices() {
-        perspective = perspective.projection(fov, (float) window.getW()/(float)window.getH(), nearPlane, -1000);
+        perspective = perspective.infinitePerspective(fov, (float) window.getW()/(float)window.getH(), nearPlane);
 
         modelview = rotation.toMatrix();
     }
