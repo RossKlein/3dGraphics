@@ -18,8 +18,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The worlds that can be loaded. Adding one means adding a recipe here and a key
- * for it in {@code overlay/WorldKeys}.
+ * The worlds that can be loaded. Adding one means adding a recipe here and an entry
+ * in {@code WorldKeys.WORLDS}, which gives it a key, a line in the HUD and a button
+ * in the pause menu.
  */
 public final class Worlds {
 

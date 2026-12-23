@@ -6,38 +6,41 @@ import Ross.Modules.render.RenderFeature;
 import Ross.Modules.render.RenderFrame;
 import Ross.Modules.render.RenderStage;
 import Ross.Modules.scene.SceneManager;
-import Ross.Modules.ui.RmlEventListener;
 import Ross.Modules.ui.RmlUi;
 import Ross.Modules.view.WorldClock;
 
 import org.lwjgl.glfw.GLFW;
 
+import java.util.Locale;
+
 /**
- * UI overlay — RmlUi controls reference and live camera stats.
- * When paused (Esc), swaps to {@code res/ui/pause.rml} with a resume control,
+ * UI overlay — RmlUi controls reference, live stats and the loading bar of a world on its way.
+ * When paused (Esc), swaps the first two for the {@link PauseMenu},
  * shows the normal cursor, and forwards mouse input to RmlUi.
  *
  * Time-of-day controls (work in both play and pause):
- *   -   decrease by one hour
- *   =   increase by one hour
+ *   -   decrease by 15 minutes
+ *   =   increase by 15 minutes
  */
 public class ControlsHud implements RenderFeature {
 
     private final JobModule    engine;
     private final SceneManager scenes;
 
-    private RmlUi   rmlUi       = null;
-    private long    controlsDoc = 0;
-    private long    pauseDoc    = 0;
+    private RmlUi     rmlUi       = null;
+    private long      controlsDoc = 0;
+    private PauseMenu pauseMenu   = null;
     /** Whether the pause menu and cursor are up, which lags a clock changed by someone else. */
     private boolean shownPaused  = false;
     private boolean escWasDown   = false;
     private boolean minusWasDown = false;
     private boolean equalWasDown = false;
 
-    // Rolling average FPS — exponential moving average, α = 0.05
-    private float avgFps = 0f;
-    private final boolean[] prevMouseButtons = new boolean[8];
+    // FPS is the count over each half second: steady enough to read, and one odd frame cannot throw it far off.
+    private static final double FPS_INTERVAL = 0.5;
+
+    private int    fpsFrames  = 0;
+    private double fpsSeconds = 0;
 
     private static final float TIME_STEP = 1f / 96f;   // 15 minutes per keypress
 
@@ -45,12 +48,6 @@ public class ControlsHud implements RenderFeature {
         this.engine = engine;
         this.scenes = scenes;
     }
-
-    private final RmlEventListener uiEvents = (elementId, eventType, value) -> {
-        if ("resume-btn".equals(elementId) && "click".equals(eventType)) {
-            resumeFromPause();
-        }
-    };
 
     @Override public RenderStage stage() { return RenderStage.UI; }
 
@@ -86,51 +83,53 @@ public class ControlsHud implements RenderFeature {
         equalWasDown = equalDown;
 
         if (clock.isPaused()) {
-            forwardUiMouse(frame);
+            pauseMenu.forwardMouse(frame.width(), frame.height());
         }
 
-        // Time display — update every frame so it reflects key presses even when paused.
-        rmlUi.setModelString("camera", "timeOfDay", formatTime(clock.timeOfDay()));
-
-        if (frame.seconds() > 0.0) {
-            float instantFps = (float) (1.0 / frame.seconds());
-            avgFps = (avgFps == 0f) ? instantFps : avgFps * 0.95f + instantFps * 0.05f;
-        }
-        rmlUi.setModelString("camera", "fps", String.valueOf((int) avgFps));
-
-        Runtime rt  = Runtime.getRuntime();
-        long usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024);
-        long maxMb  = rt.maxMemory() / (1024 * 1024);
-        rmlUi.setModelString("camera", "mem", usedMb + " / " + maxMb + " MB");
-
-        if (!clock.isPaused()) {
-            rmlUi.setModelFloat("camera", "fov",  frame.view().fov());
-            rmlUi.setModelFloat("camera", "posX", frame.view().cameraPos().x());
-            rmlUi.setModelFloat("camera", "posY", frame.view().cameraPos().y());
-            rmlUi.setModelFloat("camera", "posZ", frame.view().cameraPos().z());
-        }
+        // Every frame, so that key presses and a new world show even when paused.
+        updateStats(frame, clock);
+        updateLoading();
 
         rmlUi.update();
         rmlUi.render();
     }
 
-    private void forwardUiMouse(RenderFrame frame) {
-        int w = frame.width();
-        int h = frame.height();
-        int mx = (int) engine.inputHandler.getXcursor();
-        int my = (int) engine.inputHandler.getYcursor();
-        mx = Math.max(0, Math.min(mx, w - 1));
-        my = Math.max(0, Math.min(my, h - 1));
-        rmlUi.mouseMove(mx, my, 0);
+    private void updateStats(RenderFrame frame, WorldClock clock) {
+        String world = scenes.drawn().scene().name();
+        WorldKeys.Entry entry = WorldKeys.entry(world);
+        rmlUi.setModelString("hud", "worldId", world);
+        rmlUi.setModelString("hud", "world", WorldKeys.title(world));
+        rmlUi.setModelFloat("hud", "orbits", entry != null && entry.orbits() ? 1f : 0f);
 
-        for (int b = 0; b < 3; b++) {
-            boolean down = engine.inputHandler.isButtonDown(b);
-            if (down != prevMouseButtons[b]) {
-                if (down) rmlUi.mouseDown(b, 0);
-                else      rmlUi.mouseUp(b, 0);
-                prevMouseButtons[b] = down;
-            }
+        // Time display
+        rmlUi.setModelString("hud", "timeOfDay", formatTime(clock.timeOfDay()));
+
+        fpsFrames++;
+        fpsSeconds += frame.seconds();
+        if (fpsSeconds >= FPS_INTERVAL) {
+            rmlUi.setModelString("hud", "fps", String.valueOf(Math.round(fpsFrames / fpsSeconds)));
+            fpsFrames  = 0;
+            fpsSeconds = 0;
         }
+
+        Runtime rt  = Runtime.getRuntime();
+        long usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024);
+        long maxMb  = rt.maxMemory() / (1024 * 1024);
+        rmlUi.setModelString("hud", "mem", usedMb + " / " + maxMb + " MB");
+
+        // Strings, because a bound float is printed with all its decimals.
+        rmlUi.setModelString("hud", "fov",  String.format(Locale.ROOT, "%.0f\u00b0", frame.view().fov()));
+        rmlUi.setModelString("hud", "posX", formatPosition(frame.view().cameraPos().x()));
+        rmlUi.setModelString("hud", "posY", formatPosition(frame.view().cameraPos().y()));
+        rmlUi.setModelString("hud", "posZ", formatPosition(frame.view().cameraPos().z()));
+    }
+
+    private void updateLoading() {
+        SceneManager.Loading loading = scenes.loading();
+        rmlUi.setModelFloat("loading", "active", loading == null ? 0f : 1f);
+        if (loading == null) return;
+        rmlUi.setModelString("loading", "label", "Loading " + WorldKeys.title(loading.name()));
+        rmlUi.setModelString("loading", "percent", (int) (loading.progress() * 100f) + "%");
     }
 
     private void applyPauseState(boolean paused) {
@@ -139,19 +138,11 @@ public class ControlsHud implements RenderFeature {
         if (paused) {
             engine.inputHandler.setCursorMode(GLFW.GLFW_CURSOR_NORMAL);
             if (controlsDoc != 0) rmlUi.hideDocument(controlsDoc);
-            if (pauseDoc != 0) rmlUi.showDocument(pauseDoc);
-            syncMouseButtons();
+            pauseMenu.show();
         } else {
             engine.inputHandler.setCursorMode(GLFW.GLFW_CURSOR_DISABLED);
-            if (pauseDoc != 0) rmlUi.hideDocument(pauseDoc);
+            pauseMenu.hide();
             if (controlsDoc != 0) rmlUi.showDocument(controlsDoc);
-            syncMouseButtons();
-        }
-    }
-
-    private void syncMouseButtons() {
-        for (int i = 0; i < prevMouseButtons.length; i++) {
-            prevMouseButtons[i] = engine.inputHandler.isButtonDown(i);
         }
     }
 
@@ -176,7 +167,21 @@ public class ControlsHud implements RenderFeature {
         String ampm = (h < 12) ? "AM" : "PM";
         int h12 = h % 12;
         if (h12 == 0) h12 = 12;
-        return String.format("%d:%02d %s", h12, m, ampm);
+        return String.format(Locale.ROOT, "%d:%02d %s", h12, m, ampm);
+    }
+
+    private static String formatPosition(float coordinate) {
+        return String.format(Locale.ROOT, "%.1f", coordinate);
+    }
+
+    /** One line of the controls list for each world's key. */
+    private static String worldRows() {
+        StringBuilder rml = new StringBuilder();
+        for (WorldKeys.Entry entry : WorldKeys.WORLDS) {
+            rml.append("<div class=\"row\"><span class=\"key\">").append(entry.keyName())
+               .append("</span><span class=\"desc\">").append(entry.title()).append("</span></div>\n");
+        }
+        return rml.toString();
     }
 
     // ---- GL init -----------------------------------------------------------
@@ -199,21 +204,24 @@ public class ControlsHud implements RenderFeature {
             System.err.println("  → Download Roboto from fonts.google.com, place in res/ui/fonts/");
         }
 
-        rmlUi.createDataModel("camera",
-            new String[]{"fov", "posX", "posY", "posZ"},
-            new String[]{"timeOfDay", "fps", "mem"});
+        rmlUi.createDataModel("hud",
+            new String[]{"orbits"},
+            new String[]{"worldId", "world", "timeOfDay", "fps", "mem", "fov", "posX", "posY", "posZ"});
+        rmlUi.createDataModel("loading",
+            new String[]{"active"},
+            new String[]{"label", "percent"});
 
-        rmlUi.setEventCallback(uiEvents);
+        // A style binding is read even while its panel is hidden, and an empty width is not valid.
+        rmlUi.setModelString("loading", "percent", "0%");
 
-        controlsDoc = rmlUi.loadDocument("res/ui/controls.rml");
-        pauseDoc    = rmlUi.loadDocument("res/ui/pause.rml");
+        controlsDoc = rmlUi.loadDocumentFromMemory(
+                UiTemplate.fill("res/ui/controls.rml", "<!-- world-rows -->", worldRows()));
+        pauseMenu   = new PauseMenu(engine, scenes, rmlUi, this::resumeFromPause);
+        long loadingDoc = rmlUi.loadDocument("res/ui/loading.rml");
 
         if (controlsDoc != 0) rmlUi.showDocument(controlsDoc);
-        if (pauseDoc != 0) rmlUi.hideDocument(pauseDoc);
-
-        if (pauseDoc != 0) {
-            rmlUi.addEventListener(pauseDoc, "resume-btn", "click");
-        }
+        // Always shown; its data model hides the panel while nothing is loading.
+        if (loadingDoc != 0) rmlUi.showDocument(loadingDoc);
 
         engine.setFramebufferResizeHandler((w, h) -> {
             if (rmlUi != null) {

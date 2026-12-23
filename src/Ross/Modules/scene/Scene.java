@@ -108,6 +108,16 @@ public final class Scene {
         return true;
     }
 
+    /** How much of the loading is done, from 0 to 1, counted in jobs and so only a rough guide to time. */
+    float progress() {
+        if (pending.isEmpty()) return 1f;
+        int done = 0;
+        for (Job job : pending) {
+            if (job.isComplete()) done++;
+        }
+        return (float) done / pending.size();
+    }
+
     /** True once the world can no longer become ready. */
     boolean hasFailed() {
         if (loadThrew) return true;

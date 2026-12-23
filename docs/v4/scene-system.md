@@ -14,7 +14,8 @@ public static final SceneDefinition OVERWORLD = new SceneDefinition(
         () -> List.of(new GodRaysPass()));                           // effects on the finished picture
 ```
 
-F1 loads the overworld, F2 the teapot world.
+F1 loads the overworld, F2 the teapot world, F3 the rock gallery. `WorldKeys.WORLDS` lists them for the keys, the HUD and
+the pause menu.
 
 ## Who does what
 
@@ -90,7 +91,7 @@ solid world from `RenderFrame.depthTexture`. A `Cutout` stage will be added with
 
 ## Overlays
 
-The HUD, the flamegraph and the F1/F2 keys are `SceneFeature`s that belong to the engine and stay when worlds change.
+The HUD (with the pause menu and loading bar), the flamegraph and the world keys are `SceneFeature`s that belong to the engine and stay when worlds change.
 They are added in `Main` with `SceneManager.addOverlay`. The HUD can move into the recipes once a world needs its own;
 until then this avoids restarting the UI library on every swap.
 
@@ -98,6 +99,6 @@ Pause and time of day belong to the active world's `WorldClock`.
 
 ## Open questions
 
-- A loading screen, for worlds that take long enough to need one.
+- A loading screen for the first world. Later ones show a bar from `SceneManager.loading()` over the old world.
 - Flight will need shared values such as the bird's speed for the HUD. `GameState` holds the planned fields; nothing uses
   it yet.

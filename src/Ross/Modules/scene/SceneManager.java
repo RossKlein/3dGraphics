@@ -26,6 +26,9 @@ public final class SceneManager {
     /** What to draw: a scene and the view of it from the same tick. */
     public record Drawn(Scene scene, FrameSnapshot view) { }
 
+    /** A world being loaded in the background. {@code progress} goes from 0 to 1. */
+    public record Loading(String name, float progress) { }
+
     private final JobScheduler scheduler;
     private final UserSettings settings;
 
@@ -41,7 +44,8 @@ public final class SceneManager {
     private Scene active;
     private Scene loading;
 
-    private volatile Drawn drawn;
+    private volatile Drawn   drawn;
+    private volatile Loading progress;
 
     /** Scenes that are no longer wanted, waiting for the GL thread to free them. */
     private final Queue<Scene> retired = new ConcurrentLinkedQueue<>();
@@ -148,6 +152,9 @@ public final class SceneManager {
         // Only now: freeRetired runs before the frame reads drawn, so a scene it finds here must already be gone from
         // drawn. Retired any earlier, the old scene could be freed and then drawn by that same frame.
         if (replaced != null) retired.add(replaced);
+
+        // With drawn, so the news that a load has ended does not arrive before the world it loaded.
+        progress = loading == null ? null : new Loading(loading.name(), loading.progress());
     }
 
     private Scene load(SceneDefinition world) {
@@ -164,5 +171,10 @@ public final class SceneManager {
     /** The scene and view of the newest tick, or null before {@link #start}. From any thread. */
     public Drawn drawn() {
         return drawn;
+    }
+
+    /** The world being loaded in the background as of the newest tick, or null. From any thread. */
+    public Loading loading() {
+        return progress;
     }
 }

@@ -18,10 +18,10 @@ public class Main {
 
         // Controls:
         //   W/A/S/D        move         Q/E          up/down
-        //   Mouse          look (teapot world: circles the model)
-        //   Scroll         zoom
-        //   F1 / F2 / F3   overworld / teapot world / rock gallery
-        //   - / =          time of day
+        //   Mouse          look         Scroll       zoom
+        //                  (teapot world: the mouse circles the model, the wheel moves closer or further)
+        //   F1 / F2 / F3   overworld / teapot world / rock gallery, also buttons in the pause menu
+        //   - / =          time of day, 15 minutes a press
         //   Esc            toggle pause menu
         //   Enter (hold)   capture the profiler
         //   Backspace      reset the profiler
