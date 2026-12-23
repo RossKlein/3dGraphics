@@ -80,13 +80,13 @@
         <p class="title">CONTROLS</p>
 
         <div class="row"><span class="key">W / A / S / D</span><span class="desc">Move</span></div>
-        <div class="row"><span class="key">Q / E</span>        <span class="desc">Down / Up</span></div>
+        <div class="row"><span class="key">Q / E</span>        <span class="desc">Up / Down</span></div>
         <div class="row"><span class="key">Mouse</span>        <span class="desc">Rotate camera</span></div>
-        <div class="row"><span class="key">Ctrl + Mouse</span> <span class="desc">Slow rotate</span></div>
-        <div class="row"><span class="key">Scroll</span>       <span class="desc">Zoom (FOV)</span></div>
+        <div class="row"><span class="key">Scroll</span>       <span class="desc">Zoom</span></div>
 
         <div class="separator"/>
 
+        <div class="row"><span class="key">F1 / F2</span>      <span class="desc">Overworld / Teapot</span></div>
         <div class="row"><span class="key">- / =</span>        <span class="desc">Time of day</span></div>
 
         <div class="separator"/>
