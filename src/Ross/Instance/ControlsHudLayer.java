@@ -3,11 +3,11 @@ package Ross.Instance;
 import Ross.Modules.Job;
 import Ross.Modules.JobModule;
 import Ross.Modules.scene.BaseLayer;
-import Ross.Modules.scene.FrameData;
-import Ross.Modules.scene.GameState;
 import Ross.Modules.scene.RenderTarget;
 import Ross.Modules.ui.RmlEventListener;
 import Ross.Modules.ui.RmlUi;
+import Ross.Modules.view.FrameSnapshot;
+import Ross.Modules.view.WorldClock;
 
 import org.lwjgl.glfw.GLFW;
 
@@ -25,7 +25,7 @@ import java.util.List;
  */
 public class ControlsHudLayer extends BaseLayer {
 
-    private final GameState state;
+    private final WorldClock clock;
 
     private RmlUi   rmlUi       = null;
     private long    controlsDoc = 0;
@@ -41,8 +41,8 @@ public class ControlsHudLayer extends BaseLayer {
 
     private static final float TIME_STEP = 1f / 96f;   // 15 minutes per keypress
 
-    public ControlsHudLayer(GameState state) {
-        this.state = state;
+    public ControlsHudLayer(WorldClock clock) {
+        this.clock = clock;
     }
 
     private final RmlEventListener uiEvents = (elementId, eventType, value) -> {
@@ -73,7 +73,7 @@ public class ControlsHudLayer extends BaseLayer {
     // ---- Render (GL thread) ------------------------------------------------
 
     @Override
-    public List<Job> render(JobModule jobs, FrameData frame, RenderTarget target, double deltaTime) {
+    public List<Job> render(JobModule jobs, FrameSnapshot frame, RenderTarget target, double deltaTime) {
         if (!initialized) {
             init(target.getWidth(), target.getHeight(), jobs);
         }
@@ -82,7 +82,7 @@ public class ControlsHudLayer extends BaseLayer {
 
         boolean escDown = jobs.inputHandler.isKeyDown(GLFW.GLFW_KEY_ESCAPE);
         if (escDown && !escWasDown) {
-            jobs.setPaused(!jobs.paused);
+            clock.setPaused(!clock.isPaused());
             applyPauseState(jobs);
         }
         escWasDown = escDown;
@@ -91,20 +91,20 @@ public class ControlsHudLayer extends BaseLayer {
         boolean minusDown = jobs.inputHandler.isKeyDown(GLFW.GLFW_KEY_MINUS);
         boolean equalDown = jobs.inputHandler.isKeyDown(GLFW.GLFW_KEY_EQUAL);
         if (minusDown && !minusWasDown) {
-            state.timeOfDay = Math.max(0f, Math.min(1f, state.timeOfDay - TIME_STEP));
+            clock.setTimeOfDay(Math.max(0f, Math.min(1f, clock.timeOfDay() - TIME_STEP)));
         }
         if (equalDown && !equalWasDown) {
-            state.timeOfDay = Math.max(0f, Math.min(1f, state.timeOfDay + TIME_STEP));
+            clock.setTimeOfDay(Math.max(0f, Math.min(1f, clock.timeOfDay() + TIME_STEP)));
         }
         minusWasDown = minusDown;
         equalWasDown = equalDown;
 
-        if (jobs.paused) {
+        if (clock.isPaused()) {
             forwardUiMouse(jobs, target);
         }
 
         // Time display — update every frame so it reflects key presses even when paused.
-        rmlUi.setModelString("camera", "timeOfDay", formatTime(state.timeOfDay));
+        rmlUi.setModelString("camera", "timeOfDay", formatTime(clock.timeOfDay()));
 
         if (deltaTime > 0.0) {
             float instantFps = (float) (1.0 / deltaTime);
@@ -117,11 +117,11 @@ public class ControlsHudLayer extends BaseLayer {
         long maxMb  = rt.maxMemory() / (1024 * 1024);
         rmlUi.setModelString("camera", "mem", usedMb + " / " + maxMb + " MB");
 
-        if (!jobs.paused) {
-            rmlUi.setModelFloat("camera", "fov",  jobs.fov);
-            rmlUi.setModelFloat("camera", "posX", jobs.position.x());
-            rmlUi.setModelFloat("camera", "posY", jobs.position.y());
-            rmlUi.setModelFloat("camera", "posZ", jobs.position.z());
+        if (!clock.isPaused()) {
+            rmlUi.setModelFloat("camera", "fov",  frame.fov());
+            rmlUi.setModelFloat("camera", "posX", frame.cameraPos().x());
+            rmlUi.setModelFloat("camera", "posY", frame.cameraPos().y());
+            rmlUi.setModelFloat("camera", "posZ", frame.cameraPos().z());
         }
 
         rmlUi.update();
@@ -151,7 +151,7 @@ public class ControlsHudLayer extends BaseLayer {
 
     private void applyPauseState(JobModule jobs) {
         if (rmlUi == null) return;
-        if (jobs.paused) {
+        if (clock.isPaused()) {
             jobs.inputHandler.setCursorMode(GLFW.GLFW_CURSOR_NORMAL);
             if (controlsDoc != 0) rmlUi.hideDocument(controlsDoc);
             if (pauseDoc != 0) rmlUi.showDocument(pauseDoc);
@@ -172,7 +172,7 @@ public class ControlsHudLayer extends BaseLayer {
 
     private void resumeFromPause() {
         if (jobModuleRef != null) {
-            jobModuleRef.setPaused(false);
+            clock.setPaused(false);
             escWasDown = jobModuleRef.inputHandler.isKeyDown(GLFW.GLFW_KEY_ESCAPE);
             applyPauseState(jobModuleRef);
         }

@@ -2,7 +2,9 @@ package Ross.Instance;
 
 import Ross.Modules.Job;
 import Ross.Modules.JobModule;
+import Ross.Modules.input.InputState;
 import Ross.Modules.math.Mat4f;
+import Ross.Modules.math.Quaternion;
 import Ross.Modules.math.Vec3f;
 import Ross.Modules.math.Vec4f;
 import Ross.Modules.models.Model;
@@ -10,8 +12,10 @@ import Ross.Modules.models.ModelBuilder;
 import Ross.Modules.models.OBJloader;
 import Ross.Modules.models.OBJobject;
 import Ross.Modules.scene.BaseLayer;
-import Ross.Modules.scene.FrameData;
 import Ross.Modules.scene.RenderTarget;
+import Ross.Modules.view.FrameSnapshot;
+import Ross.Modules.view.Tick;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.Collections;
 import java.util.List;
@@ -31,8 +35,6 @@ import java.util.List;
  */
 public class TestWorldLayer extends BaseLayer {
 
-    private JobModule jobs;
-
     // ---- CPU data (written by load job, consumed by first render) ----------
     // volatile: load job (worker thread) writes, render() (GL thread) reads.
     private volatile float[] rawVerts;
@@ -44,8 +46,8 @@ public class TestWorldLayer extends BaseLayer {
     private Model teapot     = null;
     private boolean glReady  = false;
 
-    // Model matrix — written by update job, read by render() on GL thread.
-    private volatile Mat4f modelMatrix = new Mat4f().identity();
+    // The model's own rotation — written by update(), read by render() on GL thread.
+    private volatile Quaternion rotation = new Quaternion();
 
     // ---- Layer identity ----------------------------------------------------
 
@@ -56,12 +58,11 @@ public class TestWorldLayer extends BaseLayer {
     // ---- Lifecycle ---------------------------------------------------------
 
     /**
-     * Store the JobModule reference and kick off CPU-only OBJ parsing.
+     * Kick off CPU-only OBJ parsing.
      * No GL calls — context doesn't exist yet.
      */
     @Override
     public List<Job> onPush(JobModule jobs) {
-        this.jobs = jobs;
         return List.of(new Job() {
             @Override
             public void code() {
@@ -87,27 +88,26 @@ public class TestWorldLayer extends BaseLayer {
         return Collections.emptyList();
     }
 
-    // ---- Update (non-GL, frame lane) ---------------------------------------
+    // ---- Update (update thread) --------------------------------------------
 
-    private final Job matrixJob = new Job() {
-        @Override
-        public void code() {
-            Mat4f t = new Mat4f().translation(
-                jobs.position.x(), jobs.position.y(), jobs.position.z());
-            Mat4f r = jobs.rotationctrl.toMatrix();
-            modelMatrix = t.dot(t, r);
-        }
-    };
-
+    /** Ctrl+mouse turns the model. */
     @Override
-    public List<Job> update(JobModule jobs) {
-        return List.of(matrixJob);
+    public List<Job> update(JobModule jobs, Tick tick) {
+        InputState input = tick.input();
+        if (input.isKeyDown(GLFW.GLFW_KEY_LEFT_CONTROL)) {
+            float s = jobs.settings.mouseSensitivity() * 0.5f;
+            Quaternion r = rotation;
+            r = r.mult(r, r.rotation(1, 0, 0, -s * input.mouseY()));
+            r = r.mult(r.rotation(0, 1, 0, -s * input.mouseX()), r);
+            rotation = r.normalize();
+        }
+        return Collections.emptyList();
     }
 
     // ---- Render (GL thread) ------------------------------------------------
 
     @Override
-    public List<Job> render(JobModule jobs, FrameData frame, RenderTarget target, double deltaTime) {
+    public List<Job> render(JobModule jobs, FrameSnapshot frame, RenderTarget target, double deltaTime) {
 
         // Lazy GL upload — runs once, on the GL thread, when CPU data is ready.
         if (!glReady && rawVerts != null) {
@@ -119,16 +119,14 @@ public class TestWorldLayer extends BaseLayer {
 
         if (!glReady) return Collections.emptyList(); // still parsing
 
-        // Mirror mouse delta → rotation inputs read by JobModule's camera job.
-        if (!jobs.paused && jobs.getUtils() != null) {
-            jobs.xrotate = (float) (jobs.getUtils().xvel / 4.0);
-            jobs.yrotate = (float) (jobs.getUtils().yvel / 4.0);
-            jobs.fov     = (float)  jobs.getUtils().fov;
-        }
+        // Built from the frame's camera so that model and view always belong to the same tick.
+        Vec3f camera = frame.cameraPos();
+        Mat4f t      = new Mat4f().translation(-camera.x(), -camera.y(), -camera.z());
+        Mat4f model  = t.dot(t, rotation.toMatrix());
 
         jobs.renderer.loadMatrix(frame.view(),       "v", false, 1);
         jobs.renderer.loadMatrix(frame.projection(), "p", false, 2);
-        jobs.renderer.loadMatrix(modelMatrix,       "m", false, 0);
+        jobs.renderer.loadMatrix(model,              "m", false, 0);
         jobs.renderer.loadLightSource(new Vec3f(-200, 200, 300));
         jobs.renderer.addBindBool("useFlatColor", false);
         jobs.renderer.renderModel(teapot);

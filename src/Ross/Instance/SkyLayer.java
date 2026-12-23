@@ -3,12 +3,12 @@ package Ross.Instance;
 import Ross.Modules.Job;
 import Ross.Modules.JobModule;
 import Ross.Modules.scene.BaseLayer;
-import Ross.Modules.scene.FrameData;
 import Ross.Modules.scene.FullscreenQuad;
 import Ross.Modules.scene.GodRaysPass;
 import Ross.Modules.scene.LayerManager;
 import Ross.Modules.scene.RenderTarget;
 import Ross.Modules.shaders.SkyShader;
+import Ross.Modules.view.FrameSnapshot;
 
 import java.util.Collections;
 import java.util.List;
@@ -23,7 +23,7 @@ import static org.lwjgl.opengl.GL33.*;
  *      subsequent geometry in the same WORLD group naturally composites over it.
  *   2. Reconstructs per-pixel view ray directions from NDC via inverse
  *      projection/view, producing a view-direction-correct sky gradient.
- *   3. Adds a sun disc + halo where {@link FrameData} puts the sun.
+ *   3. Adds a sun disc + halo where {@link FrameSnapshot} puts the sun.
  *
  * On the first {@link #render} call, lazily initialises GL resources AND
  * registers a {@link GodRaysPass} into the supplied {@link LayerManager}.
@@ -62,7 +62,7 @@ public class SkyLayer extends BaseLayer {
     // ---- Render (GL thread) ------------------------------------------------
 
     @Override
-    public List<Job> render(JobModule jobs, FrameData frame, RenderTarget target, double deltaTime) {
+    public List<Job> render(JobModule jobs, FrameSnapshot frame, RenderTarget target, double deltaTime) {
         if (!glReady) initGL();
 
         glDisable(GL_DEPTH_TEST);

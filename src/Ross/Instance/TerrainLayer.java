@@ -4,9 +4,10 @@ import Ross.Modules.Job;
 import Ross.Modules.JobModule;
 import Ross.Modules.config.SceneConfig;
 import Ross.Modules.scene.BaseLayer;
-import Ross.Modules.scene.FrameData;
 import Ross.Modules.scene.RenderTarget;
 import Ross.Modules.shaders.TerrainShader;
+import Ross.Modules.view.FrameSnapshot;
+import Ross.Modules.view.Tick;
 import Ross.Modules.world.HeightmapGenerator;
 import Ross.Modules.world.TerrainRing;
 import Ross.Modules.world.World;
@@ -85,24 +86,18 @@ public class TerrainLayer extends BaseLayer {
     // ---- Update (update thread) ------------------------------------------
 
     @Override
-    public List<Job> update(JobModule jobs) {
+    public List<Job> update(JobModule jobs, Tick tick) {
         return Collections.emptyList();
     }
 
     // ---- Render (GL thread) ----------------------------------------------
 
     @Override
-    public List<Job> render(JobModule jobs, FrameData frame, RenderTarget target, double dt) {
+    public List<Job> render(JobModule jobs, FrameSnapshot frame, RenderTarget target, double dt) {
         if (!glReady) initGL();
 
         float camX = frame.cameraPos().x();
         float camZ = frame.cameraPos().z();
-
-        if (!jobs.paused && jobs.getUtils() != null) {
-            jobs.xrotate = (float) (jobs.getUtils().xvel / 4.0);
-            jobs.yrotate = (float) (jobs.getUtils().yvel / 4.0);
-            jobs.fov     = (float)  jobs.getUtils().fov;
-        }
 
         for (TerrainRing ring : rings) {
             if (!ring.ready) ring.fillAll(camX, camZ);

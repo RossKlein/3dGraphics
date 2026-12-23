@@ -5,13 +5,15 @@ import Ross.Modules.JobModule;
 import Ross.Modules.JobProfiler;
 import Ross.Modules.flamegraph.FlameRect;
 import Ross.Modules.flamegraph.FlamegraphBuilder;
+import Ross.Modules.input.InputState;
 import Ross.Modules.math.Mat4f;
 import Ross.Modules.math.Vec3f;
 import Ross.Modules.models.Model;
 import Ross.Modules.models.ModelBuilder;
 import Ross.Modules.scene.BaseLayer;
-import Ross.Modules.scene.FrameData;
 import Ross.Modules.scene.RenderTarget;
+import Ross.Modules.view.FrameSnapshot;
+import Ross.Modules.view.Tick;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.Collections;
@@ -20,7 +22,7 @@ import java.util.List;
 /**
  * Flamegraph profiler overlay — always on top of the SCREEN stack (order 99).
  *
- * Controls (same as the old testscene):
+ * Controls:
  *   ENTER      — snapshot the current frame and display the flamegraph
  *   BACKSPACE  — clear profiler data and hide the overlay
  *
@@ -65,16 +67,18 @@ public class DebugLayer extends BaseLayer {
     // ---- Update (non-GL, frame lane) ---------------------------------------
 
     @Override
-    public List<Job> update(JobModule jobs) {
+    public List<Job> update(JobModule jobs, Tick tick) {
+        inputJob.input = tick.input();
         return List.of(inputJob);
     }
 
     private class InputJob extends Job {
-        private boolean wasEnterDown = false;
+        private InputState input;
+        private boolean    wasEnterDown = false;
 
         @Override
         public void code() {
-            boolean enterDown = jobs.inputHandler.isKeyDown(GLFW.GLFW_KEY_ENTER);
+            boolean enterDown = input.isKeyDown(GLFW.GLFW_KEY_ENTER);
 
             if (enterDown && !wasEnterDown) {
                 // Key just pressed — start the unbounded capture buffer.
@@ -94,7 +98,7 @@ public class DebugLayer extends BaseLayer {
 
             wasEnterDown = enterDown;
 
-            if (jobs.inputHandler.isKeyDown(GLFW.GLFW_KEY_BACKSPACE)) {
+            if (input.isKeyDown(GLFW.GLFW_KEY_BACKSPACE)) {
                 resetPending = true;
             }
         }
@@ -103,7 +107,7 @@ public class DebugLayer extends BaseLayer {
     // ---- Render (GL thread) ------------------------------------------------
 
     @Override
-    public List<Job> render(JobModule jobs, FrameData frame, RenderTarget target, double deltaTime) {
+    public List<Job> render(JobModule jobs, FrameSnapshot frame, RenderTarget target, double deltaTime) {
 
         // Reset takes priority — clears the model before any pending build
         if (resetPending) {
