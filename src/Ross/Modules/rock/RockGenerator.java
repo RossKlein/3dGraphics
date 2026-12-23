@@ -23,7 +23,7 @@ public final class RockGenerator {
     private RockGenerator() { }
 
     /** Grid cells along the longest side for each cell of radius of what is taken off as too thin. */
-    private static final int THIN = 32;
+    private static final int THIN = 64;
 
     /** Points along each side of a block that may be passed over at once. */
     private static final int BLOCK = 4;
@@ -98,7 +98,8 @@ public final class RockGenerator {
         }
         // the jumps of broken rock leave slivers and pinholes a cell wide, which no simplifying can take out again
         if (jointed) {
-            open(density, nx, ny, nz, Math.max(1, resolution / THIN));
+            // on a coarse grid even one cell of radius is a large share of the rock, and would eat most of it
+            if (!coarse) open(density, nx, ny, nz, resolution / THIN);
             soften(density, nx, ny, nz);
         }
         DensityGrid grid = new DensityGrid(density, nx, ny, nz, originX, originY, originZ, cell);
@@ -107,7 +108,8 @@ public final class RockGenerator {
 
     /**
      * Takes off whatever is thinner than twice the radius and a cell, such as needles and flakes: every point gets the
-     * least density around it, and then the most of those. Flat faces and clefts stay as they were.
+     * least density around it, and then the most of those. Flat faces and clefts stay as they were. A radius of 0
+     * leaves everything.
      */
     private static void open(float[] density, int nx, int ny, int nz, int radius) {
         extreme(density, nx, ny, nz, radius, -1);

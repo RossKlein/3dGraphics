@@ -28,6 +28,8 @@ public final class RockLibrary {
     private static final int FAR_COARSEST = 16, FAR_FINEST = 32;
     /** How far a coarse level may be grown to win back volume, which also widens its outline. */
     private static final double MAX_GROWTH = 1.12;
+    /** Share of the volume of the finest level that a further level may be off by. */
+    private static final double VOLUME_PLAY = .19;
     /** Faces that meet at more than this angle, as its cosine, do not share a normal. */
     private static final double CREASE = .9;
 
@@ -86,13 +88,38 @@ public final class RockLibrary {
                 if (far == null) return null;
                 simplifier = new MeshSimplifier(far);
             }
-            simplifier.reduceTo(Math.max(FEWEST_TRIANGLES, triangles(kind.size()) >> 2 * level));
-            meshes[level] = withCell(simplifier.mesh(0), finest.cell() * (1 << level));
-            grow(meshes[level], volume(finest));
+            int target = Math.max(FEWEST_TRIANGLES, triangles(kind.size()) >> 2 * level);
+            double cell = finest.cell() * (1 << level), wanted = volume(finest);
+            simplifier.reduceTo(target);
+            meshes[level] = withCell(simplifier.mesh(0), cell);
+            grow(meshes[level], wanted);
+            // the coarse sample, or a few dozen triangles, can miss much of a thin or ragged rock; such a level is made
+            // from the one before instead, with as many more triangles as it takes
+            while (!holdsAbout(meshes[level], wanted)) {
+                RockMesh before = meshes[level - 1];
+                if (target >= before.triangles()) {
+                    meshes[level] = new RockMesh(before.positions().clone(), before.normals(), before.tone(),
+                            before.crack(), before.open(), before.indices(), cell);
+                    simplifier = new MeshSimplifier(before);
+                    break;
+                } else {
+                    simplifier = new MeshSimplifier(before);
+                    simplifier.reduceTo(target);
+                    meshes[level] = withCell(simplifier.mesh(0), cell);
+                    grow(meshes[level], wanted);
+                    target *= 2;
+                }
+            }
         }
         centre(meshes);
         for (int level = 0; level < levels; level++) meshes[level] = creased(meshes[level]);
         return meshes;
+    }
+
+    /** Whether a level holds as much as the finest, near enough not to be seen to shrink or swell. */
+    private static boolean holdsAbout(RockMesh mesh, double wanted) {
+        double share = volume(mesh) / wanted;
+        return share > 1 - VOLUME_PLAY && share < 1 + VOLUME_PLAY;
     }
 
     /**
@@ -103,9 +130,11 @@ public final class RockLibrary {
     private static RockMesh far(RockKind kind, int triangles, BooleanSupplier cancelled) {
         RockSettings settings = kind.settings();
         RockSettings.Relief r = settings.relief();
-        settings = settings.withRelief(new RockSettings.Relief(r.bulge(), r.bulgeSize(), r.layer(), r.layerSize(),
-                r.tilt(), r.block(), r.blockSize(), r.crackWidth(), r.crackDepth(), 0, r.grainSize(), r.scale(), r.jointed()));
         int resolution = Math.max(FAR_COARSEST, Math.min(FAR_FINEST, kind.size().resolution / 2));
+        // only the largest rocks have cells small enough for a cleft not to cut away much of the rock
+        double cleft = resolution == FAR_FINEST ? r.crackDepth() : 0;
+        settings = settings.withRelief(new RockSettings.Relief(r.bulge(), r.bulgeSize(), r.layer(), r.layerSize(),
+                r.tilt(), r.block(), r.blockSize(), r.crackWidth(), cleft, 0, r.grainSize(), r.scale(), r.jointed()));
         RockGenerator.Sampled rock = RockGenerator.sample(settings, resolution, true, cancelled);
         if (rock == null) return null;
         MeshSimplifier simplifier = new MeshSimplifier(largestPiece(bare(rock)));
