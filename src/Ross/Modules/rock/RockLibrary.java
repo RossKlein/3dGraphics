@@ -43,10 +43,9 @@ public final class RockLibrary {
      */
     private static double oversampling(RockSize size) {
         return switch (size) {
-            case COLOSSAL            -> 1;
-            case HUGE                -> 1.15;
-            case LARGE, MEDIUM       -> 1.4;
-            case SMALL               -> 1.5;
+            case COLOSSAL, HUGE -> 1;
+            case LARGE, MEDIUM  -> 1.4;
+            case SMALL          -> 1.5;
         };
     }
 
@@ -54,8 +53,8 @@ public final class RockLibrary {
     private static int triangles(RockSize size) {
         return switch (size) {
             case COLOSSAL -> 6000;
-            case HUGE   -> 4000;
-            case LARGE  -> 1600;
+            case HUGE   -> 6000;
+            case LARGE  -> 2000;
             case MEDIUM -> 1000;
             case SMALL  -> 400;
         };
@@ -70,13 +69,15 @@ public final class RockLibrary {
      */
     public static RockMesh[] make(RockKind kind, BooleanSupplier cancelled) {
         int resolution = kind.size().resolution;
-        RockGenerator.Sampled rock = RockGenerator.sample(kind.settings(), (int) (resolution * oversampling(kind.size())),
-                false, cancelled);
+        boolean jointed = kind.settings().relief().jointed();
+        // only the jumps of broken rock need a finer grid to stay where they are
+        double finer = jointed ? oversampling(kind.size()) : 1;
+        RockGenerator.Sampled rock = RockGenerator.sample(kind.settings(), (int) (resolution * finer), false, cancelled);
         if (rock == null) return null;
 
         MeshSimplifier first = new MeshSimplifier(largestPiece(bare(rock)));
         first.reduceTo(triangles(kind.size()));
-        RockMesh finest = coloured(rock, first.mesh(0), rock.grid().cell() * oversampling(kind.size()));
+        RockMesh finest = coloured(rock, first.mesh(0), rock.grid().cell() * finer);
 
         int levels = 1;
         while (resolution >> levels >= COARSEST) levels++;
@@ -114,7 +115,7 @@ public final class RockLibrary {
             }
         }
         centre(meshes);
-        boolean hard = kind.style() != RockKind.Style.WORN && kind.size().ordinal() <= RockSize.LARGE.ordinal();
+        boolean hard = kind.style() != RockKind.Style.WORN && kind.size() == RockSize.COLOSSAL;
         for (int level = 0; level < levels; level++) {
             meshes[level] = creased(meshes[level], hard ? HARD_CREASE : CREASE);
         }

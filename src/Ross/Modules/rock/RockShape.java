@@ -513,8 +513,8 @@ abstract class RockShape {
                 double height = r * (.65 + .7 * random(i, 3, seed)) * flatness;
                 double turn = around + i * 2.4 + (random(i, 4, seed) - .5) * .8;
                 double out = onTop ? .15 + .35 * random(i, 5, seed) : (1 + r) * (.38 + .15 * random(i, 5, seed));
-                // flat-topped broken boulders take the one on top deeper, or it sits on them as on a neck
-                double y = onTop ? mainHeight * (crisp ? .95 : 1.15) + height * .2 : height * .7;
+                // the one on top sits deep, or it looks to be balanced on a neck
+                double y = onTop ? mainHeight * .95 + height * .2 : height * .7;
                 double lean = random(i, 6, seed) < .6 ? .15 + .3 * random(i, 7, seed) : 0;
                 plan[i] = new double[] {StrictMath.cos(turn) * out, y, StrictMath.sin(turn) * out,
                         r, height, r * (.65 + .35 * random(i, 8, seed)), turn, lean};

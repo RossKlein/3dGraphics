@@ -192,7 +192,8 @@ final class RockRelief {
         double slantUp = pillar ? 0 : hash(cellId, k, 8, s + 3) - .5;
         double face = block * (stand + 1.2 * (slantP * cellX + slantQ * cellZ) + .6 * slantUp * (fr - .5));
         // bounded, so that no bed is left far behind the one above it
-        face = block * Math.max(-1.2, Math.min(1.2, face / block));
+        // a column of a pillar only ever falls back: standing forward, it would rise out of the top as a knob on a neck
+        face = block * Math.max(-1.2, Math.min(pillar ? 0 : 1.2, face / block));
 
         double w = crackWidth;
         // from far off only the bed lines and the edges of the buttresses show, as wide shallow grooves
@@ -207,10 +208,15 @@ final class RockRelief {
                 ? layer * .6 * Math.max(-1.2, Math.min(1.2, middleBed - k - .4 * hard))
                 : layer * (hard - .5);
 
-        double g = grainSize;
         double out = bulge * noise3(x / bulgeSize, y / bulgeSize * .55, z / bulgeSize, s + 1)
-                + ledge + face + block * big * 1.6 - crackDepth * cut
-                + grain * noise3(x / g, y / g, z / g, s + 6);
+                + ledge + face + block * (pillar ? Math.min(0, big) : big) * 1.6 - crackDepth * cut;
+        // Here the grain is not lumps: near their edges pieces that size have come away, leaving a step each, without
+        // which the face of a very large block looks like soap. This moves the cells on, so it comes last
+        double near = grain > 0 ? 1 - smooth(grainSize * .6, grainSize * 1.2, Math.min(joint, bed)) : 0;
+        if (near > 0) {
+            cells(p / grainSize, q / grainSize, s + 60 + (int) Math.floor(up / grainSize));
+            out -= grain * near * hash(cellId, 9, 0, s);
+        }
 
         tone  = clamp01(.2 + hard * .55 + stand * .18);
         crack = clamp01(far ? cut * .7 : cut);

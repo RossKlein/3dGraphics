@@ -23,7 +23,7 @@ public final class RockGenerator {
     private RockGenerator() { }
 
     /** Grid cells along the longest side for each cell of radius of what is taken off as too thin. */
-    private static final int THIN = 64;
+    private static final int THIN = 48;
 
     /** From this many grid cells along the longest side, broken rock keeps its edges as the grid finds them. */
     static final int SHARP = 56;

@@ -20,10 +20,10 @@ public record RockCharacter(RockKind.Style lead, Stone dry, Stone damp) {
      * world are far enough apart to be told apart, and none is so dark that its shaded side turns black.
      */
     private static final Stone[] DRY = {
-            new Stone(0xC4C6C3, 0x939799),   // grey limestone
-            new Stone(0xD6D7D2, 0xA6AAAB),   // pale chalk
-            new Stone(0xCCCDC8, 0x999C9C),   // weathered limestone
-            new Stone(0xC7CBCD, 0x949A9D)};  // silver grey
+            new Stone(0xC4C6C3, 0x626466),   // grey limestone
+            new Stone(0xD6D7D2, 0x6C6E6F),   // pale chalk
+            new Stone(0xCCCDC8, 0x676869),   // weathered limestone
+            new Stone(0xC7CBCD, 0x636668)};  // silver grey
     private static final Stone[] DAMP = {
             new Stone(0x87909C, 0x545D68),   // blue slate
             new Stone(0x80858C, 0x565A63),   // dark slate
