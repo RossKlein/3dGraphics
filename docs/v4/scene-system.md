@@ -55,9 +55,11 @@ interface Layer {
     // state == PAUSED: render runs, update does not
     // state == HIDDEN: neither runs
     List<Job> update(JobModule module);
-    List<Job> render(JobModule module, RenderTarget target, double deltaTime);
+    List<Job> render(JobModule module, FrameData frame, RenderTarget target, double deltaTime);
 }
 ```
+
+`FrameData` holds the camera, sun and haze. It is captured once per frame, so every layer draws the same moment.
 
 The `RenderTarget` passed to `render()` is the appropriate FBO for WORLD layers, or the screen framebuffer for SCREEN layers. Layers don't manage their own render targets — the `LayerManager` handles that.
 

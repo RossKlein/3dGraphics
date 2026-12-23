@@ -93,7 +93,7 @@ Drain the lane instead:
 ```java
 group.cancel();
 while (group.inFlight() > 0) {
-    scheduler.drainGl(JobModule.GL_UPLOAD_BUDGET_MS);
+    scheduler.drainGl(config.glUploadBudgetMs());   // EngineConfig
 }
 ```
 

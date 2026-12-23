@@ -1,6 +1,6 @@
 # v4 Architecture
 
-Status: agreed direction. The job system step is implemented and its tests pass; **the rest is not yet**.
+Status: agreed direction. Build steps 1 and 2 (config and shaders, job system) are implemented; **the rest is not yet**.
 Unless a section says "today", it describes the target.
 Where another v4 doc disagrees with this one, this one wins.
 
@@ -174,8 +174,10 @@ Added with one line in a `SceneDefinition`. Removing the line removes its jobs, 
 Everything allocated is recorded in the scene's `GpuScope`, so features cannot leak it.
 
 **Shaders - `ShaderLibrary`** (Renderer)
-- Loads by name, shares programs, adds `#define`s from Config, supports `#include` for haze, lighting and horizon colour
-- One `FrameData` uniform block (camera, sun, haze, time) at a fixed binding, so a new shader gets these without Java code
+- Exists today: `ShaderDefines` passes Java constants to a shader, and `#include "common/atmosphere.glsl"` shares GLSL
+- Exists today: one `FrameData` uniform block (camera, sun, haze, time) at binding 0. A shader that includes
+  `common/frame.glsl` gets these without Java code
+- Still to come: loading by name and sharing programs, once a second feature needs the same shader
 
 **Jobs - `LoadRecipe`** (Jobs). A feature describes steps and never touches a queue:
 
@@ -209,9 +211,8 @@ and render reading state while update changes it.
 
 ### In the way today
 - `Renderer.renderModel` always uses `StaticShader`; no other material is possible through it.
-- Every layer repeats its own `glReady` setup, sun direction and haze code.
-- Matrices are passed as queued string-named values, and `ModelRenderer` leaves wireframe and attribute state changed.
-- `Shader` has no includes, so shared GLSL is copied between files.
+- Every layer repeats its own `glReady` setup.
+- `StaticShader` does not use `FrameData` yet: its matrices are passed as queued string-named values, and `ModelRenderer` leaves wireframe and attribute state changed.
 
 ## 4. CPU jobs (4 hardware threads)
 
@@ -278,28 +279,33 @@ cache hit, or generate job -> tile immutable once published -> ring copies the n
 
 ## 7. Config
 
-Drift that exists today:
-- Ring size and skirt constants, biome thresholds and colour tables are hand-copied between Java and GLSL.
-- FOV is 60 in `Settings` but hardcoded to 70 in `JobModule`.
-- Haze (`TerrainLayer`), near/far planes, thread counts and upload budget (`JobModule`), and seed (`Main`) are inline.
-- `World` comments mention load radius 24 and chunk size 128; the values are 64 and 64.
+**Implemented** in `Ross.Modules.config`. Every value has one home:
+
+| Record | Holds |
+|---|---|
+| `EngineConfig` | tick rate, workers, streaming cap, GL upload budget |
+| `UserSettings` | starting window size, FOV, vsync, frame cap, wireframe |
+| `SceneConfig` | per world: seed, starting time of day, haze, near plane, `BiomeRules` |
+| `BiomeRules` | sea level, height and humidity limits, snow fade, rock slope |
+
+`World` keeps the grid sizes, and derives what follows from them. The current window size comes from `Window`.
+Terrain shaders receive ring size, skirt depth, biome limits and colours as `#define`s from `TerrainShader`.
+
+Still open:
 - Heights over a 40 km square of the current seed span -131 to 520, but mountains start at 600, snow at 800
   and alpine at 900. **Those biomes never appeared.**
 
-Plan: immutable records per module, derived values computed rather than typed, user settings kept separate
-from engine constants, and terrain constants injected into shaders as `#define`s at load.
-
 ## 8. Other review findings
 
-1. **Depth precision:** near plane is 0.01, so 24-bit depth resolves only about 6 units at distance 1000 and
-   25 at 2040. Rings rely on the depth test where they overlap, so distant z-fighting is likely.
-   A near plane of 1.0 is 100x better.
-2. **Far plane is `-1000`:** the sign mistake happens to act as an infinite far plane. "Correcting" it to
-   +1000 would clip terrain. Make it deliberately infinite.
+1. **Depth precision (fixed):** the near plane was 0.01, so 24-bit depth resolved only about 6 units at distance
+   1000 and 25 at 2040. It is now 1.0, which is 100x better. Geometry closer than 1 unit is clipped.
+2. **Far plane (fixed):** it was `-1000`, which only by its sign acted as infinite. `Mat4f.infinitePerspective`
+   now makes that deliberate.
 3. **LOD changes are not hidden by haze:** haze starts at 1500 units; rings end near 127, 255, 510 and 1020.
    Needs blending between rings (geomorphing), not just skirts.
-4. **Camera races:** movement and matrices now share one `camera` job, so they no longer race. The renderer still
-   reads position and matrices separately, so one frame can mix two ticks. The snapshot fixes this.
+4. **Camera races:** movement and matrices now share one `camera` job, so they no longer race. `FrameData`
+   gives every layer the same values, but it reads position and matrices separately, so one frame can still mix two
+   ticks. The snapshot fixes this.
 5. **Movement ignores elapsed time:** speed depends on tick rate.
 6. **Per-vertex colour noise is keyed to each ring's own grid**, so shading changes at ring boundaries.
 7. **`JobModule` has too many roles:** window, camera, input, scheduling and rendering.
@@ -312,7 +318,8 @@ structure, uniform caching, and explicit native memory frees.
 
 ## 9. Build order
 
-1. Config records; `ShaderLibrary` with `#define`s, includes and the `FrameData` block; near plane fix.
+1. Config records; `ShaderLibrary` with `#define`s, includes and the `FrameData` block; near plane fix. **Implemented**,
+   except sharing programs in `ShaderLibrary` (section 3).
 2. Job system fixes and tests; `JobGroup`, `LoadRecipe`. **Implemented.**
 3. World View: camera and movement out of `JobModule` and the layers; `FrameSnapshot`.
 4. Scenes: `SceneDefinition`, `SceneManager`, feature split, render stages, `GpuScope`; port today's world and the teapot world.
