@@ -15,8 +15,10 @@ import Ross.Modules.JobModule;
  *
  * Typical startup in Main:
  * <pre>{@code
- * GameState    gs = new GameState(SceneConfig.OVERWORLD);
- * LayerManager lm = new LayerManager(SceneConfig.OVERWORLD, gs);
+ * SceneConfig  scene = SceneConfig.OVERWORLD;
+ * WorldView    view  = new WorldView(scene, settings,
+ *                                    new FreeFly(scene.flySpeed(), settings.mouseSensitivity()));
+ * LayerManager lm    = new LayerManager(view);
  * Scenes.loadMainMenu(lm, jobs);
  * jobModule.start(lm);
  * }</pre>
@@ -24,7 +26,7 @@ import Ross.Modules.JobModule;
  * Transitioning from main menu to gameplay (e.g. on a "Start" button click):
  * <pre>{@code
  * lm.pop("main-menu", jobs);
- * Scenes.loadGameplay(lm, jobs, gameState);
+ * Scenes.loadGameplay(lm, jobs, new GameState());
  * }</pre>
  */
 public class Scenes {

@@ -21,7 +21,7 @@ import static org.lwjgl.opengl.GL33.*;
  * Because only the sun disc is blurred (not the full scene), there are no
  * ghost copies of horizon objects and no global haze.
  *
- * Both shaders read the sun from the {@link FrameData} uniform block, which is
+ * Both shaders read the sun from the {@code FrameData} uniform block, which is
  * still bound when the post-process chain runs.
  */
 public class GodRaysPass implements PostProcessPass {

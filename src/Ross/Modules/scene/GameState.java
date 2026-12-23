@@ -1,6 +1,5 @@
 package Ross.Modules.scene;
 
-import Ross.Modules.config.SceneConfig;
 import Ross.Modules.math.Vec3f;
 
 /**
@@ -11,8 +10,7 @@ import Ross.Modules.math.Vec3f;
  * single agreed-upon place for that cross-layer data.
  *
  * All fields are {@code volatile} to provide the memory barrier between the
- * update thread (writer) and render thread (reader), matching the same pattern
- * used for {@code JobModule.perspective}, {@code .modelview}, etc.
+ * update thread (writer) and render thread (reader).
  *
  * One GameState instance is created per "gameplay session" and passed to every
  * layer that needs it via their constructor. It lives on the scene, not on
@@ -34,12 +32,7 @@ public class GameState {
     // ---- Environment --------------------------------------------------------
     // Written by WorldLayer. Read by sky, haze, and atmosphere shaders.
 
-    public volatile float  timeOfDay;                  // 0–1: 0=midnight, 0.25=dawn, 0.5=noon
     public volatile String currentBiome = "grasslands"; // biome tag for ambient sound / tint
     public volatile float  windStrength = 0.3f;        // 0–1, drives foliage vertex shader
     public volatile float  windAngle    = 0f;          // degrees
-
-    public GameState(SceneConfig config) {
-        timeOfDay = config.timeOfDay();
-    }
 }

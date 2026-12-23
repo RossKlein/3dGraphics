@@ -2,6 +2,8 @@ package Ross.Modules.scene;
 
 import Ross.Modules.Job;
 import Ross.Modules.JobModule;
+import Ross.Modules.view.FrameSnapshot;
+import Ross.Modules.view.Tick;
 
 import java.util.Collections;
 import java.util.List;
@@ -23,7 +25,7 @@ import java.util.List;
  *     @Override public String getName()  { return "hud"; }
  *
  *     @Override
- *     public List<Job> render(JobModule jobs, FrameData frame, RenderTarget target, double dt) {
+ *     public List<Job> render(JobModule jobs, FrameSnapshot frame, RenderTarget target, double dt) {
  *         // draw HUD using target.getWidth() / target.getHeight()
  *         return Collections.emptyList();
  *     }
@@ -39,10 +41,10 @@ public abstract class BaseLayer implements Layer {
 
     @Override public List<Job> onPush(JobModule jobs) { return Collections.emptyList(); }
     @Override public List<Job> onPop(JobModule jobs)  { return Collections.emptyList(); }
-    @Override public List<Job> update(JobModule jobs)  { return Collections.emptyList(); }
+    @Override public List<Job> update(JobModule jobs, Tick tick) { return Collections.emptyList(); }
 
     @Override
-    public List<Job> render(JobModule jobs, FrameData frame, RenderTarget target, double deltaTime) {
+    public List<Job> render(JobModule jobs, FrameSnapshot frame, RenderTarget target, double deltaTime) {
         return Collections.emptyList();
     }
 }

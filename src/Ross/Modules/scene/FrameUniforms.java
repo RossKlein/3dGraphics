@@ -1,6 +1,7 @@
 package Ross.Modules.scene;
 
 import Ross.Modules.math.Vec3f;
+import Ross.Modules.view.FrameSnapshot;
 import org.lwjgl.system.MemoryStack;
 
 import java.nio.FloatBuffer;
@@ -26,7 +27,7 @@ final class FrameUniforms {
     }
 
     /** Replaces the block's contents and binds it for the draws that follow. */
-    void upload(FrameData f) {
+    void upload(FrameSnapshot f) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             FloatBuffer data = stack.mallocFloat(FLOATS);
             f.view().get(data.slice(0, 16));

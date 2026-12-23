@@ -2,7 +2,9 @@ package Ross.Modules.scene;
 
 import Ross.Modules.Job;
 import Ross.Modules.JobModule;
-import Ross.Modules.config.SceneConfig;
+import Ross.Modules.view.FrameSnapshot;
+import Ross.Modules.view.Tick;
+import Ross.Modules.view.WorldView;
 
 import static org.lwjgl.opengl.GL33.*;
 
@@ -16,7 +18,7 @@ import java.util.List;
  *
  * Pipeline (each render frame):
  * <pre>
- *   capture {@link FrameData} and upload it for the shaders
+ *   take the newest {@link FrameSnapshot} and upload it for the shaders
  *   WORLD layers  → worldFBO  → PostProcessChain → screen
  *   SCREEN layers → screen (drawn on top of post-processed world)
  * </pre>
@@ -27,10 +29,12 @@ import java.util.List;
  *
  * Usage:
  * <pre>{@code
- * GameState    gameState = new GameState(SceneConfig.OVERWORLD);
- * LayerManager lm        = new LayerManager(SceneConfig.OVERWORLD, gameState);
- * Scenes.loadGameplay(lm, jobs, gameState);   // pushes initial layers
- * jobModule.start(lm);                         // enters engine loop
+ * SceneConfig  scene = SceneConfig.OVERWORLD;
+ * WorldView    view  = new WorldView(scene, settings,
+ *                                    new FreeFly(scene.flySpeed(), settings.mouseSensitivity()));
+ * LayerManager lm    = new LayerManager(view);
+ * Scenes.loadGameplay(lm, jobs, new GameState());   // pushes initial layers
+ * jobModule.start(lm);                              // enters engine loop
  * }</pre>
  */
 public class LayerManager {
@@ -44,17 +48,15 @@ public class LayerManager {
     private FrameUniforms    frameUniforms;
     private boolean          initialized = false;
 
-    private final SceneConfig config;
-    private final GameState   state;
+    private final WorldView view;
 
-    public LayerManager(SceneConfig config, GameState state) {
-        this.config = config;
-        this.state  = state;
+    public LayerManager(WorldView view) {
+        this.view = view;
     }
 
-    /** The configuration of the world these layers draw. */
-    public SceneConfig getConfig() {
-        return config;
+    /** The view of the world these layers draw. */
+    public WorldView getWorldView() {
+        return view;
     }
 
     // ---- Layer stack management --------------------------------------------
@@ -113,11 +115,11 @@ public class LayerManager {
      * Collect update jobs from all ACTIVE layers.
      * Called by {@link JobModule#updateJobs} on the update thread.
      */
-    public List<Job> collectUpdateJobs(JobModule jobs) {
+    public List<Job> collectUpdateJobs(JobModule jobs, Tick tick) {
         List<Job> all = new ArrayList<>();
         for (Layer l : layers)
             if (l.getState() == Layer.State.ACTIVE)
-                all.addAll(l.update(jobs));
+                all.addAll(l.update(jobs, tick));
         return all;
     }
 
@@ -131,8 +133,8 @@ public class LayerManager {
     public List<Job> renderFrame(JobModule jobs, double dt) {
         ensureInitialized(jobs);
 
-        // Captured once so that every layer draws the same moment.
-        FrameData frame = FrameData.capture(jobs, state, config);
+        // Read once so that every layer draws the same tick.
+        FrameSnapshot frame = view.latest();
         frameUniforms.upload(frame);
 
         List<Job> extraJobs = new ArrayList<>();

@@ -2,6 +2,8 @@ package Ross.Modules.scene;
 
 import Ross.Modules.Job;
 import Ross.Modules.JobModule;
+import Ross.Modules.view.FrameSnapshot;
+import Ross.Modules.view.Tick;
 
 import java.util.List;
 
@@ -60,8 +62,11 @@ public interface Layer {
     /**
      * Called each update tick when state == ACTIVE.
      * Returns jobs for the scheduler to run within this tick.
+     *
+     * Elapsed time, input and the camera come from {@code tick}, which is the
+     * same for all layers.
      */
-    List<Job> update(JobModule jobs);
+    List<Job> update(JobModule jobs, Tick tick);
 
     /**
      * Called each render frame when state != HIDDEN.
@@ -77,5 +82,5 @@ public interface Layer {
      * Return any additional non-GL jobs to run in parallel (e.g. updating
      * per-frame CPU data for the next frame).
      */
-    List<Job> render(JobModule jobs, FrameData frame, RenderTarget target, double deltaTime);
+    List<Job> render(JobModule jobs, FrameSnapshot frame, RenderTarget target, double deltaTime);
 }
