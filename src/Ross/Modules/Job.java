@@ -233,6 +233,13 @@ public abstract class Job implements Comparable<Job> {
      */
     public void postCode() { }
 
+    /**
+     * Runs once however a run ends, including one skipped without running,
+     * before the result is visible to dependents and {@link #await()} callers.
+     * Called with no lock held; must not throw or block.
+     */
+    void onFinish(Status outcome) { }
+
     // ---- Submission -------------------------------------------------------
 
     /**
@@ -388,6 +395,7 @@ public abstract class Job implements Comparable<Job> {
     /** The single end of a run: reached once, by whoever completed the job. */
     private void finish(Deque<Job> finished) {
         Status outcome = decideOutcome();
+        onFinish(outcome);
 
         List<Job> waiting;
         Job       owner;
