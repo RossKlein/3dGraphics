@@ -1,5 +1,7 @@
 package Ross.Modules.config;
 
+import Ross.Modules.math.Vec3f;
+
 /**
  * Everything that makes one world different from another.
  *
@@ -9,6 +11,8 @@ package Ross.Modules.config;
  * @param hazeDensity how quickly haze thickens beyond {@code hazeStart}
  * @param nearPlane   closest visible distance. Depth precision far away is proportional to it, so keep it as large
  *                    as the world allows
+ * @param startPosition where the camera starts
+ * @param flySpeed    camera speed in world units per second
  */
 public record SceneConfig(
         long       seed,
@@ -16,8 +20,11 @@ public record SceneConfig(
         float      hazeStart,
         float      hazeDensity,
         float      nearPlane,
+        Vec3f      startPosition,
+        float      flySpeed,
         BiomeRules biomes) {
 
     public static final SceneConfig OVERWORLD =
-            new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.45f, 1500f, 0.005f, 1f, BiomeRules.DEFAULT);
+            new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.45f, 1500f, 0.005f, 1f,
+                    new Vec3f(0f, 0f, 30f), 50f, BiomeRules.DEFAULT);
 }

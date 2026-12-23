@@ -1,0 +1,74 @@
+package Ross.Modules.view;
+
+import Ross.Modules.config.SceneConfig;
+import Ross.Modules.math.Mat4f;
+import Ross.Modules.math.Vec3f;
+import Ross.Modules.math.Vec4f;
+
+/**
+ * Everything about one rendered frame that more than one layer needs.  It is
+ * captured once per update tick, so every layer draws the same moment even
+ * while the update thread moves the camera or the clock.
+ *
+ * <p>Shaders see the same values through the uniform block {@code FrameData} in
+ * {@code res/shaders/common/frame.glsl}.
+ *
+ * @param view         rotation only: positions are relative to the camera
+ * @param cameraPos    true world position of the camera
+ * @param timeOfDay    0 = midnight, 0.25 = dawn, 0.5 = noon, 0.75 = dusk
+ * @param sunDir       world-space direction toward the sun
+ * @param sunIntensity 0 when the sun is below the horizon or behind the camera, 1 at zenith
+ * @param sunColor     warm orange at dawn and dusk, pale yellow-white at noon
+ * @param sunScreenX   sun UV in [0,1] when on screen; -1 when behind the camera
+ * @param sunScreenY   as {@code sunScreenX}
+ * @param aspect       window width / height
+ * @param fov          vertical field of view in degrees
+ */
+public record FrameSnapshot(
+        Mat4f view,
+        Mat4f projection,
+        Vec3f cameraPos,
+        float timeOfDay,
+        Vec3f sunDir,
+        float sunIntensity,
+        Vec3f sunColor,
+        float hazeStart,
+        float sunScreenX,
+        float sunScreenY,
+        float hazeDensity,
+        float aspect,
+        float fov) {
+
+    static FrameSnapshot of(Camera camera, float timeOfDay, SceneConfig config, float aspect) {
+        Mat4f view       = camera.rotation().toMatrix();
+        Mat4f projection = new Mat4f().infinitePerspective(camera.fov(), aspect, config.nearPlane());
+
+        float angle  = (float) ((timeOfDay - 0.5f) * 2.0 * Math.PI);
+        Vec3f sunDir = new Vec3f((float) Math.sin(angle), (float) Math.cos(angle), 0.3f).normalize();
+
+        float dayF     = Math.max(0f, smoothstep(0.30f, 0.48f, timeOfDay) - smoothstep(0.52f, 0.70f, timeOfDay));
+        Vec3f sunColor = new Vec3f(1.0f, 0.50f + dayF * (0.97f - 0.50f), 0.15f + dayF * (0.80f - 0.15f));
+
+        // w=0 so the multiply ignores translation and acts as a 3x3 rotation.
+        Vec4f viewDir = view.matrixVecMult(view, new Vec4f(sunDir.x, sunDir.y, sunDir.z, 0f));
+
+        float sunScreenX   = -1f;
+        float sunScreenY   = -1f;
+        float sunIntensity = 0f;
+        if (viewDir.z < -0.001f) {   // in front of the camera
+            float invNegVz = 1.0f / (-viewDir.z);
+            sunScreenX     = projection.m00() * viewDir.x * invNegVz * 0.5f + 0.5f;
+            sunScreenY     = projection.m11() * viewDir.y * invNegVz * 0.5f + 0.5f;
+            sunIntensity   = Math.max(0f, sunDir.y);
+        }
+
+        return new FrameSnapshot(view, projection, camera.position(), timeOfDay, sunDir, sunIntensity, sunColor,
+                config.hazeStart(), sunScreenX, sunScreenY, config.hazeDensity(), aspect, camera.fov());
+    }
+
+    /** GLSL-compatible smoothstep. */
+    private static float smoothstep(float edge0, float edge1, float x) {
+        float t = Math.max(0f, Math.min(1f, (x - edge0) / (edge1 - edge0)));
+        return t * t * (3f - 2f * t);
+    }
+}
