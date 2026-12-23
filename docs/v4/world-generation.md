@@ -4,7 +4,8 @@
 > Its classes exist (`Chunk`, `ChunkMesh`, `TerrainVboPool`, `LODSelector`) but nothing uses them. Terrain is drawn
 > by a geometry clipmap: `TerrainRenderer` and `TerrainRing`. Haze also does not hide LOD changes at current settings.
 > See [architecture.md](architecture.md) sections 5 and 6 for the current state and the tile cache that replaces this.
-> The noise, biome and asset placement ideas here still apply.
+> The noise and biome rules are being replaced too: [terrain-regions.md](terrain-regions.md) has the new ones, which the game will draw from
+> build step 6. The asset placement ideas here still apply.
 
 ## Design Philosophy
 

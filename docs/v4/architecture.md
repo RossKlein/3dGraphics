@@ -1,6 +1,6 @@
 # v4 Architecture
 
-Status: agreed direction. Build steps 1 to 4 (config and shaders, job system, World View, Scenes) are implemented; **the rest is not yet**.
+Status: agreed direction. Build steps 1 to 5 (config and shaders, job system, World View, Scenes, terrain regions) are implemented; **the rest is not yet**.
 Unless a section says "today", it describes the target.
 Where another v4 doc disagrees with this one, this one wins.
 
@@ -48,8 +48,11 @@ Rules
 - `JobGroup` (cancel everything a scene started), `LoadRecipe` (load on a worker, upload on the GL thread)
 
 **World Data** - noise, concurrent map + LRU, file channels
-- New `TerrainSource` interface: `sample(tileKey) -> TerrainTile`; `HeightmapGenerator` is the first implementation
-- `TileKey`, `TerrainTile`, `TileCache`, `BiomeMap` (rules become data), `Chunk`, `ChunkCoord`, `ChunkSerializer`
+- `RegionGenerator` -> `Region`: what the terrain is, over 8 km at 16 m cells. Exists today in `Ross.Modules.world.region`, see
+  [terrain-regions.md](terrain-regions.md)
+- `TerrainSource` interface: `sample(tileKey) -> TerrainTile`, built from the regions the tile touches
+- `RegionCache`, `TileKey`, `TerrainTile`, `TileCache`, `Chunk`, `ChunkCoord`, `ChunkSerializer`
+- `HeightmapGenerator` and `BiomeMap` still make the world you see. Step 6 replaces them
 
 **Streaming** - set difference and priority ordering, plain Java
 - `StreamingPlanner`: view position + LOD rules -> tiles and chunks to load, keep, cancel
@@ -224,7 +227,8 @@ Job size target: about 1-5 ms. Smaller work runs inline; larger work gets split.
 |---|---|---|---|---|
 | Move camera + publish snapshot | update thread, inline | microseconds | - | `WorldView.advance` and `snapshot`; too small to be a job |
 | Plan streaming | update thread, inline | target < 0.1 ms | snapshot | Diffs needed tiles against cache; issues and cancels jobs |
-| Generate tile (64x64 samples) | stream | 4.8 ms measured | - | Coarse levels first, then nearest |
+| Generate region (8 km) | stream | about 240 ms measured, one worker | - | Rare: one takes 160 s to cross at 50 units/s |
+| Generate tile (64x64 samples) | stream | 4.8 ms measured with today's generator | the regions it touches | Coarse levels first, then nearest |
 | Place assets for a chunk (via `LoadRecipe`) | stream | to be measured | its level-0 tile | The real use of `dependsOn` |
 | Load/save edited chunk | stream | I/O | - | Only edited chunks |
 | Upload tile region | GL | small copies | tile | Within the existing 2 ms budget |
@@ -260,14 +264,17 @@ Target per frame: one snapshot, ring offsets, and copies of already-generated ti
 
 ## 6. Chunks and terrain caching
 
-Two concepts, kept separate:
-- **Tile** = generated terrain data. Key `(level, x, z)`, 64x64 samples spaced `2^level` apart. Disposable.
+Three concepts, kept separate:
+- **Region** = what the terrain is: land, biome, cliffs, rough height. 512x512 cells of 16 m, about 3 MB. Needed because the rules look
+  up to 3.6 km around a cell, so a tile cannot be generated alone. See [terrain-regions.md](terrain-regions.md).
+- **Tile** = the exact surface, computed from regions. Key `(level, x, z)`, 64x64 samples spaced `2^level` apart. Disposable.
+  Level 4 (16 m) and anything coarser reads region cells directly.
 - **Chunk** = what lives in a 64x64-unit area: props, edits, save state. Not a mesh.
 
 Flow: planner lists tiles each ring needs plus one tile of margin along the flight direction ->
-cache hit, or generate job -> tile immutable once published -> ring copies the newly exposed region.
+cache hit, or generate job (after its regions) -> tile immutable once published -> ring copies the newly exposed region.
 
-- **Memory:** 32 KB per tile (float height + 4 bytes humidity/biome/material). The rings touch at most
+- **Memory:** 32 KB per tile (float height + 4 bytes: two biome IDs, their blend, cliff strength). The rings touch at most
   125 tiles (4 MB). A 512-tile LRU cache is 16 MB.
 - **Missing tile:** fill from the coarser level, then overwrite when it arrives. The render thread never waits.
 - **Cancellation:** drop queued tiles that leave the needed set.
@@ -321,16 +328,19 @@ structure, uniform caching, and explicit native memory frees.
 2. Job system fixes and tests; `JobGroup`, `LoadRecipe`. **Implemented.**
 3. World View: camera and movement out of `JobModule` and the layers; `FrameSnapshot`. **Implemented.**
 4. Scenes: `SceneDefinition`, `SceneManager`, feature split, render stages, `GpuScope`; the overworld and the teapot world. **Implemented.**
-5. `TerrainSource`, `TerrainTile`, `TileCache`, generate jobs, planner.
-6. Rings read from tiles; no generator calls on the render thread.
-7. Ring blending and detail cutoff per LOD.
-8. `MeshPool`, `InstanceBuffer`, `InstancedMeshFeature`, chunks. Test: one rock, then a second asset with no new Java classes.
-9. Water as the first new feature. Test: nothing outside `features/water/` changes except the recipe line and scene depth texture.
+5. Terrain regions: the new land, biome, cliff and depth rules, in an endless world. **Implemented**, not yet drawn.
+6. Final height, `TerrainTile`, region and tile caches, generate jobs, planner; rings read from tiles, so no generator calls on the
+   render thread; camera position in `double`.
+7. Rivers, ponds and lakes, cut into the land.
+8. Ring blending and detail cutoff per LOD; biome blending; cliff faces without stretched textures.
+9. `MeshPool`, `InstanceBuffer`, `InstancedMeshFeature`, chunks. Test: one rock, then a second asset with no new Java classes.
+10. Water surface. Test: nothing outside `features/water/` changes except the recipe line and scene depth texture.
 
 ## 10. How to check each step
 - Job system: the tests in `test/Ross/Modules` pass.
 - Scenes: swapping between the two worlds repeatedly leaves no jobs or GL objects behind. Checked for step 4: 20 swaps, plus
   requests in the middle of loads, return to the same counts.
+- Regions: overlapping regions agree on every cell (`RegionTest`), and `RegionMap` draws a map and compares its averages with the spec.
 - Terrain: the flamegraph shows no terrain generation on the render thread.
 - Visual checks: the engine also runs on Linux with software OpenGL 4.6 under a virtual display, without the
   RmlUi HUD. Only real frame rates need the target PC.
