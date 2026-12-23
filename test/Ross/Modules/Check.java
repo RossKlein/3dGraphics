@@ -7,18 +7,23 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /** Minimal test harness: named cases with a timeout, assertions and a summary. */
-final class Check {
+public final class Check {
 
     /** Longest any case, or any single wait inside it, may take. */
     static final long TIMEOUT_MS = 5_000;
 
-    interface Body { void run() throws Throwable; }
+    public interface Body { void run() throws Throwable; }
 
     private static int passed = 0;
     private static int failed = 0;
 
     /** Runs a case on its own daemon thread, so a hang fails instead of blocking. */
-    static void run(String name, Body body) {
+    public static void run(String name, Body body) {
+        run(name, TIMEOUT_MS, body);
+    }
+
+    /** As above for a case that computes for longer than {@link #TIMEOUT_MS}. */
+    public static void run(String name, long timeoutMs, Body body) {
         PrintStream err = System.err;
         Throwable[] thrown = new Throwable[1];
         Thread t = new Thread(() -> {
@@ -26,7 +31,7 @@ final class Check {
         }, name);
         t.setDaemon(true);
         t.start();
-        try { t.join(TIMEOUT_MS); } catch (InterruptedException e) { throw new AssertionError(e); }
+        try { t.join(timeoutMs); } catch (InterruptedException e) { throw new AssertionError(e); }
         Throwable failure = t.isAlive() ? new AssertionError("timed out") : thrown[0];
         System.setErr(err);     // a case that hung inside quietly() never restored it
         if (failure == null) passed++; else failed++;
@@ -34,7 +39,7 @@ final class Check {
         if (failure != null) failure.printStackTrace(System.out);
     }
 
-    static void finish() {
+    public static void finish() {
         System.out.println(passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
