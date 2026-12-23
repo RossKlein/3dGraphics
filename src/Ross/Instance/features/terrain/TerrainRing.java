@@ -58,19 +58,10 @@ final class TerrainRing {
      */
     public static final int OUTER_BASE  = World.RING_VERTS * World.RING_VERTS; // 65536
 
-    /**
-     * Hole (inner ring perimeter) skirt vertex base.  Only used in IBO for LOD > 0.
-     * Layout (IHW = HOLE_END - HOLE_START = 126 vertices per inner edge):
-     *   edge 0 (iz=HOLE_START, inner top):    INNER_BASE + 0*IHW + j
-     *   edge 1 (iz=HOLE_END-1, inner bottom): INNER_BASE + 1*IHW + j
-     *   edge 2 (ix=HOLE_START, inner left):   INNER_BASE + 2*IHW + j
-     *   edge 3 (ix=HOLE_END-1, inner right):  INNER_BASE + 3*IHW + j
-     * where j = 0..IHW-1.
-     */
+    /** Rings above LOD 0 leave out the quads from {@code HOLE_START} up to {@code HOLE_END} on both axes. */
     public static final int HOLE_START  = 65;
     public static final int HOLE_END    = World.RING_VERTS - HOLE_START; // 191
     public static final int IHW         = HOLE_END - HOLE_START;         // 126
-    public static final int INNER_BASE  = OUTER_BASE + 4 * World.RING_VERTS; // 66560
 
     // ---- GL handles -------------------------------------------------------
 
@@ -123,21 +114,17 @@ final class TerrainRing {
         //   LOD > 0: hollow frame omitting inner HOLE_START..HOLE_END-1 square
         //
         // Why holeStart=65 (not 64):
-        //   Rings snap centers to their own step size; worst-case misalignment
-        //   between adjacent rings = step_coarse/2.  Fine outer radius = 127.5 *
-        //   step_fine = 63.75 * step_coarse.  holeStart=64 → hole radius exactly
-        //   64 * step_coarse, so the fine ring can be short by 0.25 * step_coarse
-        //   under worst misalignment.  holeStart=65 → 63 * step_coarse hole radius,
-        //   guaranteeing ≥ 0.75 * step_coarse overlap in all cases.
+        //   Rings snap centers to their own step size, so the centres of adjacent
+        //   rings differ by up to one step_fine.  The fine ring reaches 127
+        //   step_fine from its centre on its short side.  holeStart=64 → hole
+        //   radius 64 * step_coarse = 128 step_fine, leaving gaps.  holeStart=65 →
+        //   126 step_fine, so the fine ring always reaches the hole's edge and
+        //   overlaps the coarse ring by up to 3 step_fine.
         //
         // Section 2 — outer-perimeter skirts (all 4 edges, all LODs):
         //   Sunk copies of edge vertices hang down by ringStep * 4 world units
         //   (computed in the vertex shader from the skirt vertex ID range).
         //   Winding verified CCW for each edge's outward normal direction.
-        //
-        // Section 3 — inner-hole skirts (LOD > 0 only):
-        //   Sunk copies of the hole-perimeter vertices bridge the gap between
-        //   the coarse ring's inner boundary and the finer ring's outer boundary.
 
         int frameQuads = (lod == 0) ? (NQ * NQ)
                                     : (NQ * NQ - IHW * IHW);
@@ -362,12 +349,13 @@ final class TerrainRing {
 
     // ---- Render -----------------------------------------------------------
 
-    /** Binds the heights to texture unit 0 and the colours to unit 1, leaving unit 0 active. */
-    public void bindTextures() {
-        GL13.glActiveTexture(GL13.GL_TEXTURE1);
+    /** Binds the heights to texture unit {@code firstUnit} and the colours to the next, leaving unit 0 active. */
+    public void bindTextures(int firstUnit) {
+        GL13.glActiveTexture(GL13.GL_TEXTURE0 + firstUnit);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, heightTex);
+        GL13.glActiveTexture(GL13.GL_TEXTURE0 + firstUnit + 1);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, colourTex);
         GL13.glActiveTexture(GL13.GL_TEXTURE0);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, heightTex);
     }
 
     /** Issue the draw call. The caller is responsible for shader setup. */

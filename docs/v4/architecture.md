@@ -242,7 +242,7 @@ dependency. These are fixed. [job-system.md](job-system.md) describes how it wor
 
 ## 5. What reaches the GPU each frame
 
-Now: view and projection matrices, sun, haze and time; 7 uniforms per ring; any new height and colour strips;
+Now: view and projection matrices, sun, haze and time; 8 uniforms per ring; any new height and colour strips;
 6 draws, about 630K triangles, with no frustum culling; and one full-screen pass for the sea.
 
 | Work | Today | Verdict |
@@ -294,8 +294,8 @@ Terrain shaders receive ring size, skirt depth and rock colours as `#define`s fr
    1000 and 25 at 2040. It is now 1.0, which is 100x better. Geometry closer than 1 unit is clipped.
 2. **Far plane (fixed):** it was `-1000`, which only by its sign acted as infinite. `Mat4f.infinitePerspective`
    now makes that deliberate.
-3. **LOD changes are not hidden by haze:** haze starts at 1000 units; rings end near 127, 255, 510, 1020 and 2040.
-   Needs blending between rings (geomorphing), not just skirts.
+3. **LOD changes (fixed):** haze starts at 1000 units but rings end near 127, 255, 510, 1020 and 2040, so detail popped. The outer
+   fifth of each ring now morphs onto the surface of the next coarser one, by distance from the camera. Skirts only cover missing tiles.
 4. **Camera races (fixed):** the update thread publishes one immutable `FrameSnapshot` per tick, and a frame reads it once,
    so a frame can no longer mix two ticks.
 5. **Movement ignored elapsed time (fixed):** speed is now `SceneConfig.flySpeed` in units per second, and mouse look is in degrees
@@ -320,8 +320,8 @@ structure, uniform caching, and explicit native memory frees.
 6. Final height, soil colours and a first draft of cliffs and sea; tiles, streaming, rings read from tiles. **Implemented.** The camera
    position stays a `float`: it is accurate to 2 cm up to 200 km out.
 7. Rivers, ponds and lakes, cut into the land.
-8. Ring blending and detail cutoff per LOD; soft biome borders; ground textures, without stretching on cliff faces. Steep faces on a
-   coarse ring show teeth, because every cell is split along the same diagonal: split it along the flatter one.
+8. Detail per level and morphing between rings: **implemented**, brought forward. Still to do: soft biome borders; ground textures, without
+   stretching on cliff faces; splitting each cell along the diagonal that follows the ground, which removes the teeth left on steep edges.
 9. `MeshPool`, `InstanceBuffer`, `InstancedMeshFeature`, chunks. Test: one rock, then a second asset with no new Java classes.
 10. Water surface: waves and moving foam on the flat sea. Test: nothing outside `features/sea/` changes.
 

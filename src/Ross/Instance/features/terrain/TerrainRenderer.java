@@ -19,7 +19,8 @@ import Ross.Modules.world.terrain.stream.TerrainStore;
  *
  * <h3>Rendering</h3>
  * Rings are drawn coarsest-first.  The depth test ensures finer rings correctly overwrite coarser ones wherever
- * they overlap, with one draw call per level.
+ * they overlap, with one draw call per level.  Towards its outer edge each ring morphs onto the next coarser one,
+ * whose textures it therefore reads as well as its own.
  */
 public final class TerrainRenderer implements RenderFeature {
 
@@ -64,12 +65,18 @@ public final class TerrainRenderer implements RenderFeature {
         for (int lod = World.LOD_COUNT - 1; lod >= 0; lod--) {
             TerrainRing ring = rings[lod];
 
-            ring.bindTextures();
+            boolean morphs = lod + 1 < World.LOD_COUNT;
+            // The outermost ring binds its own again, so that the coarser units are always valid.
+            TerrainRing coarser = morphs ? rings[lod + 1] : ring;
+
+            ring.bindTextures(0);
+            coarser.bindTextures(2);
             shader.loadRing(
                     ring.texOriginX(), ring.texOriginZ(),
                     ring.camRelCenterX(camX), ring.camRelCenterZ(camZ),
                     ring.step,
-                    ring.originStepX(), ring.originStepZ()
+                    ring.originStepX(), ring.originStepZ(),
+                    morphs
             );
             ring.draw();
         }
