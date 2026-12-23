@@ -1,7 +1,6 @@
 package Ross.Modules.shaders;
 
 import Ross.Modules.math.Mat4f;
-import Ross.Modules.math.Vec3f;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.system.MemoryStack;
@@ -61,15 +60,6 @@ public abstract class Shader {
         }
     }
 
-    protected void bindUniform3vLocation(Vec3f vector, String name) {
-        GL20.glUniform3fv(uniformLocation(name),
-                new float[]{vector.x(), vector.y(), vector.z()});
-    }
-
-    public void bindUniformBool(String name, boolean value) {
-        GL20.glUniform1i(uniformLocation(name), value ? 1 : 0);
-    }
-
     protected void uniform1f(String name, float v) {
         GL20.glUniform1f(uniformLocation(name), v);
     }
@@ -81,12 +71,6 @@ public abstract class Shader {
     protected void uniform1i(String name, int v) {
         GL20.glUniform1i(uniformLocation(name), v);
     }
-
-    // ---- Geometry-shader helpers (optional to override) -------------------
-
-    public void loadMatrix(Mat4f matrix, String name, boolean transpose) {}
-
-    public void loadLightSource(Vec3f vector) {}
 
     // ---- Program lifecycle -------------------------------------------------
 

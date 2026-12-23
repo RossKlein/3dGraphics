@@ -1,11 +1,11 @@
-package Ross.Modules.scene;
+package Ross.Modules.render;
 
 /**
  * Abstraction over a render destination — either an offscreen {@link Framebuffer}
  * or the {@link ScreenTarget} (default framebuffer 0).
  *
- * LayerManager binds the appropriate target before calling each group of layers.
- * Layers receive the target so they can query its dimensions for projection matrices.
+ * A {@link PostProcessPass} receives its output already bound, and can query its
+ * dimensions.
  */
 public interface RenderTarget {
     /** Bind this framebuffer as the current GL render target. */

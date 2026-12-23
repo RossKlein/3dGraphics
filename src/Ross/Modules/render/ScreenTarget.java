@@ -1,20 +1,19 @@
-package Ross.Modules.scene;
+package Ross.Modules.render;
 
 import static org.lwjgl.opengl.GL33.*;
 
 /**
  * Represents the default OpenGL framebuffer (FBO 0 — the screen).
  *
- * Passed to SCREEN-group layers by {@link LayerManager} so they can read
- * the screen dimensions for orthographic projection without holding a
- * reference to the window directly.
+ * Holds the screen's size for {@link Renderer}, and is the output of the last
+ * post-process pass.
  */
-public class ScreenTarget implements RenderTarget {
+final class ScreenTarget implements RenderTarget {
 
     private int width;
     private int height;
 
-    public ScreenTarget(int width, int height) {
+    ScreenTarget(int width, int height) {
         this.width  = width;
         this.height = height;
     }
@@ -24,7 +23,7 @@ public class ScreenTarget implements RenderTarget {
     @Override public int getWidth()  { return width; }
     @Override public int getHeight() { return height; }
 
-    public void resize(int width, int height) {
+    void resize(int width, int height) {
         this.width  = width;
         this.height = height;
     }

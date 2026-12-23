@@ -1,4 +1,4 @@
-package Ross.Modules.scene;
+package Ross.Modules.render;
 
 import static org.lwjgl.opengl.GL33.*;
 

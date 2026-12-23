@@ -1,4 +1,4 @@
-package Ross.Modules.scene;
+package Ross.Modules.render;
 
 import Ross.Modules.math.Vec3f;
 import Ross.Modules.view.FrameSnapshot;
@@ -47,10 +47,6 @@ final class FrameUniforms {
         }
         // Every frame, since other code may have taken the binding point.
         glBindBufferBase(GL_UNIFORM_BUFFER, BINDING, buffer);
-    }
-
-    void dispose() {
-        glDeleteBuffers(buffer);
     }
 
     private static void put(FloatBuffer data, int at, Vec3f v, float w) {

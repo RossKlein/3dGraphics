@@ -1,4 +1,4 @@
-package Ross.Modules.scene;
+package Ross.Modules.render;
 
 import java.nio.ByteBuffer;
 import static org.lwjgl.opengl.GL33.*;
@@ -6,12 +6,11 @@ import static org.lwjgl.opengl.GL33.*;
 /**
  * Offscreen OpenGL framebuffer with one RGBA8 color texture and a depth renderbuffer.
  *
- * The color texture is sampled by {@link PostProcessChain} and by any SCREEN-layer
- * shader that needs to read the world pass (e.g. a refraction or depth-of-field effect).
+ * The color texture is sampled by {@link PostProcessChain} and its passes.
  *
  * Must be created on the GL thread.
  */
-public class Framebuffer implements RenderTarget {
+final class Framebuffer implements RenderTarget {
 
     private final int fboId;
     private final int colorTexture;
@@ -19,7 +18,7 @@ public class Framebuffer implements RenderTarget {
     private final int width;
     private final int height;
 
-    public Framebuffer(int width, int height) {
+    Framebuffer(int width, int height) {
         this.width  = width;
         this.height = height;
 
@@ -61,9 +60,9 @@ public class Framebuffer implements RenderTarget {
     @Override public int getHeight() { return height; }
 
     /** GL texture ID of the color attachment — pass to post-process shaders. */
-    public int getColorTexture() { return colorTexture; }
+    int getColorTexture() { return colorTexture; }
 
-    public void dispose() {
+    void dispose() {
         glDeleteFramebuffers(fboId);
         glDeleteTextures(colorTexture);
         glDeleteRenderbuffers(depthRenderbuffer);

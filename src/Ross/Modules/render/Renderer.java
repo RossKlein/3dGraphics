@@ -1,0 +1,97 @@
+package Ross.Modules.render;
+
+import Ross.Modules.view.FrameSnapshot;
+
+import static org.lwjgl.opengl.GL33.*;
+
+import java.util.List;
+
+/**
+ * Draws one frame from whatever features and passes it is handed.
+ *
+ * Pipeline (each {@link #draw}):
+ * <pre>
+ *   upload the {@link FrameSnapshot} for the shaders
+ *   BACKGROUND, OPAQUE features → world buffer → post-process passes → screen
+ *   UI features → screen (drawn on top of the post-processed world)
+ * </pre>
+ *
+ * All methods, the constructor included, run on the GL thread.
+ */
+public final class Renderer {
+
+    private final boolean          wireframe;
+    private final ScreenTarget     screen;
+    private final PostProcessChain postProcessChain;
+    private final FrameUniforms    frameUniforms;
+    private Framebuffer            world;
+
+    /**
+     * @param width     of the window's framebuffer in pixels
+     * @param height    as {@code width}
+     * @param wireframe draws solid geometry as lines
+     */
+    public Renderer(int width, int height, boolean wireframe) {
+        this.wireframe   = wireframe;
+        world            = new Framebuffer(width, height);
+        screen           = new ScreenTarget(width, height);
+        postProcessChain = new PostProcessChain();
+        frameUniforms    = new FrameUniforms();
+    }
+
+    // ---- Per-frame ---------------------------------------------------------
+
+    /**
+     * Draws the frame and leaves the default framebuffer bound.
+     *
+     * @param view     the one snapshot that every feature and pass sees
+     * @param features drawn by {@link RenderStage}, in list order within a stage
+     * @param passes   applied to the world buffer in list order
+     * @param seconds  since the previous frame
+     */
+    public void draw(FrameSnapshot view, List<RenderFeature> features, List<PostProcessPass> passes, double seconds) {
+        frameUniforms.upload(view);
+
+        world.bind();
+        glViewport(0, 0, world.getWidth(), world.getHeight());
+        // The UI stage of the previous frame left depth writes off, which would also stop the depth clear.
+        glDepthMask(true);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+        RenderFrame worldFrame = new RenderFrame(view, world.getWidth(), world.getHeight(), seconds);
+        drawStage(RenderStage.BACKGROUND, features, worldFrame);
+        if (wireframe) glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+        drawStage(RenderStage.OPAQUE, features, worldFrame);
+        if (wireframe) glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+
+        postProcessChain.run(world, passes, screen);
+
+        screen.bind();
+        glViewport(0, 0, screen.getWidth(), screen.getHeight());
+        drawStage(RenderStage.UI, features,
+                  new RenderFrame(view, screen.getWidth(), screen.getHeight(), seconds));
+    }
+
+    // ---- Resize ------------------------------------------------------------
+
+    /** Call when the window's framebuffer changes size. */
+    public void resize(int width, int height) {
+        world.dispose();
+        world = new Framebuffer(width, height);
+        screen.resize(width, height);
+        postProcessChain.resize();
+    }
+
+    // ---- Helpers -----------------------------------------------------------
+
+    private void drawStage(RenderStage stage, List<RenderFeature> features, RenderFrame frame) {
+        // Indexed, so that no iterator is allocated every frame.
+        for (int i = 0; i < features.size(); i++) {
+            RenderFeature feature = features.get(i);
+            if (feature.stage() != stage) continue;
+            // Every time, because a library a feature uses, such as RmlUi, may leave its own state behind.
+            stage.begin();
+            feature.draw(frame);
+        }
+    }
+}
