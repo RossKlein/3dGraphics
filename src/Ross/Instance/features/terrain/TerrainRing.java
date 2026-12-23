@@ -23,7 +23,7 @@ import java.util.Set;
  * vertex shader from {@code gl_VertexID} — no position VBO is needed.
  *
  * <h3>Textures</h3>
- * Heights ({@code R32F}) and soil colours with rock ({@code RGBA8}), both {@code RING_VERTS × RING_VERTS}. They are
+ * Heights with the climate's dampness ({@code RG32F}) and soil colours with rock ({@code RGBA8}), both {@code RING_VERTS × RING_VERTS}. They are
  * addressed by world position: the point at step {@code (sx, sz)} of this level lives in texel
  * {@code (sx & 255, sz & 255)}. Moving therefore rewrites only what is newly exposed, and since a tile is aligned to
  * a fraction of the texture, any part of one is a single unbroken rectangle in it.
@@ -65,7 +65,7 @@ final class TerrainRing {
 
     // ---- GL handles -------------------------------------------------------
 
-    private int heightTex;     // R32F
+    private int heightTex;     // RG32F: height, dampness
     private int colourTex;     // RGBA8, raw bytes
     private int vaoId;         // VAO (no VBOs — vertex shader uses gl_VertexID)
     private int eboId;         // index buffer
@@ -99,7 +99,7 @@ final class TerrainRing {
 
     /** Allocate textures, VAO, and IBO. Must be on the GL thread. */
     public void initGL() {
-        heightTex = createTexture(GL30.GL_R32F, GL11.GL_RED, GL11.GL_FLOAT);
+        heightTex = createTexture(GL30.GL_RG32F, GL30.GL_RG, GL11.GL_FLOAT);
         colourTex = createTexture(GL11.GL_RGBA8, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE);
 
         // VAO (vertex-less — only an IBO; vertex shader derives positions from gl_VertexID)
@@ -211,7 +211,7 @@ final class TerrainRing {
 
         GL30.glBindVertexArray(0);
 
-        heightBuf = MemoryUtil.memAllocFloat(TileKey.SAMPLES * TileKey.SAMPLES);
+        heightBuf = MemoryUtil.memAllocFloat(2 * TileKey.SAMPLES * TileKey.SAMPLES);
         colourBuf = MemoryUtil.memAllocInt(TileKey.SAMPLES * TileKey.SAMPLES);
     }
 
@@ -323,13 +323,15 @@ final class TerrainRing {
             for (int sx = x0; sx < x1; sx++) {
                 float height = 0f;
                 int   colour = 0;
+                float damp   = 0f;
                 if (source != null) {
                     int i = ((sz >> coarser) - source.key().firstStepZ()) * TileKey.SAMPLES
                             + (sx >> coarser) - source.key().firstStepX();
                     height = source.heights()[i];
                     colour = source.colours()[i];
+                    damp   = (source.damp()[i] & 0xFF) / 255f;
                 }
-                heightBuf.put(height);
+                heightBuf.put(height).put(damp);
                 colourBuf.put(colour);
             }
         }
@@ -340,7 +342,7 @@ final class TerrainRing {
         int tz = z0 & (NV - 1);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, heightTex);
         GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, tx, tz, x1 - x0, z1 - z0,
-                GL11.GL_RED, GL11.GL_FLOAT, heightBuf);
+                GL30.GL_RG, GL11.GL_FLOAT, heightBuf);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, colourTex);
         GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, tx, tz, x1 - x0, z1 - z0,
                 GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, colourBuf);

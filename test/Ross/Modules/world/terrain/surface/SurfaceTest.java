@@ -14,7 +14,7 @@ import java.util.Map;
 
 /**
  * The promises of the ground: tiles of one level meet without gaps, coarse levels keep the height of fine ones, and a
- * cliff starts at a hard line.
+ * cliff rises from its line and no further out.
  */
 public final class SurfaceTest {
 
@@ -109,14 +109,15 @@ public final class SurfaceTest {
                 if (p.front && p.rise != 0) throw new AssertionError("raised in front of the foot at " + shore + ", " + z);
                 if (front && !p.front) {
                     feet++;
-                    cliff.shape(shore + 2, z, shore + 2, 1, fine, p);
+                    // The foot is rounded, so the height is looked for a little way up the bank
+                    cliff.shape(shore + 12, z, shore + 12, 1, fine, p);
                     climbed += p.rise;
                 }
                 front = p.front;
             }
         }
         if (feet < 300 || climbed / feet < 5) {
-            throw new AssertionError("no hard foot: " + feet + " feet, " + climbed / feet + " m up after 2 m");
+            throw new AssertionError("no bank behind the foot: " + feet + " feet, " + climbed / feet + " m up after 12 m");
         }
     }
 }

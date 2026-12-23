@@ -1,5 +1,6 @@
 package Ross.Modules.shaders;
 
+import Ross.Modules.rock.RockCharacter;
 import Ross.Modules.world.World;
 
 /**
@@ -26,8 +27,12 @@ public class TerrainShader extends Shader {
     private static final String VERT = "/shaders/terrain/vertex.glsl";
     private static final String FRAG = "/shaders/terrain/fragment.glsl";
 
-    public TerrainShader() {
-        super(VERT, FRAG, defines());
+    /**
+     * @param dry  the world's stone in arid places
+     * @param damp its stone in humid ones
+     */
+    public TerrainShader(RockCharacter.Stone dry, RockCharacter.Stone damp) {
+        super(VERT, FRAG, defines(dry, damp));
         // Bind sampler uniforms to their fixed texture units (never change).
         startShader();
         uniform1i("heightTex", 0);
@@ -37,13 +42,14 @@ public class TerrainShader extends Shader {
         stopShader();
     }
 
-    private static ShaderDefines defines() {
+    private static ShaderDefines defines(RockCharacter.Stone dry, RockCharacter.Stone damp) {
         return new ShaderDefines()
                 .put("RING_VERTS",       World.RING_VERTS)
                 .put("RING_SKIRT_STEPS", World.RING_SKIRT_STEPS)
-                .putColor("ROCK_LIGHT",  0xB9A88A)
-                .putColor("ROCK_DARK",   0x85786A)
-                .putColor("ROCK_WET",    0x4A443C);
+                .putColor("ROCK_LIGHT",  damp.light())
+                .putColor("ROCK_DARK",   damp.dark())
+                .putColor("DRY_LIGHT",   dry.light())
+                .putColor("DRY_DARK",    dry.dark());
     }
 
     @Override

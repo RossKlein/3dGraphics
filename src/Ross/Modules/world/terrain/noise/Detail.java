@@ -40,14 +40,6 @@ public final class Detail {
         return spacing <= 1 ? 0 : 3 * spacing / size;
     }
 
-    /**
-     * Metres either side of a hard border over which it blends. None at 1 m or finer, where the ground is meant to
-     * have its hard borders.
-     */
-    public double borderBlend() {
-        return spacing <= 1 ? 0 : spacing;
-    }
-
     /** The width to give a steep step that is really {@code metres} wide: at least 2 points. */
     public double wide(double metres) {
         return Math.max(metres, 2 * spacing);

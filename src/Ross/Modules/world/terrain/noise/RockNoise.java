@@ -1,10 +1,9 @@
 package Ross.Modules.world.terrain.noise;
 
-import static Ross.Modules.world.terrain.noise.Curves.clamp;
-
 /**
- * Noise with sharp edges: ordinary noise looks soft and rounded, which rock is not. Besides smooth noise it has
- * creases, which have hard crests, and cells, which have flat faces and hard borders.
+ * Noise with edges: ordinary noise looks soft and rounded, which rock is not. Besides smooth noise it has creases,
+ * which have crests, and blocks, which have flat tops and short slopes between them. Both are only as sharp as points
+ * can hold, since steeper shapes come out of a height grid as saw teeth.
  *
  * <p>Every use has its own layer number, listed below, so that no two move together. Holds no other state.
  *
@@ -16,25 +15,23 @@ public final class RockNoise {
     // Creases take one number per octave, hence the gaps. Renumbering changes every world.
 
     // Cliff outline and height
-    public static final int WARP_X = 0, WARP_Z = 1, FINE_WARP_X = 2, FINE_WARP_Z = 3;
+    public static final int WARP_X = 0, WARP_Z = 1;
+    public static final int DAMP = 2;
     public static final int CLIFF_HEIGHT = 4, CLIFF_HEIGHT_DETAIL = 5;
     public static final int CHARACTER_A = 6, CHARACTER_A_DETAIL = 7, CHARACTER_B = 8, CHARACTER_B_DETAIL = 9;
-    public static final int HEADLAND_CELLS = 10, BUTTRESS_CELLS = 11, FACET_CELLS = 12;
+    public static final int HEADLAND_CELLS = 10, BUTTRESS_CELLS = 11;
     public static final int RIBS = 13, GULLIES = 16;
 
-    // Cliff face, rim and foot
+    // Cliff face and rim
     public static final int LEDGE_WIDTH = 18;
-    public static final int SPIKES = 19, NOTCHES = 22;
-    public static final int BLOCK_CELLS = 24;
-    public static final int RIM_EDGE = 25, RIM_PATCHES = 26, RIM_GRAIN = 28;
-    public static final int FALLEN_DENSITY = 30, BOULDER_CELLS = 31, STONE_CELLS = 32, BOULDER_SHAPE = 33, STONE_SHAPE = 34;
+    public static final int RIM_EDGE = 25, RIM_PATCHES = 26;
 
     // Inland
     public static final int ROLL = 35, ROLL_DETAIL = 36;
     public static final int MOUNTAIN_WARP_X = 37, MOUNTAIN_WARP_X_DETAIL = 38;
     public static final int MOUNTAIN_WARP_Z = 39, MOUNTAIN_WARP_Z_DETAIL = 40;
     public static final int RIDGES = 41, SPURS = 44;
-    public static final int TERRACE_CELLS = 47, TERRACE_PATCHES = 48;
+    public static final int SIDE_SPURS = 43, FLANKS = 46, SIDE_GULLIES = 47, SUMMITS = 48;
 
     // Sea floor and soil
     public static final int REEF = 49, SOIL_X = 50, SOIL_Z = 51;
@@ -44,19 +41,11 @@ public final class RockNoise {
     /** The measured average of one octave of {@link #crease}. */
     private static final double CREASE_AVERAGE = 0.43;
 
-    /** What {@link #cells} found. Also its scratch space, so each thread needs its own. */
-    public static final class Cell {
-        /** Metres to the middle of the nearest cell. */
-        public double nearest;
-        /** 0 to 1, the same all over one cell. */
-        public double value;
-        /** Metres to the border of the cell. */
-        public double edge;
-
-        private final double[] middleX = new double[25];
-        private final double[] middleZ = new double[25];
-        private final double[] squared = new double[25];
-    }
+    /**
+     * Squared distance in cells beyond which {@link #blocks} gives a cell no weight. Every point has a middle nearer,
+     * and none further out than the 4x4 cells around it is nearer.
+     */
+    private static final double BLOCK_REACH = 2.56;
 
     private final long[] seeds = new long[LAYERS];
 
@@ -72,16 +61,23 @@ public final class RockNoise {
         return shown == 0 ? 0 : shown * raw(layer, size, x, z);
     }
 
-    /** 0 to 1, with a sharp crest at 1. Each octave is finer and shows mostly on the crests of the one before. */
-    public double crease(int layer, double size, int octaves, double x, double z, Detail detail) {
+    /**
+     * 0 to 1, with a crest at 1. Each octave is finer and shows mostly on the crests of the one before.
+     *
+     * @param rounding metres over which the crest is rounded off to either side, about
+     */
+    public double crease(int layer, double size, int octaves, double x, double z, double rounding, Detail detail) {
         double sum = 0, total = 0, amplitude = 1, crest = 1;
         for (int octave = 0; octave < octaves; octave++) {
             double v = CREASE_AVERAGE;
             if (detail.shown(size) > 0) {
                 // Not the faded noise: noise faded to 0 would come out here as a crest
                 double fold = Math.abs(raw(layer + octave, size, x, z)) * 1.25;
-                double round = detail.crestRounding(size);
+                double round = Math.max(detail.crestRounding(size), 3 * rounding / size);
                 if (fold < round) fold = (fold * fold / round + round) / 2;
+                // The floor of the valley, where the fold reaches 1, is rounded as well
+                double over = fold - 1 + round;
+                if (over > 0) fold = over < 2 * round ? fold - over * over / (4 * round) : 1;
                 v = detail.fade(1 - Math.min(1, fold), CREASE_AVERAGE, size);
             }
             sum += v * amplitude * crest;
@@ -93,154 +89,41 @@ public final class RockNoise {
         return sum / total;
     }
 
-    /** The irregular cell of about {@code size} metres that a point lies in. */
-    public void cells(int layer, double size, double x, double z, Detail detail, Cell out) {
-        if (detail.shown(size) == 0) {
-            // Typical distances, so that what is measured from them neither vanishes nor covers everything
-            out.nearest = size / 4;
-            out.value = 0.5;
-            out.edge = size / 4;
-            return;
-        }
-
-        long seed = seeds[layer];
-        double u = x / size, v = z / size;
-        long i = (long) Math.floor(u), j = (long) Math.floor(v);
-
-        // The nearest middle is among the 3x3 around, but the border may be shared with one of the 5x5
-        int best = 0;
-        long bestHash = 0;
-        double bestSquared = Double.MAX_VALUE;
-        for (int b = -2, k = 0; b <= 2; b++) {
-            for (int a = -2; a <= 2; a++, k++) {
-                long h = corner(seed, i + a, j + b);
-                double px = i + a + jitterX(h), pz = j + b + jitterZ(h);
-                double squared = (px - u) * (px - u) + (pz - v) * (pz - v);
-                out.middleX[k] = px;
-                out.middleZ[k] = pz;
-                out.squared[k] = squared;
-                if (a >= -1 && a <= 1 && b >= -1 && b <= 1 && squared < bestSquared) {
-                    bestSquared = squared;
-                    bestHash = h;
-                    best = k;
-                }
-            }
-        }
-
-        double border = 9;
-        int neighbour = best;
-        for (int k = 0; k < 25; k++) {
-            if (k == best) continue;
-            double dx = out.middleX[k] - out.middleX[best], dz = out.middleZ[k] - out.middleZ[best];
-            // Distance to the line halfway between the two middles
-            double distance = (out.squared[k] - bestSquared) / (2 * Math.sqrt(dx * dx + dz * dz));
-            if (distance < border) {
-                border = distance;
-                neighbour = k;
-            }
-        }
-
-        out.nearest = Math.sqrt(bestSquared) * size;
-        out.edge = border * size;
-
-        double value = value(bestHash);
-        if (detail.borderBlend() > 0) {
-            long other = corner(seed, i + neighbour % 5 - 2, j + neighbour / 5 - 2);
-            value = blend(value, value(other), out.edge, detail);
-        }
-        out.value = detail.fade(value, 0.5, size);
-    }
-
     /**
-     * As {@link #cells} but much cheaper, for when the border does not matter: {@link Cell#edge} is not set. The value
-     * is the cell's own, neither blended nor faded, so that it can tell cells apart.
+     * Irregular blocks about {@code size} metres across, each with its own value from 0 to 1, sloping from one to the
+     * next. The value and its slope have no steps or kinks anywhere.
+     *
+     * @param softness how far a block reaches into its neighbours: around 0.2 the slopes take half a block
      */
-    public void nearestCell(int layer, double size, double x, double z, Detail detail, Cell out) {
-        if (detail.shown(size) == 0) {
-            out.nearest = size / 4;
-            out.value = 0.5;
-            return;
-        }
-
-        long seed = seeds[layer];
-        double u = x / size, v = z / size;
-        long i = (long) Math.floor(u), j = (long) Math.floor(v);
-
-        long bestHash = 0;
-        double bestSquared = Double.MAX_VALUE;
-        for (int b = -1; b <= 1; b++) {
-            for (int a = -1; a <= 1; a++) {
-                long h = corner(seed, i + a, j + b);
-                double px = i + a + jitterX(h), pz = j + b + jitterZ(h);
-                double squared = (px - u) * (px - u) + (pz - v) * (pz - v);
-                if (squared < bestSquared) {
-                    bestSquared = squared;
-                    bestHash = h;
-                }
-            }
-        }
-
-        out.nearest = Math.sqrt(bestSquared) * size;
-        out.value = value(bestHash);
-    }
-
-    /** {@link Cell#value} of {@link #cells} at about the cost of {@link #nearestCell}. */
-    public double blendedCellValue(int layer, double size, double x, double z, Detail detail) {
+    public double blocks(int layer, double size, double x, double z, double softness, Detail detail) {
         if (detail.shown(size) == 0) return 0.5;
 
         long seed = seeds[layer];
         double u = x / size, v = z / size;
-        long i = (long) Math.floor(u), j = (long) Math.floor(v);
+        // The 4x4 cells around the point, which include every middle within reach
+        long i = (long) Math.floor(u - 0.5) - 1, j = (long) Math.floor(v - 0.5) - 1;
 
-        long bestHash = 0, nextHash = 0;
-        double bestSquared = Double.MAX_VALUE, nextSquared = Double.MAX_VALUE;
-        double bestX = 0, bestZ = 0, nextX = 0, nextZ = 0;
-        for (int b = -1; b <= 1; b++) {
-            for (int a = -1; a <= 1; a++) {
+        double sum = 0, total = 0;
+        for (int b = 0; b < 4; b++) {
+            for (int a = 0; a < 4; a++) {
                 long h = corner(seed, i + a, j + b);
-                double px = i + a + jitterX(h), pz = j + b + jitterZ(h);
-                double squared = (px - u) * (px - u) + (pz - v) * (pz - v);
-                if (squared < bestSquared) {
-                    nextSquared = bestSquared;
-                    nextHash = bestHash;
-                    nextX = bestX;
-                    nextZ = bestZ;
-                    bestSquared = squared;
-                    bestHash = h;
-                    bestX = px;
-                    bestZ = pz;
-                } else if (squared < nextSquared) {
-                    nextSquared = squared;
-                    nextHash = h;
-                    nextX = px;
-                    nextZ = pz;
-                }
+                double px = i + a + jitterX(h) - u, pz = j + b + jitterZ(h) - v;
+                double squared = px * px + pz * pz;
+                if (squared >= BLOCK_REACH) continue;
+                // Brought to nothing at the reach, or cells entering the square would make small steps
+                double near = 1 - squared / BLOCK_REACH;
+                double weight = Math.exp(-squared / softness) * near * near;
+                sum += weight * value(h);
+                total += weight;
             }
         }
-
-        double value = value(bestHash);
-        if (detail.borderBlend() > 0) {
-            double dx = nextX - bestX, dz = nextZ - bestZ;
-            double edge = (nextSquared - bestSquared) / (2 * Math.sqrt(dx * dx + dz * dz)) * size;
-            value = blend(value, value(nextHash), edge, detail);
-        }
-        return detail.fade(value, 0.5, size);
-    }
-
-    /** The fraction of a number, to draw a second value out of a cell's. */
-    public static double fraction(double v) {
-        return clamp(v - Math.floor(v), 0, 1);
+        return detail.fade(sum / total, 0.5, size);
     }
 
     // ---- Fading -----------------------------------------------------------
 
     private double raw(int layer, double size, double x, double z) {
         return HashNoise.at(seeds[layer], x / size, z / size);
-    }
-
-    /** A cell's value {@code edge} metres from its border: halfway to the neighbour's on the border itself. */
-    private static double blend(double own, double neighbour, double edge, Detail detail) {
-        return own + (neighbour - own) * 0.5 * (1 - Math.min(1, edge / detail.borderBlend()));
     }
 
     // ---- Hashing ----------------------------------------------------------

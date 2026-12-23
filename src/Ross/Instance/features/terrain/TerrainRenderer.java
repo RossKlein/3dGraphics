@@ -5,6 +5,7 @@ import Ross.Modules.render.GpuScope;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.render.RenderFrame;
 import Ross.Modules.render.RenderStage;
+import Ross.Modules.rock.RockCharacter;
 import Ross.Modules.shaders.TerrainShader;
 import Ross.Modules.world.World;
 import Ross.Modules.world.terrain.stream.TerrainStore;
@@ -25,12 +26,19 @@ import Ross.Modules.world.terrain.stream.TerrainStore;
 public final class TerrainRenderer implements RenderFeature {
 
     private final TerrainStore store;
+    private final RockCharacter.Stone dry, damp;
 
     private TerrainShader shader;
     private TerrainRing[] rings;
 
-    public TerrainRenderer(TerrainStore store) {
+    /**
+     * @param dry  the world's stone in arid places
+     * @param damp its stone in humid ones
+     */
+    public TerrainRenderer(TerrainStore store, RockCharacter.Stone dry, RockCharacter.Stone damp) {
         this.store = store;
+        this.dry   = dry;
+        this.damp  = damp;
     }
 
     @Override public RenderStage stage() { return RenderStage.OPAQUE; }
@@ -39,7 +47,7 @@ public final class TerrainRenderer implements RenderFeature {
 
     @Override
     public void init(GpuScope gpu) {
-        shader = gpu.own(new TerrainShader(), TerrainShader::exit);
+        shader = gpu.own(new TerrainShader(dry, damp), TerrainShader::exit);
         rings  = new TerrainRing[World.LOD_COUNT];
         for (int lod = 0; lod < World.LOD_COUNT; lod++) {
             rings[lod] = gpu.own(new TerrainRing(lod), TerrainRing::dispose);

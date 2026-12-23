@@ -37,7 +37,7 @@ const float MORPH_END   = 123.0;
 
 // ---- Uniforms --------------------------------------------------------
 
-uniform sampler2D heightTex;     // R32F: metres above sea level (NV×NV)
+uniform sampler2D heightTex;     // RG32F: metres above sea level, dampness of the climate (NV×NV)
 uniform sampler2D colourTex;     // RGBA8: rgb = soil, a = rock (NV×NV)
 uniform sampler2D coarseHeightTex;   // the same two of the next coarser ring
 uniform sampler2D coarseColourTex;
@@ -59,6 +59,7 @@ out vec3  vRelPos;      // camera-relative, world axes
 out vec3  vNormal;      // smooth
 out vec3  vSoil;
 out float vRock;
+out float vDamp;
 out vec2  vWorldXZ;     // metres
 out float vHeight;      // metres above sea level
 out float vDepth;
@@ -69,6 +70,7 @@ struct Ground {
     float height;   // metres above sea level
     vec3  normal;
     vec4  colour;   // rgb = soil, a = rock
+    float damp;
 };
 
 // Normal from the heights one spacing to either side in x (left, right) and in z (back, front).
@@ -97,6 +99,7 @@ Ground ownGround(int ix, int iz) {
     g.normal = slopeNormal(fetchHeight(ix - 1, iz), fetchHeight(ix + 1, iz),
                            fetchHeight(ix, iz - 1), fetchHeight(ix, iz + 1), ringStep);
     g.colour = texelFetch(colourTex, texel(ix, iz), 0);
+    g.damp   = texelFetch(heightTex, texel(ix, iz), 0).g;
     return g;
 }
 
@@ -112,13 +115,15 @@ Ground coarsePoint(ivec2 p) {
     g.normal = slopeNormal(fetchCoarseHeight(p - ivec2(1, 0)), fetchCoarseHeight(p + ivec2(1, 0)),
                            fetchCoarseHeight(p - ivec2(0, 1)), fetchCoarseHeight(p + ivec2(0, 1)), 2.0 * ringStep);
     g.colour = texelFetch(coarseColourTex, p & (NV - 1), 0);
+    g.damp   = texelFetch(coarseHeightTex, p & (NV - 1), 0).g;
     return g;
 }
 
 Ground mixGround(Ground a, Ground b, float t) {
     return Ground(mix(a.height, b.height, t),
                   normalize(mix(a.normal, b.normal, t)),
-                  mix(a.colour, b.colour, t));
+                  mix(a.colour, b.colour, t),
+                  mix(a.damp, b.damp, t));
 }
 
 // The coarser mesh at this ring's world step.  A finer vertex is on a coarser vertex, halfway along a coarser edge,
@@ -182,6 +187,7 @@ void main() {
     vNormal  = ground.normal;
     vSoil    = ground.colour.rgb;
     vRock    = ground.colour.a;
+    vDamp    = ground.damp;
     // From whole steps, so that a point has the same value however the ring has scrolled.
     vWorldXZ = vec2(step) * ringStep;
     vHeight  = ground.height;

@@ -26,6 +26,7 @@ final class RegionPatch {
     private final float[] shore;
     private final float[] coastCliff;
     private final float[] depth;
+    private final float[] damp;
     private final byte[] biome;
     private final byte[] flags;
 
@@ -44,6 +45,7 @@ final class RegionPatch {
         shore = new float[cells];
         coastCliff = new float[cells];
         depth = new float[cells];
+        damp = new float[cells];
         biome = new byte[cells];
         flags = new byte[cells];
         copy(regions);
@@ -75,6 +77,8 @@ final class RegionPatch {
                 shore[i] = signed > 0 ? signed - SHORE_SHIFT : signed + SHORE_SHIFT;
                 coastCliff[i] = region.coastCliff(cx, cz);
                 depth[i] = region.depth(cx, cz);
+                // At the shore the two are the same, so that the value has no step there
+                damp[i] = signed > 0 ? region.wetness(cx, cz) : region.humidity(cx, cz) + 0.05f;
                 biome[i] = (byte) region.biome(cx, cz).ordinal();
                 flags[i] = (byte) region.flags(cx, cz);
             }
@@ -93,17 +97,36 @@ final class RegionPatch {
 
     /** Metres to the coastline: positive on land, negative in water. */
     double shore() {
-        return between(shore);
-    }
-
-    private double between(float[] values) {
-        return (values[corner] * (1 - fx) + values[corner + 1] * fx) * (1 - fz)
-                + (values[corner + width] * (1 - fx) + values[corner + width + 1] * fx) * fz;
+        return smooth(shore);
     }
 
     /** {@link Region#coastCliff} between the cells. */
     double coastCliff() {
-        return between(coastCliff);
+        return smooth(coastCliff);
+    }
+
+    /** How damp the climate is: {@link Region#wetness} on land, {@link Region#humidity} carried on over water. */
+    double damp() {
+        return (damp[corner] * (1 - fx) + damp[corner + 1] * fx) * (1 - fz)
+                + (damp[corner + width] * (1 - fx) + damp[corner + width + 1] * fx) * fz;
+    }
+
+    /**
+     * A cubic spline over the 4x4 cells around the point. Cliffs stand by these values, and blending only the nearest
+     * cells would leave a fold in their faces along every cell border.
+     */
+    private double smooth(float[] values) {
+        double x0 = (1 - fx) * (1 - fx) * (1 - fx), x3 = fx * fx * fx;
+        double x1 = 3 * x3 - 6 * fx * fx + 4, x2 = 6 - x0 - x1 - x3;
+        double z0 = (1 - fz) * (1 - fz) * (1 - fz), z3 = fz * fz * fz;
+        double z1 = 3 * z3 - 6 * fz * fz + 4, z2 = 6 - z0 - z1 - z3;
+
+        double sum = 0;
+        for (int row = 0, i = corner - width - 1; row < 4; row++, i += width) {
+            double along = x0 * values[i] + x1 * values[i + 1] + x2 * values[i + 2] + x3 * values[i + 3];
+            sum += along * (row == 0 ? z0 : row == 1 ? z1 : row == 2 ? z2 : z3);
+        }
+        return sum / 36;
     }
 
     /** Water depth in metres blended over the water cells only, since land cells have none. */

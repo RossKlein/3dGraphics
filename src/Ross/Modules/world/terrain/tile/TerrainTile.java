@@ -6,5 +6,6 @@ package Ross.Modules.world.terrain.tile;
  *
  * @param heights metres above sea level
  * @param colours as {@link Ross.Modules.world.terrain.surface.Surface#fill} writes them
+ * @param damp    likewise
  */
-public record TerrainTile(TileKey key, float[] heights, int[] colours) { }
+public record TerrainTile(TileKey key, float[] heights, int[] colours, byte[] damp) { }

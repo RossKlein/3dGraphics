@@ -21,7 +21,15 @@ public final class SoilLayer implements SurfaceLayer {
 
     @Override
     public void apply(SurfacePoint point) {
+        // A little noise, or the change of stone would follow a contour of the region's values
+        double damp = point.region.damp() + 0.07 * noise.smooth(DAMP, 170, point.x, point.z, point.detail);
+        point.damp = Math.max(0, Math.min(1, damp));
         point.soil = soil(point);
+        // Shingle is broken from the stone around it
+        if (point.soil == Palette.ROCKY_BEACH) {
+            point.shingle = true;
+            point.soil = Palette.shingle(point.damp);
+        }
     }
 
     /** The soil colour as 0xRRGGBB. */
@@ -42,7 +50,7 @@ public final class SoilLayer implements SurfaceLayer {
 
         // In front of a cliff line lies beach, whatever grows behind it
         boolean low = height > 0.3 && height < 12;
-        if (point.beforeCliff && low && point.rock < 0.5
+        if (point.beforeCliff && low
                 && (biome == Biome.COAST_GRASS || biome == Biome.DRY_SCRUB)) {
             return land.at(NoiseLayer.ROCK, x, z) > 0.2 ? Palette.ROCKY_BEACH : Palette.SAND;
         }

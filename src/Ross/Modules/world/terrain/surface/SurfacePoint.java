@@ -16,6 +16,8 @@ public final class SurfacePoint {
     RegionPatch region;
     /** How fine the ground can be at the spacing of these points. */
     final Detail detail;
+    /** Whether only single points are asked about, whose colour of rock on mountains nothing reads. */
+    boolean probing;
 
     // ---- The ground so far ------------------------------------------------
 
@@ -27,10 +29,21 @@ public final class SurfacePoint {
     double rock;
     /** Whether the point lies in front of a cliff line, where beach goes whatever grows behind it. */
     boolean beforeCliff;
+    /** 0 to 1: how much of a mountain this is. */
+    double mountain;
+    /** 0 to 1: how bare the rock of a mountain is. Kept apart from {@link #rock}, which is that of coastal cliffs. */
+    double mountainRock;
+    /** 0 to 1: how damp the climate is, which decides what stone the rock is. */
+    double damp;
+    /** Whether the soil is shingle. */
+    boolean shingle;
 
     // ---- Scratch space of single layers -----------------------------------
 
     final CliffLayer.Shape cliff = new CliffLayer.Shape();
+    /** The square of MountainLayer's grid that the corners kept here belong to. */
+    long mountainColumn = Long.MIN_VALUE, mountainRow;
+    final double[] mountainCorners = new double[16];
 
     SurfacePoint(Detail detail) {
         this.detail = detail;
@@ -46,5 +59,9 @@ public final class SurfacePoint {
         soil = 0;
         rock = 0;
         beforeCliff = false;
+        mountain = 0;
+        mountainRock = 0;
+        damp = 0;
+        shingle = false;
     }
 }
