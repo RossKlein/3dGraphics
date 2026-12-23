@@ -7,10 +7,9 @@ import Ross.Modules.render.RenderFeature;
 import Ross.Modules.scene.FeatureLoader;
 import Ross.Modules.scene.SceneFeature;
 import Ross.Modules.view.Tick;
-import Ross.Modules.world.region.RegionGenerator;
-import Ross.Modules.world.surface.Surface;
-import Ross.Modules.world.tiles.TerrainStore;
-import Ross.Modules.world.tiles.TerrainStreamer;
+import Ross.Modules.world.terrain.TerrainPipeline;
+import Ross.Modules.world.terrain.stream.TerrainStore;
+import Ross.Modules.world.terrain.stream.TerrainStreamer;
 
 import java.util.List;
 
@@ -28,7 +27,7 @@ public final class TerrainFeature implements SceneFeature {
     public TerrainFeature(SceneConfig config) {
         TerrainStore store = new TerrainStore();
         this.config   = config;
-        this.streamer = new TerrainStreamer(new RegionGenerator(config.seed()), new Surface(config.seed()), store);
+        this.streamer = new TerrainStreamer(new TerrainPipeline(config.seed()), store);
         this.renderer = new TerrainRenderer(store);
     }
 

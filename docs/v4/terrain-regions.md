@@ -1,10 +1,33 @@
 # v4 Terrain Regions
 
-Status: **implemented** in `src/Ross/Modules/world/`: `region/`, `surface/` and `tiles/`. Sections marked "planned" describe later steps of
+Status: **implemented** in `src/Ross/Modules/world/terrain/`. Sections marked "planned" describe later steps of
 [architecture.md](architecture.md).
 
 The world is endless and warm: sea cliffs, beaches, reefs, jungle, mountains. The rules come from the terrain generation spec.
 One world unit is one metre.
+
+## The pipeline
+
+`TerrainPipeline` is the place to start reading: its constructor lists every step in order.
+
+| Stage | Question it answers | Makes | Runs | Per LOD level? |
+|---|---|---|---|---|
+| 1. Region | *What* is here? Coast, cliffs, biomes, depth | `Region` | worker, about 240 ms | no, shared by all |
+| 2. Surface | What *shape and colour* is it exactly? | height, soil and rock at a point | inside stage 3 | yes |
+| 3. Tile | Which points do we need? | `TerrainTile` | worker, up to 8 ms | yes |
+| 4. Stream | What is needed *now*? | jobs, and the `TerrainStore` | update thread | all levels |
+| 5. Draw | How does it reach the screen? | rings, shader | render thread | one ring each |
+
+Where a new feature goes:
+- It has to look *around* itself (distances, flow, spreading): a `RegionPass`, stage 1.
+- It only needs its own spot: a `SurfaceLayer`, stage 2.
+- Rivers need both: a pass for their course, a layer to cut the bed, between mountains and cliffs.
+
+Rules:
+- Each stage has its own package: `region`, `surface`, `tile`, `stream`; stage 5 is `Instance/features/terrain`. `noise` holds the tools
+  they share and knows no terrain rules.
+- A stage uses only earlier ones, and only stage 5 touches OpenGL. `TerrainPipeline` sits between tile and stream.
+- Passes and layers hold no state, because workers share them. Scratch space goes in `RegionWork` or `SurfacePoint`.
 
 ## Why two levels
 
@@ -21,7 +44,7 @@ Cell `i` lies at exactly `16 * i` metres.
 
 ## How a region is computed
 
-`RegionGenerator.generate` fills a `RegionWork`, an area with 225 extra cells on every side, then keeps the middle.
+`RegionGenerator` runs the passes over a `RegionWork`, an area with 225 extra cells on every side, then keeps the middle.
 
 | Pass | Fills in |
 |---|---|
@@ -48,10 +71,19 @@ Regions are computed separately and must fit together exactly:
 
 ## The surface
 
-`Surface.fill` works out height and soil colour at any point. The result does not depend on the tile or the spacing it is asked with, so
-tiles always meet. `SurfaceTest` checks that.
+`Surface.fill` works out height and soil colour at any point, by running these layers on it:
 
-**Cliffs** (`Cliff`) are a line, not a height to blend: 16 m cells would turn a wall into a ramp. Each point gets its distance behind the
+| Layer | Does |
+|---|---|
+| `HillLayer` | hills, flatter near the sea |
+| `MountainLayer` | ridges, spurs and terraces on top |
+| `SeaFloorLayer` | the sea bed and reefs, where there is no land |
+| `CliffLayer` | coastal cliffs, bare rock, fallen boulders |
+| `SoilLayer` | colour, from biome, height and cliffs |
+
+The result does not depend on the tile or the spacing it is asked with, so tiles always meet. `SurfaceTest` checks that.
+
+**Cliffs** (`CliffLayer`) are a line, not a height to blend: 16 m cells would turn a wall into a ramp. Each point gets its distance behind the
 foot of the cliff. In front of it nothing changes; behind it the rock starts at once.
 - The line runs at the water for sea cliffs, at the back of the beach for beach cliffs, and curves from one to the other.
 - Four characters change gradually along the coast: sheer wall, ribbed wall, stepped wall, craggy slope.
@@ -64,7 +96,7 @@ foot of the cliff. In front of it nothing changes; behind it the rock starts at 
 | `crease` | `1 - abs(n)`: a sharp crest wherever the noise passes zero; small ones sit mostly on big ones | ribs, gullies, spikes, mountain ridges |
 | `cells` | flat patches with hard borders | headlands, buttresses, cracks, boulders, terraces |
 
-To tune cliffs, change the numbers in `Cliff`: each idea is one short method. Colours are in `Palette`.
+To tune cliffs, change the numbers in `CliffLayer`: each idea is one short method. Colours are in `Palette`.
 
 The ground has one height per spot, so rock can be vertical but never lean out.
 

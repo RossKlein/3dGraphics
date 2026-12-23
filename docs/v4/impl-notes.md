@@ -39,7 +39,7 @@ See [architecture.md](architecture.md) section 4.
 
 ## The `world/` Package
 
-In use: `World` (constants), `TerrainRing`, and the packages `region`, `surface` and `tiles`, described in
+In use: `World` (constants) and the package `terrain`, described in
 [terrain-regions.md](terrain-regions.md). `ChunkCoord`, `LODSelector` and `TerrainVboPool` are not used by anything yet; they are
 kept for props. The mesh-per-chunk classes the steps below mention were deleted.
 

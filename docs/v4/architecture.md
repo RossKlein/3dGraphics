@@ -48,9 +48,10 @@ Rules
 - `JobGroup` (cancel everything a scene started), `LoadRecipe` (load on a worker, upload on the GL thread)
 
 **World Data** - noise, concurrent map + LRU, file channels
-- `RegionGenerator` -> `Region`: what the terrain is, over 8 km at 16 m cells. Exists today in `Ross.Modules.world.region`, see
+- `TerrainPipeline`: every step of making the ground, in order. Lives in `Ross.Modules.world.terrain`, see
   [terrain-regions.md](terrain-regions.md)
-- `Surface`: exact height and colour at any point, from the regions around it. Cliffs, mountains and colours live next to it
+- `Region`: what the terrain is, over 8 km at 16 m cells, as a list of `RegionPass`es
+- `Surface`: exact height and colour at any point, from the regions around it, as a list of `SurfaceLayer`s
 - `TileKey`, `TerrainTile`, and `TerrainStore`, which holds the finished regions and tiles of a world
 - Later: `Chunk`, for props and edits
 

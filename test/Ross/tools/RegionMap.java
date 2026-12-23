@@ -1,9 +1,10 @@
 package Ross.tools;
 
-import Ross.Modules.world.region.Biome;
-import Ross.Modules.world.region.Region;
-import Ross.Modules.world.region.RegionCoord;
-import Ross.Modules.world.region.RegionGenerator;
+import Ross.Modules.world.terrain.TerrainPipeline;
+import Ross.Modules.world.terrain.region.Biome;
+import Ross.Modules.world.terrain.region.Region;
+import Ross.Modules.world.terrain.region.RegionCoord;
+import Ross.Modules.world.terrain.region.RegionGenerator;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -45,7 +46,7 @@ public final class RegionMap {
         regions = new Region[across * down];
         millis = new double[across * down];
 
-        RegionGenerator generator = new RegionGenerator(seed);
+        RegionGenerator generator = new TerrainPipeline(seed).regions;
         IntStream.range(0, regions.length).parallel().forEach(i -> {
             RegionCoord coord = new RegionCoord(regionX + i % across, regionZ + i / across);
             long start = System.nanoTime();

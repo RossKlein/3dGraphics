@@ -6,9 +6,8 @@ import Ross.Modules.render.RenderFeature;
 import Ross.Modules.render.RenderFrame;
 import Ross.Modules.render.RenderStage;
 import Ross.Modules.shaders.TerrainShader;
-import Ross.Modules.world.TerrainRing;
 import Ross.Modules.world.World;
-import Ross.Modules.world.tiles.TerrainStore;
+import Ross.Modules.world.terrain.stream.TerrainStore;
 
 /**
  * Geometry clipmap terrain renderer.
