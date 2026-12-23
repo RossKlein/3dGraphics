@@ -10,6 +10,7 @@ import Ross.Modules.math.Vec3f;
 import Ross.Modules.models.Model;
 import Ross.Modules.models.ModelBuilder;
 import Ross.Modules.scene.BaseLayer;
+import Ross.Modules.scene.FrameData;
 import Ross.Modules.scene.RenderTarget;
 import org.lwjgl.glfw.GLFW;
 
@@ -102,7 +103,7 @@ public class DebugLayer extends BaseLayer {
     // ---- Render (GL thread) ------------------------------------------------
 
     @Override
-    public List<Job> render(JobModule jobs, RenderTarget target, double deltaTime) {
+    public List<Job> render(JobModule jobs, FrameData frame, RenderTarget target, double deltaTime) {
 
         // Reset takes priority — clears the model before any pending build
         if (resetPending) {

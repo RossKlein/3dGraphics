@@ -3,9 +3,8 @@ package Ross.Instance;
 import Ross.Modules.Job;
 import Ross.Modules.JobModule;
 import Ross.Modules.config.SceneConfig;
-import Ross.Modules.math.Vec3f;
 import Ross.Modules.scene.BaseLayer;
-import Ross.Modules.scene.GameState;
+import Ross.Modules.scene.FrameData;
 import Ross.Modules.scene.RenderTarget;
 import Ross.Modules.shaders.TerrainShader;
 import Ross.Modules.world.HeightmapGenerator;
@@ -53,7 +52,6 @@ public class TerrainLayer extends BaseLayer {
     private static final String TEX_ROOT = "/test/GroundSand005/GroundSand005_";
 
     private final SceneConfig        config;
-    private final GameState          state;
     private final HeightmapGenerator gen;
 
     private TerrainShader shader;
@@ -61,9 +59,8 @@ public class TerrainLayer extends BaseLayer {
     private int sandColTex, sandNrmTex, sandAoTex;
     private boolean glReady = false;
 
-    public TerrainLayer(SceneConfig config, GameState state) {
+    public TerrainLayer(SceneConfig config) {
         this.config = config;
-        this.state  = state;
         this.gen    = new HeightmapGenerator(config);
     }
 
@@ -95,12 +92,11 @@ public class TerrainLayer extends BaseLayer {
     // ---- Render (GL thread) ----------------------------------------------
 
     @Override
-    public List<Job> render(JobModule jobs, RenderTarget target, double dt) {
+    public List<Job> render(JobModule jobs, FrameData frame, RenderTarget target, double dt) {
         if (!glReady) initGL();
 
-        float camX = -jobs.position.x();
-        float camZ = -jobs.position.z();
-        float camY =  jobs.position.y();
+        float camX = frame.cameraPos().x();
+        float camZ = frame.cameraPos().z();
 
         if (!jobs.paused && jobs.getUtils() != null) {
             jobs.xrotate = (float) (jobs.getUtils().xvel / 4.0);
@@ -123,18 +119,6 @@ public class TerrainLayer extends BaseLayer {
         }
 
         shader.startShader();
-        shader.loadMatrix(jobs.modelview,   "v", false);
-        shader.loadMatrix(jobs.perspective, "p", false);
-
-        float angle  = (float) ((state.timeOfDay - 0.5) * 2.0 * Math.PI);
-        Vec3f sunDir = new Vec3f(
-                (float) Math.sin(angle),
-                (float) Math.cos(angle),
-                0.3f
-        ).normalize();
-        shader.loadSunDir(sunDir);
-        shader.loadHaze((float) state.timeOfDay, config.hazeStart(), config.hazeDensity());
-
         // Bind shared PBR textures (units 1-3) once for all rings
         GL13.glActiveTexture(GL13.GL_TEXTURE1);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, sandColTex);
@@ -152,7 +136,7 @@ public class TerrainLayer extends BaseLayer {
             shader.loadRing(
                     ring.texOriginX, ring.texOriginZ,
                     ring.camRelCenterX(camX), ring.camRelCenterZ(camZ),
-                    camY, ring.step,
+                    ring.step,
                     ring.originStepX(), ring.originStepZ()
             );
             ring.draw();

@@ -1,12 +1,10 @@
-#version 330 core
+#version 460 core
+#include "common/frame.glsl"
 in  vec2 uv;
 out vec4 fragColor;
 
 uniform sampler2D uScene;      // texture unit 0: rendered scene
 uniform sampler2D uOcclusion;  // texture unit 1: sun disc mask (white disc on black)
-uniform vec2      uSunPos;     // sun UV in [0,1]²
-uniform float     uIntensity;  // 0 when sun below horizon
-uniform vec3      uSunColor;   // warm orange at dawn, pale yellow-white at noon
 
 // ---- Tuning ---------------------------------------------------------------
 //
@@ -60,9 +58,9 @@ const vec3  LUM_W       = vec3(0.299, 0.587, 0.114);
 
 void main() {
     // Erkaman-style radial march.
-    // delta = step from uv toward uSunPos, covering DENSITY of the total
+    // delta = step from uv toward uSunScreen, covering DENSITY of the total
     // pixel→sun distance in NUM_SAMPLES steps.
-    vec2  delta    = (uv - uSunPos) * (DENSITY / float(NUM_SAMPLES));
+    vec2  delta    = (uv - uSunScreen) * (DENSITY / float(NUM_SAMPLES));
     vec2  sampleUv = uv;
     float illum    = 1.0;
     vec3  rays     = vec3(0.0);
@@ -79,12 +77,12 @@ void main() {
         // Sun corona: exponential falloff from the sun's screen position.
         // Only sky *near* the sun contributes shaft brightness; the rest of
         // the bright blue dome does not — preventing global over-brightening.
-        float corona = exp(-length(s - uSunPos) * SUN_SPREAD);
+        float corona = exp(-length(s - uSunScreen) * SUN_SPREAD);
 
         rays  += isSky * corona * illum * WEIGHT * uSunColor;
         illum *= DECAY;
     }
 
-    rays = min(rays, vec3(MAX_RAYS)) * EXPOSURE * uIntensity;
+    rays = min(rays, vec3(MAX_RAYS)) * EXPOSURE * uSunIntensity;
     fragColor = texture(uScene, uv) + vec4(rays, 0.0);
 }

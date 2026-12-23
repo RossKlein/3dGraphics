@@ -3,6 +3,7 @@ package Ross.Instance;
 import Ross.Modules.Job;
 import Ross.Modules.JobModule;
 import Ross.Modules.scene.BaseLayer;
+import Ross.Modules.scene.FrameData;
 import Ross.Modules.scene.GameState;
 import Ross.Modules.scene.RenderTarget;
 import Ross.Modules.ui.RmlEventListener;
@@ -72,7 +73,7 @@ public class ControlsHudLayer extends BaseLayer {
     // ---- Render (GL thread) ------------------------------------------------
 
     @Override
-    public List<Job> render(JobModule jobs, RenderTarget target, double deltaTime) {
+    public List<Job> render(JobModule jobs, FrameData frame, RenderTarget target, double deltaTime) {
         if (!initialized) {
             init(target.getWidth(), target.getHeight(), jobs);
         }

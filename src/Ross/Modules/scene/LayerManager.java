@@ -16,11 +16,12 @@ import java.util.List;
  *
  * Pipeline (each render frame):
  * <pre>
+ *   capture {@link FrameData} and upload it for the shaders
  *   WORLD layers  → worldFBO  → PostProcessChain → screen
  *   SCREEN layers → screen (drawn on top of post-processed world)
  * </pre>
  *
- * GL resources (worldFBO, PostProcessChain) are created lazily on the first
+ * GL resources (worldFBO, PostProcessChain, frame uniforms) are created lazily on the first
  * {@link #renderFrame} call so that the LayerManager can be constructed before
  * the GL context exists.
  *
@@ -40,6 +41,7 @@ public class LayerManager {
     private Framebuffer      worldFBO;
     private ScreenTarget     screenTarget;
     private PostProcessChain postProcessChain;
+    private FrameUniforms    frameUniforms;
     private boolean          initialized = false;
 
     private final SceneConfig config;
@@ -129,6 +131,10 @@ public class LayerManager {
     public List<Job> renderFrame(JobModule jobs, double dt) {
         ensureInitialized(jobs);
 
+        // Captured once so that every layer draws the same moment.
+        FrameData frame = FrameData.capture(jobs, state, config);
+        frameUniforms.upload(frame);
+
         List<Job> extraJobs = new ArrayList<>();
 
         // 1. Render all WORLD layers into the world FBO
@@ -139,7 +145,7 @@ public class LayerManager {
 
         for (Layer l : layers) {
             if (l.getGroup() == Layer.Group.WORLD && l.getState() != Layer.State.HIDDEN)
-                extraJobs.addAll(l.render(jobs, worldFBO, dt));
+                extraJobs.addAll(l.render(jobs, frame, worldFBO, dt));
         }
 
         // 2. Post-process: worldFBO → screen  (leaves default FBO bound)
@@ -152,7 +158,7 @@ public class LayerManager {
 
         for (Layer l : layers) {
             if (l.getGroup() == Layer.Group.SCREEN && l.getState() != Layer.State.HIDDEN)
-                extraJobs.addAll(l.render(jobs, screenTarget, dt));
+                extraJobs.addAll(l.render(jobs, frame, screenTarget, dt));
         }
 
         glEnable(GL_DEPTH_TEST);
@@ -187,6 +193,7 @@ public class LayerManager {
         for (Layer l : layers) l.onPop(null);
         if (worldFBO         != null) worldFBO.dispose();
         if (postProcessChain != null) postProcessChain.dispose();
+        if (frameUniforms    != null) frameUniforms.dispose();
     }
 
     // ---- Lazy GL init ------------------------------------------------------
@@ -203,6 +210,7 @@ public class LayerManager {
         screenTarget     = new ScreenTarget(w, h);
         postProcessChain = new PostProcessChain();
         postProcessChain.init(w, h);
+        frameUniforms    = new FrameUniforms();
         initialized = true;
     }
 }

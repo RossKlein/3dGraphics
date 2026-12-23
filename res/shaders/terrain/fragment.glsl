@@ -1,4 +1,6 @@
 #version 460 core
+#include "common/frame.glsl"
+#include "common/atmosphere.glsl"
 
 // Defines supplied by TerrainShader:
 //   SEA_LEVEL, BEACH_LINE, HILL_LINE, MOUNTAIN_LINE, ALPINE_LINE, SNOW_LINE,
@@ -27,13 +29,6 @@ uniform sampler2D sandAoTex;    // ambient occlusion (AO_2K)
 // visible up close (LOD 0 cells = 1 unit) without looking too small far out.
 const float SAND_TILE = 4.0;
 
-// ---- Lighting / atmosphere uniforms ---------------------------------
-
-uniform vec3  sunDir;
-uniform float hazeStart;
-uniform float hazeDensity;
-uniform float uTimeOfDay;   // 0=midnight, 0.25=dawn, 0.5=noon, 0.75=dusk
-
 // ---- Biome colours --------------------------------------------------
 // Named constants, so the arrays are not rebuilt where they are indexed.
 
@@ -53,21 +48,6 @@ int biomeIndex(float h, float humidity) {
     if (humidity < PLAINS_HUMIDITY)    return 2;  // PLAINS
     if (humidity < GRASSLAND_HUMIDITY) return 3;  // GRASSLAND
     return 4;                          // FOREST
-}
-
-// ---- Horizon colour (matches sky/fragment.glsl exactly) ------------
-
-vec3 horizonColor(float tod) {
-    float dayF  = smoothstep(0.30, 0.48, tod) - smoothstep(0.52, 0.70, tod);
-    float ddF   = max(smoothstep(0.18, 0.25, tod) - smoothstep(0.25, 0.40, tod),
-                      smoothstep(0.60, 0.75, tod) - smoothstep(0.75, 0.82, tod));
-    float nightF = 1.0 - clamp(dayF + ddF, 0.0, 1.0);
-
-    vec3 horDay   = vec3(0.65, 0.85, 1.00);
-    vec3 horDusk  = vec3(0.95, 0.38, 0.08);
-    vec3 horNight = vec3(0.03, 0.03, 0.08);
-
-    return horDay * dayF + horDusk * ddF + horNight * nightF;
 }
 
 // ---- Main -----------------------------------------------------------
@@ -116,11 +96,11 @@ void main() {
 
     // ---- Lighting (Phong diffuse + ambient, AO applied to ambient) ------
     float ambient = 0.28 * sandAO;
-    float diffuse = max(dot(detailN, sunDir), 0.0) * 0.72;
+    float diffuse = max(dot(detailN, uSunDir), 0.0) * 0.72;
     vec3  lit     = (ambient + diffuse) * baseColor;
 
     // ---- Atmospheric haze -----------------------------------------------
-    float haze   = 1.0 - exp(-max(0.0, vDepth - hazeStart) * hazeDensity);
+    float haze   = 1.0 - exp(-max(0.0, vDepth - uHazeStart) * uHazeDensity);
     vec3  result = mix(lit, horizonColor(uTimeOfDay), clamp(haze, 0.0, 1.0));
 
     outColor = vec4(result, 1.0);

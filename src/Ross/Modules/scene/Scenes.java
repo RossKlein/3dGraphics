@@ -48,7 +48,7 @@ public class Scenes {
      * @param state  shared volatile state; all layers read/write the same instance.
      */
     public static void loadGameplay(LayerManager lm, JobModule jobs, GameState state) {
-        // lm.push(new SkyLayer(state),          jobs);   // WORLD,  order 0
+        // lm.push(new SkyLayer(lm),             jobs);   // WORLD,  order 0
         // lm.push(new WorldLayer(state, jobs),  jobs);   // WORLD,  order 1
         // lm.push(new ParticleLayer(state),     jobs);   // WORLD,  order 2
         // lm.push(new HudLayer(state),          jobs);   // SCREEN, order 0

@@ -71,8 +71,11 @@ public interface Layer {
      * The target is passed so the layer can query its dimensions for
      * projection matrices without holding a window reference.
      *
+     * Camera, sun and haze come from {@code frame}, which is the same for all
+     * layers; its uniform block is already uploaded and bound.
+     *
      * Return any additional non-GL jobs to run in parallel (e.g. updating
      * per-frame CPU data for the next frame).
      */
-    List<Job> render(JobModule jobs, RenderTarget target, double deltaTime);
+    List<Job> render(JobModule jobs, FrameData frame, RenderTarget target, double deltaTime);
 }

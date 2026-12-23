@@ -28,19 +28,4 @@ public class GodRaysShader extends Shader {
     protected void bindAttributes() {
         bindAttributeLocation(0, "aPos");
     }
-
-    /** Sun screen-space UV in [0,1]. Values outside [0,1] push the source off-screen. */
-    public void loadSunPos(float x, float y) {
-        uniform2f("uSunPos", x, y);
-    }
-
-    /** 0 when the sun is below the horizon, 1 at zenith. */
-    public void loadIntensity(float intensity) {
-        uniform1f("uIntensity", intensity);
-    }
-
-    /** Sun tint — warm orange at dawn/dusk, pale yellow-white at noon. */
-    public void loadSunColor(float r, float g, float b) {
-        uniform3f("uSunColor", r, g, b);
-    }
 }

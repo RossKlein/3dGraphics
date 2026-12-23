@@ -1,4 +1,5 @@
 #version 460 core
+#include "common/frame.glsl"
 
 // Defines supplied by TerrainShader:
 //   RING_VERTS, RING_SKIRT_STEPS
@@ -34,14 +35,10 @@ uniform int   texOriginY;        // toroidal row offset:    ring iz=0 → textur
 
 uniform vec2  ringCenter;        // camera-relative XZ of ring center
 uniform float ringStep;          // world units per cell
-uniform float camY;              // camera Y offset (jobs.position.y)
 
 // World step-coordinates of ring cell (ix=0, iz=0) — used for world-stable noise.
 uniform int   ringOriginStepX;
 uniform int   ringOriginStepY;
-
-uniform mat4 v;   // view matrix
-uniform mat4 p;   // projection matrix
 
 // ---- Outputs ---------------------------------------------------------
 
@@ -97,7 +94,7 @@ void main() {
     // ---- Camera-relative world position ----------------------------------
     float wx = ringCenter.x + float(ix - NV / 2) * ringStep;
     float wz = ringCenter.y + float(iz - NV / 2) * ringStep;
-    float wy = h + camY - skirtOffset;
+    float wy = h - uCameraPos.y - skirtOffset;
 
     // ---- Normal from central differences (shared by skirt and grid) ------
     // Skirt vertices inherit the normal of their corresponding edge vertex,
@@ -117,8 +114,8 @@ void main() {
     vNoiseVal = fract(sin(float(wsX) * 127.1 + float(wsZ) * 311.7) * 43758.5453);
 
     // ---- Output ----------------------------------------------------------
-    vec4 viewPos = v * vec4(wx, wy, wz, 1.0);
-    gl_Position  = p * viewPos;
+    vec4 viewPos = uView * vec4(wx, wy, wz, 1.0);
+    gl_Position  = uProjection * viewPos;
 
     vHeight      = h;
     vHumidity    = humidity;

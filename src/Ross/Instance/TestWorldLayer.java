@@ -10,6 +10,7 @@ import Ross.Modules.models.ModelBuilder;
 import Ross.Modules.models.OBJloader;
 import Ross.Modules.models.OBJobject;
 import Ross.Modules.scene.BaseLayer;
+import Ross.Modules.scene.FrameData;
 import Ross.Modules.scene.RenderTarget;
 
 import java.util.Collections;
@@ -106,7 +107,7 @@ public class TestWorldLayer extends BaseLayer {
     // ---- Render (GL thread) ------------------------------------------------
 
     @Override
-    public List<Job> render(JobModule jobs, RenderTarget target, double deltaTime) {
+    public List<Job> render(JobModule jobs, FrameData frame, RenderTarget target, double deltaTime) {
 
         // Lazy GL upload — runs once, on the GL thread, when CPU data is ready.
         if (!glReady && rawVerts != null) {
@@ -125,8 +126,8 @@ public class TestWorldLayer extends BaseLayer {
             jobs.fov     = (float)  jobs.getUtils().fov;
         }
 
-        jobs.renderer.loadMatrix(jobs.modelview,   "v", false, 1);
-        jobs.renderer.loadMatrix(jobs.perspective,  "p", false, 2);
+        jobs.renderer.loadMatrix(frame.view(),       "v", false, 1);
+        jobs.renderer.loadMatrix(frame.projection(), "p", false, 2);
         jobs.renderer.loadMatrix(modelMatrix,       "m", false, 0);
         jobs.renderer.loadLightSource(new Vec3f(-200, 200, 300));
         jobs.renderer.addBindBool("useFlatColor", false);

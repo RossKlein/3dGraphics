@@ -1,0 +1,58 @@
+package Ross.Modules.scene;
+
+import Ross.Modules.math.Vec3f;
+import org.lwjgl.system.MemoryStack;
+
+import java.nio.FloatBuffer;
+
+import static org.lwjgl.opengl.GL33.*;
+
+/**
+ * The uniform buffer behind the {@code FrameData} block of
+ * {@code res/shaders/common/frame.glsl}.  All calls belong on the GL thread.
+ */
+final class FrameUniforms {
+
+    private static final int BINDING = 0;
+    private static final int FLOATS  = 48;   // 192 bytes of std140
+
+    private final int buffer;
+
+    FrameUniforms() {
+        buffer = glGenBuffers();
+        glBindBuffer(GL_UNIFORM_BUFFER, buffer);
+        glBufferData(GL_UNIFORM_BUFFER, (long) FLOATS * Float.BYTES, GL_DYNAMIC_DRAW);
+        glBindBuffer(GL_UNIFORM_BUFFER, 0);
+    }
+
+    /** Replaces the block's contents and binds it for the draws that follow. */
+    void upload(FrameData f) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            FloatBuffer data = stack.mallocFloat(FLOATS);
+            f.view().get(data.slice(0, 16));
+            f.projection().get(data.slice(16, 16));
+            // std140 aligns each vec3 to four floats; a scalar fills the fourth.
+            put(data, 32, f.cameraPos(), f.timeOfDay());
+            put(data, 36, f.sunDir(),    f.sunIntensity());
+            put(data, 40, f.sunColor(),  f.hazeStart());
+            data.put(44, f.sunScreenX())
+                .put(45, f.sunScreenY())
+                .put(46, f.hazeDensity())
+                .put(47, f.aspect());
+
+            glBindBuffer(GL_UNIFORM_BUFFER, buffer);
+            glBufferSubData(GL_UNIFORM_BUFFER, 0, data);
+            glBindBuffer(GL_UNIFORM_BUFFER, 0);
+        }
+        // Every frame, since other code may have taken the binding point.
+        glBindBufferBase(GL_UNIFORM_BUFFER, BINDING, buffer);
+    }
+
+    void dispose() {
+        glDeleteBuffers(buffer);
+    }
+
+    private static void put(FloatBuffer data, int at, Vec3f v, float w) {
+        data.put(at, v.x()).put(at + 1, v.y()).put(at + 2, v.z()).put(at + 3, w);
+    }
+}

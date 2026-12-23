@@ -78,16 +78,8 @@ public abstract class Shader {
         GL20.glUniform2f(uniformLocation(name), x, y);
     }
 
-    protected void uniform3f(String name, float x, float y, float z) {
-        GL20.glUniform3f(uniformLocation(name), x, y, z);
-    }
-
     protected void uniform1i(String name, int v) {
         GL20.glUniform1i(uniformLocation(name), v);
-    }
-
-    protected void uniformMatrix3fv(String name, boolean transpose, float[] values) {
-        GL20.glUniformMatrix3fv(uniformLocation(name), transpose, values);
     }
 
     // ---- Geometry-shader helpers (optional to override) -------------------

@@ -21,12 +21,10 @@ import static org.lwjgl.opengl.GL33.*;
  * Because only the sun disc is blurred (not the full scene), there are no
  * ghost copies of horizon objects and no global haze.
  *
- * The pass reads sun state from {@link GameState}, written by
- * {@link Ross.Instance.SkyLayer} earlier in the same frame.
+ * Both shaders read the sun from the {@link FrameData} uniform block, which is
+ * still bound when the post-process chain runs.
  */
 public class GodRaysPass implements PostProcessPass {
-
-    private final GameState state;
 
     // ---- Pass 1: sun mask ---------------------------------------------------
     private SunMaskShader  sunMaskShader;
@@ -45,10 +43,6 @@ public class GodRaysPass implements PostProcessPass {
 
     private boolean initialized = false;
 
-    public GodRaysPass(GameState state) {
-        this.state = state;
-    }
-
     // ---- PostProcessPass ---------------------------------------------------
 
     @Override
@@ -62,7 +56,6 @@ public class GodRaysPass implements PostProcessPass {
         // Guard: if we still don't know the screen size, skip this frame.
         if (outW <= 0 || outH <= 0) return;
 
-        float aspect = (float) outW / outH;
         ensureSunMaskFbo(Math.max(1, outW / 2), Math.max(1, outH / 2));
 
         // ---- Pass 1: render sun disc into the sun mask FBO -----------------
@@ -72,9 +65,6 @@ public class GodRaysPass implements PostProcessPass {
         glDisable(GL_DEPTH_TEST);
 
         sunMaskShader.startShader();
-        sunMaskShader.loadSunPos(state.sunScreenX, state.sunScreenY);
-        sunMaskShader.loadIntensity(state.sunIntensity);
-        sunMaskShader.loadAspect(aspect);
         sunMaskQuad.draw();
         sunMaskShader.stopShader();
 
@@ -90,10 +80,6 @@ public class GodRaysPass implements PostProcessPass {
         glDisable(GL_DEPTH_TEST);
 
         shader.startShader();
-        shader.loadSunPos(state.sunScreenX, state.sunScreenY);
-        shader.loadIntensity(state.sunIntensity);
-        shader.loadSunColor(state.sunColorR, state.sunColorG, state.sunColorB);
-
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, inputTexture);
 

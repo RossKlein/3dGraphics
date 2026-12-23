@@ -40,8 +40,8 @@ public class Main {
         //   Place Roboto-Regular.ttf in res/ui/fonts/  (see README.txt there)
         //   Build the native lib: cd native && ./build.sh
 
-        lm.push(new SkyLayer(state, lm),             taskmaster);  // WORLD order 0 — sky gradient + sun
-        lm.push(new TerrainLayer(scene, state),      taskmaster);  // WORLD order 1 — streaming terrain
+        lm.push(new SkyLayer(lm),                    taskmaster);  // WORLD order 0 — sky gradient + sun
+        lm.push(new TerrainLayer(scene),             taskmaster);  // WORLD order 1 — streaming terrain
         lm.push(new ControlsHudLayer(state),         taskmaster);  // SCREEN order 0 — key reference HUD
         lm.push(new DebugLayer(),                    taskmaster);  // SCREEN order 99 — flamegraph
 

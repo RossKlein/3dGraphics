@@ -23,7 +23,7 @@ import java.util.List;
  *     @Override public String getName()  { return "hud"; }
  *
  *     @Override
- *     public List<Job> render(JobModule jobs, RenderTarget target, double dt) {
+ *     public List<Job> render(JobModule jobs, FrameData frame, RenderTarget target, double dt) {
  *         // draw HUD using target.getWidth() / target.getHeight()
  *         return Collections.emptyList();
  *     }
@@ -42,7 +42,7 @@ public abstract class BaseLayer implements Layer {
     @Override public List<Job> update(JobModule jobs)  { return Collections.emptyList(); }
 
     @Override
-    public List<Job> render(JobModule jobs, RenderTarget target, double deltaTime) {
+    public List<Job> render(JobModule jobs, FrameData frame, RenderTarget target, double deltaTime) {
         return Collections.emptyList();
     }
 }
