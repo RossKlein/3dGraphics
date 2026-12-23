@@ -10,15 +10,15 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Abstract unit of work for the engine's job system.
  *
  * <h3>Priority</h3>
- * Assign {@link #priority} before adding to a queue. The queue sorts CRITICAL
- * first, IDLE last, and breaks ties by longest previous duration (work-stealing
- * heuristic).
+ * Assign {@link #priority} before submitting. Each {@link JobScheduler} lane
+ * runs CRITICAL first, IDLE last, and breaks ties by longest previous duration
+ * (work-stealing heuristic).
  *
  * <h3>GL-thread pinning</h3>
  * Set {@link #glThread} = true for any job that calls OpenGL (VAO/VBO creation,
- * shader uniforms, etc.). {@link JobModule#updateJobs} will route these to the
- * {@link JobModule#glJobs} queue instead of the worker pool. They are drained
- * synchronously at the start of each render frame before any layer renders.
+ * shader uniforms, etc.). {@link JobScheduler} puts these on its GL lane instead
+ * of giving them to a worker; the GL thread runs them in
+ * {@link JobScheduler#drainGl}.
  *
  * <h3>Lifecycle</h3>
  * A run goes NEW &rarr; WAITING &rarr; QUEUED &rarr; RUNNING and ends DONE,
@@ -29,18 +29,19 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Assign a {@link CancelToken} and check {@link #isCancelled()} at safe points
  * inside {@link #code()}. A job cancelled before it starts never runs
  * {@code code()}; one cancelled while running should return early. Either way it
- * ends CANCELLED, and so does everything that {@link #dependsOn} it.
+ * ends CANCELLED, and so does everything that {@link #dependsOn} it. Cancelling
+ * a job's {@link #group} has the same effect on every job in it.
  *
  * <h3>Cross-job dependencies</h3>
- * Populate {@link #dependsOn} before assigning to a queue. The job is dispatched
+ * Populate {@link #dependsOn} before submitting. The job is dispatched
  * once, when every listed job has finished, and only if all of them are DONE.
  * <pre>{@code
  * Job gen    = new ChunkGenerateJob(chunk);
  * Job upload = new ChunkUploadJob(chunk);
  * upload.glThread   = true;
  * upload.dependsOn.add(gen);
- * queue.assign(gen);
- * queue.assign(upload);   // waits until gen is DONE
+ * scheduler.submit(gen);
+ * scheduler.submit(upload);   // waits until gen is DONE
  * }</pre>
  * A reused dependency must be submitted before its dependent, otherwise the
  * result of its previous run counts.
@@ -68,17 +69,17 @@ public abstract class Job implements Comparable<Job> {
     // ---- GL-thread pinning ------------------------------------------------
 
     /**
-     * When true this job is routed to {@link JobModule#glJobs} and runs
-     * synchronously on the render/GL thread instead of the worker pool.
+     * When true this job goes to the {@link JobScheduler} GL lane and runs on
+     * the render/GL thread instead of a worker.
      */
     public boolean glThread = false;
 
     // ---- Background (fire-and-forget) -------------------------------------
 
     /**
-     * When true the job runs on the worker pool but is NOT counted in the
-     * per-tick {@link java.util.concurrent.CountDownLatch}.  The update loop
-     * therefore does not block waiting for it to finish.
+     * When true the job goes to the {@link JobScheduler} streaming lane rather
+     * than the frame lane. {@link JobScheduler#runAndWait} does not wait for it,
+     * so the update loop never blocks on it.
      *
      * Use for long-running work whose result is consumed asynchronously
      * (e.g. chunk generation — the GL upload job {@link #dependsOn} this one
@@ -89,15 +90,25 @@ public abstract class Job implements Comparable<Job> {
     // ---- Cancellation -----------------------------------------------------
 
     /**
-     * Optional cancellation handle. Set before assigning to a queue.
+     * Optional cancellation handle. Set before submitting.
      * The job should call {@link #isCancelled()} at safe points and return early.
      */
     public volatile CancelToken cancelToken = null;
 
-    /** True if a cancel token exists and has been cancelled. */
+    /** True if the cancel token or the group of this job has been cancelled. */
     public boolean isCancelled() {
-        return cancelToken != null && cancelToken.isCancelled();
+        CancelToken token = cancelToken;
+        if (token != null && token.isCancelled()) return true;
+        // A run in progress answers to the group that is counting it.
+        Status now = status;
+        JobGroup owner = now == Status.NEW || now.isFinished() ? group : runGroup;
+        return owner != null && owner.isCancelled();
     }
+
+    // ---- Group ------------------------------------------------------------
+
+    /** Optional owner of this job. Read when the job is submitted. */
+    public JobGroup group = null;
 
     // ---- Cross-job dependencies -------------------------------------------
 
@@ -148,6 +159,9 @@ public abstract class Job implements Comparable<Job> {
 
     private JobDispatcher dispatcher;
 
+    /** The group counting the current run, whatever {@link #group} says now. */
+    private JobGroup runGroup;
+
     /** Jobs waiting for this one to finish. Kept across a resubmit. */
     private List<Job> dependents;
 
@@ -171,10 +185,10 @@ public abstract class Job implements Comparable<Job> {
     protected long lastDuration = 0;
 
     /**
-     * Nanosecond timestamp of when this job was last dispatched (assigned to a
-     * queue). Reset by {@link JobQueue#assign} each time the job is enqueued,
-     * so singleton jobs (controls, matrixWork) get an accurate per-tick
-     * wait_ms in the profiler rather than a stale timestamp from construction.
+     * Nanosecond timestamp of when this job was last submitted. Reset by
+     * {@link JobScheduler#submit} for every run, so reused jobs such as the
+     * per-tick camera job get an accurate wait_ms in the profiler rather than a
+     * stale timestamp from construction.
      */
     long initTime;
 
@@ -190,7 +204,7 @@ public abstract class Job implements Comparable<Job> {
     // -----------------------------------------------------------------------
 
     public Job() {
-        this.initTime = System.nanoTime();  // overwritten by JobQueue.assign() on each dispatch
+        this.initTime = System.nanoTime();  // overwritten on each submit
         String simple = getClass().getSimpleName();
         this.name = (simple == null || simple.isEmpty()) ? "(anonymous)" : simple;
     }
@@ -231,8 +245,11 @@ public abstract class Job implements Comparable<Job> {
     }
 
     private boolean submit(JobDispatcher d, Job forkedBy) {
+        JobGroup joined;
         synchronized (lock) {
             if (status != Status.NEW && !status.isFinished()) return false;
+            joined           = group;
+            runGroup         = joined;
             status           = Status.WAITING;
             dispatcher       = d;
             parent           = forkedBy;
@@ -247,6 +264,8 @@ public abstract class Job implements Comparable<Job> {
             // registration from releasing the job early.
             pendingDependencies.set(1);
         }
+        // Counted while that guard is held, so the run cannot finish uncounted.
+        if (joined != null) joined.enter();
         for (Job dep : dependsOn) {
             pendingDependencies.incrementAndGet();
             Status ended = dep.addDependent(this);
@@ -372,6 +391,7 @@ public abstract class Job implements Comparable<Job> {
 
         List<Job> waiting;
         Job       owner;
+        JobGroup  counted;
         long      run;
         // Read everything belonging to this run now: once the status is
         // finished another thread may submit the job again.
@@ -381,8 +401,12 @@ public abstract class Job implements Comparable<Job> {
             dependents = null;
             owner      = parent;
             parent     = null;
+            counted    = runGroup;
             run        = submittedRuns;
         }
+        // After the status, so an idle group means every result is visible; before
+        // the wake-up, so a caller of await() no longer sees this run counted.
+        if (counted != null) counted.leave();
 
         if (waiting != null) {
             for (Job dependent : waiting) {
@@ -428,7 +452,8 @@ public abstract class Job implements Comparable<Job> {
     /**
      * Forks a child job onto this job's dispatcher. This job will not call
      * {@link #postCode()} until all subtasks complete. The child takes this
-     * job's priority and background flag, and its cancel token if it has none.
+     * job's priority and background flag, and its cancel token and group if it
+     * has none of its own.
      * Must be called from within {@link #code()}.
      *
      * @throws IllegalStateException if this job is not running its code, or the
@@ -446,6 +471,7 @@ public abstract class Job implements Comparable<Job> {
         subtask.priority   = priority;
         subtask.background = background;
         if (subtask.cancelToken == null) subtask.cancelToken = cancelToken;
+        if (subtask.group == null)       subtask.group       = runGroup;
         subtask.initTime = System.nanoTime();
 
         if (!subtask.submit(dispatcher, this)) {
