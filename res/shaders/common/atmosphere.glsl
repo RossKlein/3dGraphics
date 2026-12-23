@@ -19,3 +19,21 @@ vec3 horizonColor(float tod) {
     vec3 f = skyFactors(tod);
     return horDay * f.x + horDusk * f.y + horNight * f.z;
 }
+
+// The sky without the sun.  ray is a unit vector in world space.
+vec3 skyGradient(vec3 ray, float tod) {
+    vec3 f = skyFactors(tod);
+
+    vec3 zenDay   = vec3(0.06, 0.28, 0.80);
+    vec3 zenDusk  = vec3(0.08, 0.06, 0.18);
+    vec3 zenNight = vec3(0.01, 0.01, 0.05);
+
+    vec3 zenith  = zenDay * f.x + zenDusk * f.y + zenNight * f.z;
+    vec3 horizon = horizonColor(tod);
+
+    // Below the horizon: clamp y to 0, so mix() outputs the pure horizon colour.
+    // This lets the terrain's depth haze blend seamlessly into the sky background
+    // instead of cutting to a hard ground colour.
+    float h = clamp(ray.y, 0.0, 1.0);
+    return mix(horizon, zenith, h);
+}

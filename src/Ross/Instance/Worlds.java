@@ -1,5 +1,6 @@
 package Ross.Instance;
 
+import Ross.Instance.features.sea.SeaRenderer;
 import Ross.Instance.features.sky.SkyRenderer;
 import Ross.Instance.features.teapot.TeapotFeature;
 import Ross.Instance.features.terrain.TerrainFeature;
@@ -25,7 +26,8 @@ public final class Worlds {
             settings -> new FreeFly(SceneConfig.OVERWORLD.flySpeed(), settings.mouseSensitivity()),
             () -> List.of(
                     SceneFeature.drawing(new SkyRenderer()),
-                    new TerrainFeature(SceneConfig.OVERWORLD)),
+                    new TerrainFeature(SceneConfig.OVERWORLD),
+                    SceneFeature.drawing(new SeaRenderer())),
             () -> List.of(new GodRaysPass()));
 
     public static final SceneDefinition TEAPOT = new SceneDefinition(

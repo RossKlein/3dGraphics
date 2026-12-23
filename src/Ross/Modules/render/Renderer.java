@@ -12,7 +12,7 @@ import java.util.List;
  * Pipeline (each {@link #draw}):
  * <pre>
  *   upload the {@link FrameSnapshot} for the shaders
- *   BACKGROUND, OPAQUE features → world buffer → post-process passes → screen
+ *   BACKGROUND, OPAQUE, TRANSPARENT features → world buffer → post-process passes → screen
  *   UI features → screen (drawn on top of the post-processed world)
  * </pre>
  *
@@ -58,18 +58,23 @@ public final class Renderer {
         glDepthMask(true);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        RenderFrame worldFrame = new RenderFrame(view, world.getWidth(), world.getHeight(), seconds);
+        RenderFrame worldFrame = new RenderFrame(view, world.getWidth(), world.getHeight(), seconds, 0);
         drawStage(RenderStage.BACKGROUND, features, worldFrame);
         if (wireframe) glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
         drawStage(RenderStage.OPAQUE, features, worldFrame);
         if (wireframe) glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+        // The copy costs bandwidth, so a world without such a feature does not pay for it.
+        if (uses(RenderStage.TRANSPARENT, features)) {
+            drawStage(RenderStage.TRANSPARENT, features,
+                      new RenderFrame(view, world.getWidth(), world.getHeight(), seconds, world.copyDepth()));
+        }
 
         postProcessChain.run(world, passes, screen);
 
         screen.bind();
         glViewport(0, 0, screen.getWidth(), screen.getHeight());
         drawStage(RenderStage.UI, features,
-                  new RenderFrame(view, screen.getWidth(), screen.getHeight(), seconds));
+                  new RenderFrame(view, screen.getWidth(), screen.getHeight(), seconds, 0));
     }
 
     // ---- Resize ------------------------------------------------------------
@@ -83,6 +88,13 @@ public final class Renderer {
     }
 
     // ---- Helpers -----------------------------------------------------------
+
+    private static boolean uses(RenderStage stage, List<RenderFeature> features) {
+        for (int i = 0; i < features.size(); i++) {
+            if (features.get(i).stage() == stage) return true;
+        }
+        return false;
+    }
 
     private void drawStage(RenderStage stage, List<RenderFeature> features, RenderFrame frame) {
         // Indexed, so that no iterator is allocated every frame.

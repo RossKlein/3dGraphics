@@ -6,20 +6,7 @@ out vec4 fragColor;
 
 // tod: 0=midnight  0.25=dawn  0.5=noon  0.75=dusk
 vec3 skyColor(vec3 ray, vec3 sun, float tod) {
-    vec3 f = skyFactors(tod);
-
-    vec3 zenDay   = vec3(0.06, 0.28, 0.80);
-    vec3 zenDusk  = vec3(0.08, 0.06, 0.18);
-    vec3 zenNight = vec3(0.01, 0.01, 0.05);
-
-    vec3 zenith  = zenDay * f.x + zenDusk * f.y + zenNight * f.z;
-    vec3 horizon = horizonColor(tod);
-
-    // Below the horizon: clamp y to 0, so mix() outputs the pure horizon colour.
-    // This lets the terrain's depth haze blend seamlessly into the sky background
-    // instead of cutting to a hard ground colour.
-    float h  = clamp(ray.y, 0.0, 1.0);
-    vec3 sky = mix(horizon, zenith, h);
+    vec3 sky = skyGradient(ray, tod);
 
     float cosA = dot(ray, sun);
     float disc = smoothstep(0.9994, 0.9998, cosA);
