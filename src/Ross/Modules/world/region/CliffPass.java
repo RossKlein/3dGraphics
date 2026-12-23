@@ -3,6 +3,9 @@ package Ross.Modules.world.region;
 /** Fills in where coastal cliffs start, how far they spread and whether they meet the water. */
 final class CliffPass {
 
+    /** Metres out from land that {@link RegionWork#coastCliff} carries on over the water. */
+    private static final float SEAWARD = 112f;
+
     private CliffPass() { }
 
     static void run(RegionWork work, LandRules rules) {
@@ -12,8 +15,22 @@ final class CliffPass {
         for (int z = 0; z < RegionWork.SIZE; z++) {
             for (int x = 0; x < RegionWork.SIZE; x++) {
                 int i = work.index(x, z);
-                if (path[i] != Integer.MAX_VALUE) shape(work, rules, i, work.worldX(x), work.worldZ(z), path[i] * 1.6);
+                if (path[i] == Integer.MAX_VALUE) continue;
+                double wx = work.worldX(x), wz = work.worldZ(z);
+                double spread = path[i] * 1.6;
+                shape(work, rules, i, wx, wz, spread);
+                work.coastCliff[i] = (float) coastCliff(rules, wx, wz, spread);
             }
+        }
+        carryOverWater(work);
+    }
+
+    /** Cliffs stand out into the sea and the surface blends neighbouring cells, so the water near them needs it too. */
+    private static void carryOverWater(RegionWork work) {
+        for (int i = 0; i < work.land.length; i++) {
+            if (work.land[i] || work.shore[i] > SEAWARD) continue;
+            int land = work.nearestLand[i];
+            if (land != GridDistance.NONE) work.coastCliff[i] = work.coastCliff[land];
         }
     }
 
@@ -64,5 +81,14 @@ final class CliffPass {
 
         work.cliff[i] = (float) strength;
         work.flags[i] |= (byte) flag;
+    }
+
+    /** {@link RegionWork#coastCliff}: reaches further than any cliff and ignores what kind of coast this is. */
+    private static double coastCliff(LandRules rules, double x, double z, double spread) {
+        double near = LandRules.clamp(1.3 - spread / 250, 0, 1);
+        if (near == 0) return 0;
+        double rocky = LandRules.smoothstep(-0.6, 0.1, rules.noise.at(NoiseLayer.ROCK, x, z));
+        double sea = LandRules.smoothstep(0, 0.12, rules.noise.at(NoiseLayer.CLIFF_TYPE, x, z));
+        return near * Math.max(rocky, 0.6 * sea);
     }
 }

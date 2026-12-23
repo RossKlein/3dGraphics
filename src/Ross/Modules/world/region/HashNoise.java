@@ -16,10 +16,16 @@ public final class HashNoise {
     /** Brings the sum of the corners to the wanted spread: measured, this gives a standard deviation of 0.537. */
     private static final double SCALE = 98.83;
 
-    /** Unit vectors every 45 degrees. */
-    private static final double DIAGONAL = Math.sqrt(0.5);
-    private static final double[] DIRECTION_X = {1, DIAGONAL, 0, -DIAGONAL, -1, -DIAGONAL, 0, DIAGONAL};
-    private static final double[] DIRECTION_Z = {0, DIAGONAL, 1, DIAGONAL, 0, -DIAGONAL, -1, -DIAGONAL};
+    /** Unit vectors every 22.5 degrees. Strict maths, so that every machine builds the same world. */
+    private static final double[] DIRECTION_X = new double[16];
+    private static final double[] DIRECTION_Z = new double[16];
+
+    static {
+        for (int i = 0; i < DIRECTION_X.length; i++) {
+            DIRECTION_X[i] = StrictMath.cos(i * Math.PI / 8);
+            DIRECTION_Z[i] = StrictMath.sin(i * Math.PI / 8);
+        }
+    }
 
     /** One per {@link NoiseLayer}, by ordinal, so that the layers are independent. */
     private final long[] seeds = new long[NoiseLayer.values().length];
@@ -38,10 +44,11 @@ public final class HashNoise {
      * @param z world position in metres
      */
     public double at(NoiseLayer layer, double x, double z) {
-        long seed = seeds[layer.ordinal()];
-        double u = x / layer.size;
-        double v = z / layer.size;
+        return at(seeds[layer.ordinal()], x / layer.size, z / layer.size);
+    }
 
+    /** The same noise for any well-mixed seed, at a position already divided by the size of its features. */
+    public static double at(long seed, double u, double v) {
         // The lattice cell; a cast rounds towards zero, which is one too high below it
         double skew = (u + v) * SKEW;
         double su = u + skew;
@@ -71,7 +78,7 @@ public final class HashNoise {
         long h = seed ^ (i * 0x9E3779B97F4A7C15L) ^ (j * 0xC2B2AE3D27D4EB4FL);
         h = (h ^ (h >>> 32)) * 0xD6E8FEB86659FD93L;
         h = (h ^ (h >>> 32)) * 0xD6E8FEB86659FD93L;
-        int direction = (int) (h >>> 61);
+        int direction = (int) (h >>> 60);
 
         falloff *= falloff;
         return falloff * falloff * (DIRECTION_X[direction] * dx + DIRECTION_Z[direction] * dz);

@@ -39,6 +39,11 @@ final class RegionWork {
     // ---- CliffPass --------------------------------------------------------
     /** Cliff strength, 0 to 1. Until BiomePass this is without the mountains. */
     final float[]   cliff    = new float[SIZE * SIZE];
+    /**
+     * How strongly a coastal cliff stands around here, 0 to 1. Unlike {@link #cliff} it continues under the beach
+     * and a little way under the water, because the exact cliff line is drawn later at a finer spacing.
+     */
+    final float[]   coastCliff = new float[SIZE * SIZE];
     /** The {@link Region} flags. */
     final byte[]    flags    = new byte[SIZE * SIZE];
 

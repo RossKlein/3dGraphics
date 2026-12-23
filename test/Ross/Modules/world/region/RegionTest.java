@@ -34,6 +34,7 @@ public final class RegionTest {
                 boolean same = a.biome(x, z) == b.biome(bx, bz)
                         && a.flags(x, z) == b.flags(bx, bz)
                         && a.cliffStrength(x, z) == b.cliffStrength(bx, bz)
+                        && a.coastCliff(x, z) == b.coastCliff(bx, bz)
                         && a.humidity(x, z) == b.humidity(bx, bz)
                         && a.wetness(x, z) == b.wetness(bx, bz)
                         && a.height(x, z) == b.height(bx, bz)

@@ -14,7 +14,7 @@ public final class Region {
     public static final int BEACH_CLIFF = 2;
     /** Cliff strength here shapes mountains and inland cliffs. */
     public static final int INLAND_CLIFF = 4;
-    /** Coral grows here, up to within 2 m of the surface; {@link #depth} is the sea floor without it. */
+    /** Coral grows here and has built the sea floor up to at most 2 m below the surface, as {@link #depth} shows. */
     public static final int CORAL = 8;
 
     /** Steps per metre of the stored heights and depths. */
@@ -30,6 +30,7 @@ public final class Region {
     private final byte[]  biome    = new byte[N * N];
     private final byte[]  flags    = new byte[N * N];
     private final byte[]  cliff    = new byte[N * N];
+    private final byte[]  coastCliff = new byte[N * N];
     private final byte[]  humidity = new byte[N * N];
     private final byte[]  wetness  = new byte[N * N];
     private final short[] height   = new short[N * N];
@@ -47,6 +48,7 @@ public final class Region {
                 biome[to]    = work.biome[from];
                 flags[to]    = work.flags[from];
                 cliff[to]    = toByte(work.cliff[from]);
+                coastCliff[to] = toByte(work.coastCliff[from]);
                 humidity[to] = toByte(work.humidity[from]);
                 wetness[to]  = toByte(work.wetness[from]);
                 height[to]   = (short) Math.round(work.height[from] * HEIGHT_STEPS);
@@ -64,6 +66,12 @@ public final class Region {
     /** 0 to 1. */
     public float cliffStrength(int x, int z) { return fromByte(cliff[index(x, z)]); }
 
+    /**
+     * How strongly a coastal cliff stands around here, 0 to 1. Unlike {@link #cliffStrength} it continues under the
+     * beach and a little way under the water, so that the cliff line can be drawn at a finer spacing.
+     */
+    public float coastCliff(int x, int z) { return fromByte(coastCliff[index(x, z)]); }
+
     /** 0 to 1. */
     public float humidity(int x, int z) { return fromByte(humidity[index(x, z)]); }
 
@@ -73,7 +81,7 @@ public final class Region {
     /** Rough height in metres above sea level; zero in water. Not the final surface. */
     public float height(int x, int z) { return (height[index(x, z)] & 0xFFFF) / HEIGHT_STEPS; }
 
-    /** Water depth in metres; zero on land. */
+    /** Water depth in metres, coral included; zero on land. */
     public float depth(int x, int z) { return (depth[index(x, z)] & 0xFFFF) / HEIGHT_STEPS; }
 
     /** Metres to the coastline: positive on land, negative in water, at most {@link RegionWork#MAX_SHORE} either way. */

@@ -5,6 +5,12 @@ final class DepthPass {
 
     /** Shelf widths are smoothed as whole numbers of this fraction of a metre, so the result stays exact. */
     private static final double SHELF_STEPS = 256;
+    /** Cells to each side of the box the shelf widths are averaged over, twice: 48 m. */
+    private static final int SMOOTH_RADIUS = 48 / RegionCoord.CELL_SIZE;
+    /** Metres from the water within which land has a say in the smoothing: two boxes reach 136 m on the diagonal. */
+    private static final float SMOOTH_BAND = 140f;
+    /** Metres of water left over coral. */
+    private static final double CORAL_DEPTH = 2;
 
     private DepthPass() { }
 
@@ -22,8 +28,12 @@ final class DepthPass {
                 double shelf = shelves[i] / SHELF_STEPS;
                 double d     = work.shore[i];
 
-                work.depth[i] = (float) depth(rules, wx, wz, d, shelf);
-                if (hasCoral(rules, wx, wz, d, shelf, work.humidity[i])) work.flags[i] |= Region.CORAL;
+                double depth = depth(rules, wx, wz, d, shelf);
+                if (hasCoral(rules, wx, wz, d, shelf, work.humidity[i])) {
+                    work.flags[i] |= Region.CORAL;
+                    depth = Math.min(depth, CORAL_DEPTH);
+                }
+                work.depth[i] = (float) depth;
             }
         }
     }
@@ -33,38 +43,57 @@ final class DepthPass {
     /**
      * How far the shallows reach at every water cell, in {@link #SHELF_STEPS}. Each cell takes the width from its
      * nearest land, so the kind of coast decides it, and smoothing hides the jumps between neighbouring stretches.
+     * Land near the water joins the smoothing with its own width. Values on land mean nothing.
      */
     private static int[] smoothedShelves(RegionWork work, LandRules rules) {
         int cells = RegionWork.SIZE * RegionWork.SIZE;
         int[] shelves = new int[cells];
-        // Many water cells share a nearest land cell. Zero means not worked out yet: no shelf is that narrow.
-        int[] atLand = new int[cells];
-        boolean[] sea = new boolean[cells];
 
+        // Land first: the nearest land of any water cell is on the shore, so water can copy from it
+        for (int i = 0; i < cells; i++) {
+            if (work.land[i] && work.shore[i] <= SMOOTH_BAND) shelves[i] = toSteps(shelfAt(work, rules, i));
+        }
         for (int i = 0; i < cells; i++) {
             if (work.land[i]) continue;
-            sea[i] = true;
-
             int land = work.nearestLand[i];
-            if (land == GridDistance.NONE) {
-                shelves[i] = toSteps(260);
-                continue;
-            }
-            if (atLand[land] == 0) atLand[land] = toSteps(shelfAt(work, rules, land));
-            shelves[i] = atLand[land];
+            shelves[i] = land == GridDistance.NONE ? toSteps(260) : shelves[land];
         }
-        return GridDistance.smooth(shelves, sea, RegionWork.SIZE, 7);
+        return GridDistance.smooth(shelves, RegionWork.SIZE, SMOOTH_RADIUS);
     }
 
     /** Shelf width in metres off one land cell. */
     private static double shelfAt(RegionWork work, LandRules rules, int land) {
-        if ((work.flags[land] & Region.SEA_CLIFF) != 0) return 12;
+        if (nearSeaCliff(work, land)) return 12;
 
         double x = work.worldX(land % RegionWork.SIZE);
         double z = work.worldZ(land / RegionWork.SIZE);
         double shelf = 260 + 200 * rules.noise.at(NoiseLayer.SHELF, x, z) + 260 * (0.5 - work.water[land]);
         if (work.biome[land] == Biome.ROCKY_BEACH.ordinal()) shelf *= 0.6;
         return LandRules.clamp(shelf, 12, 520);
+    }
+
+    /**
+     * Whether this cell or one of the eight around it is coast with a cliff at the water's edge, however weak. That is
+     * wider than {@link Region#SEA_CLIFF}, so that the deep water does not break up into single cells.
+     */
+    private static boolean nearSeaCliff(RegionWork work, int cell) {
+        int x = cell % RegionWork.SIZE, z = cell / RegionWork.SIZE;
+        for (int nz = Math.max(0, z - 1); nz <= Math.min(RegionWork.SIZE - 1, z + 1); nz++) {
+            for (int nx = Math.max(0, x - 1); nx <= Math.min(RegionWork.SIZE - 1, x + 1); nx++) {
+                int i = work.index(nx, nz);
+                // Coastal first: inland strength also holds the mountains, inside the region only
+                if (work.coastal[i] && work.cliff[i] > 0 && touchesWater(work, nx, nz)) return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether water lies straight next to a cell. */
+    private static boolean touchesWater(RegionWork work, int x, int z) {
+        return x > 0 && !work.land[work.index(x - 1, z)]
+            || x < RegionWork.SIZE - 1 && !work.land[work.index(x + 1, z)]
+            || z > 0 && !work.land[work.index(x, z - 1)]
+            || z < RegionWork.SIZE - 1 && !work.land[work.index(x, z + 1)];
     }
 
     private static int toSteps(double metres) { return (int) Math.round(metres * SHELF_STEPS); }

@@ -6,12 +6,12 @@ package Ross.Modules.world.region;
  *
  * <p>{@code x} and {@code z} are always world positions in metres.
  */
-final class LandRules {
+public final class LandRules {
 
     /** Raw layers, for rules that belong to a single pass. */
     final HashNoise noise;
 
-    LandRules(HashNoise noise) {
+    public LandRules(HashNoise noise) {
         this.noise = noise;
     }
 
@@ -47,7 +47,7 @@ final class LandRules {
     }
 
     /** 0 to 1: how much of a mountain this is. */
-    double mountain(double x, double z, double shoreIn) {
+    public double mountain(double x, double z, double shoreIn) {
         if (shoreIn <= 450) return 0;
         double peaks = 0.85 * noise.at(NoiseLayer.MOUNTAIN, x, z)
                      + 0.2  * noise.at(NoiseLayer.ROCK, x, z)
@@ -81,15 +81,15 @@ final class LandRules {
         return jungle < 0.8 ? Biome.LIGHT_CANOPY : Biome.DENSE_JUNGLE;
     }
 
-    // ---- Maths shared by the passes ---------------------------------------
+    // ---- Maths shared with the surface ------------------------------------
 
     /** The spec's {@code ss(a, b, x)}: 0 below a, 1 above b, smooth between. */
-    static double smoothstep(double a, double b, double x) {
+    public static double smoothstep(double a, double b, double x) {
         double t = clamp((x - a) / (b - a), 0, 1);
         return t * t * (3 - 2 * t);
     }
 
-    static double clamp(double v, double min, double max) {
+    public static double clamp(double v, double min, double max) {
         return Math.max(min, Math.min(max, v));
     }
 }

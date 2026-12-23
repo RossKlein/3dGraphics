@@ -151,49 +151,18 @@ final class GridDistance {
     }
 
     /**
-     * Smooths {@code values} over the cells where {@code mask} is true, with weights falling off linearly to zero just
-     * beyond {@code radius} cells in x and in z. Cells outside the mask are neither read nor written.
+     * Averages over the square reaching {@code radius} cells to each side, then does so again, and rounds. Cells
+     * outside the grid count as zero, so values within {@code 2 * radius} of the edge are too low. The largest value
+     * times the fourth power of the square's width must fit in an {@code int}.
      */
-    static int[] smooth(int[] values, boolean[] mask, int size, int radius) {
-        // Along x first: the weighted sum of the masked values and of their weights, for every cell
-        long[] rowSum = new long[size * size];
-        long[] rowWeight = new long[size * size];
-        for (int z = 0; z < size; z++) {
-            for (int x = 0; x < size; x++) {
-                long sum = 0;
-                long weight = 0;
-                for (int n = Math.max(0, x - radius); n <= Math.min(size - 1, x + radius); n++) {
-                    if (!mask[z * size + n]) continue;
-                    int w = radius + 1 - Math.abs(n - x);
-                    sum += (long) w * values[z * size + n];
-                    weight += w;
-                }
-                rowSum[z * size + x] = sum;
-                rowWeight[z * size + x] = weight;
-            }
-        }
-
-        // Then along z, a whole row at a time; dividing only at the end keeps it exact
-        int[] result = new int[size * size];
-        long[] sum = new long[size];
-        long[] weight = new long[size];
-        for (int z = 0; z < size; z++) {
-            Arrays.fill(sum, 0);
-            Arrays.fill(weight, 0);
-            for (int n = Math.max(0, z - radius); n <= Math.min(size - 1, z + radius); n++) {
-                int w = radius + 1 - Math.abs(n - z);
-                for (int x = 0; x < size; x++) {
-                    sum[x] += w * rowSum[n * size + x];
-                    weight[x] += w * rowWeight[n * size + x];
-                }
-            }
-            for (int x = 0; x < size; x++) {
-                if (mask[z * size + x]) {
-                    result[z * size + x] = (int) Math.floorDiv(2 * sum[x] + weight[x], 2 * weight[x]);
-                }
-            }
-        }
-        return result;
+    static int[] smooth(int[] values, int size, int radius) {
+        // The boxes are separable and nothing is divided until the end, so their order does not matter
+        int[] sums = sumAlongZ(sumAlongZ(sumAlongX(sumAlongX(values, size, radius), size, radius), size, radius),
+                size, radius);
+        int width = 2 * radius + 1;
+        int weight = width * width * width * width;
+        for (int i = 0; i < sums.length; i++) sums[i] = (sums[i] + weight / 2) / weight;
+        return sums;
     }
 
     // ---- Helpers ----------------------------------------------------------
@@ -223,6 +192,41 @@ final class GridDistance {
             }
         }
         return row;
+    }
+
+    /** For every cell, the sum of the values up to {@code radius} cells away in its row. */
+    private static int[] sumAlongX(int[] values, int size, int radius) {
+        int[] result = new int[size * size];
+        for (int z = 0; z < size; z++) {
+            int row = z * size;
+            int sum = 0;
+            for (int x = 0; x < Math.min(size, radius); x++) sum += values[row + x];
+            for (int x = 0; x < size; x++) {
+                if (x + radius < size) sum += values[row + x + radius];
+                if (x - radius > 0) sum -= values[row + x - radius - 1];
+                result[row + x] = sum;
+            }
+        }
+        return result;
+    }
+
+    /** As {@link #sumAlongX} for columns, a whole row at a time to stay in the cache. */
+    private static int[] sumAlongZ(int[] values, int size, int radius) {
+        int[] result = new int[size * size];
+        int[] sum = new int[size];
+        for (int z = 0; z < Math.min(size, radius); z++) {
+            for (int x = 0; x < size; x++) sum[x] += values[z * size + x];
+        }
+        for (int z = 0; z < size; z++) {
+            if (z + radius < size) {
+                for (int x = 0; x < size; x++) sum[x] += values[(z + radius) * size + x];
+            }
+            if (z - radius > 0) {
+                for (int x = 0; x < size; x++) sum[x] -= values[(z - radius - 1) * size + x];
+            }
+            System.arraycopy(sum, 0, result, z * size, size);
+        }
+        return result;
     }
 
     private static void push(int[][] bucket, int[] count, int slot, int cell) {
