@@ -12,7 +12,7 @@ public class Engine {
     protected Runnable updateLoop(JobModule jobModule) {
         return () -> {
 
-            final long TIME_PER_TICK = (long) (1e9 / Settings.maxTPS);
+            final long TIME_PER_TICK = (long) (1e9 / jobModule.config.ticksPerSecond());
             long lastTime, thisTime, elapsedTime, sleepTime = 0;
             double deltaTime;
             lastTime = System.nanoTime();
@@ -34,7 +34,7 @@ public class Engine {
     }
     protected void renderLoop(JobModule jobModule) {
 
-        final long TIME_PER_TICK = (long) (1e9 / Settings.maxFPS);
+        final long TIME_PER_TICK = (long) (1e9 / jobModule.settings.maxFps());
         long lastTime, thisTime, elapsedTime, sleepTime = 0;
         double deltaTime;
         lastTime = System.nanoTime();

@@ -15,8 +15,8 @@ import Ross.Modules.JobModule;
  *
  * Typical startup in Main:
  * <pre>{@code
- * LayerManager lm = new LayerManager();
- * GameState    gs = new GameState();
+ * GameState    gs = new GameState(SceneConfig.OVERWORLD);
+ * LayerManager lm = new LayerManager(SceneConfig.OVERWORLD, gs);
  * Scenes.loadMainMenu(lm, jobs);
  * jobModule.start(lm);
  * }</pre>

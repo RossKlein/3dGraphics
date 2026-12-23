@@ -2,7 +2,7 @@ package Ross.Instance;
 
 import Ross.Modules.Job;
 import Ross.Modules.JobModule;
-import Ross.Modules.Settings;
+import Ross.Modules.config.SceneConfig;
 import Ross.Modules.math.Vec3f;
 import Ross.Modules.scene.BaseLayer;
 import Ross.Modules.scene.GameState;
@@ -52,6 +52,7 @@ public class TerrainLayer extends BaseLayer {
 
     private static final String TEX_ROOT = "/test/GroundSand005/GroundSand005_";
 
+    private final SceneConfig        config;
     private final GameState          state;
     private final HeightmapGenerator gen;
 
@@ -60,9 +61,10 @@ public class TerrainLayer extends BaseLayer {
     private int sandColTex, sandNrmTex, sandAoTex;
     private boolean glReady = false;
 
-    public TerrainLayer(GameState state, long worldSeed) {
-        this.state = state;
-        this.gen   = new HeightmapGenerator(worldSeed);
+    public TerrainLayer(SceneConfig config, GameState state) {
+        this.config = config;
+        this.state  = state;
+        this.gen    = new HeightmapGenerator(config);
     }
 
     // ---- Layer identity ---------------------------------------------------
@@ -116,7 +118,7 @@ public class TerrainLayer extends BaseLayer {
         glEnable(GL_DEPTH_TEST);
         glDepthMask(true);
 
-        if (Settings.wireframe) {
+        if (jobs.settings.wireframe()) {
             glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
         }
 
@@ -131,7 +133,7 @@ public class TerrainLayer extends BaseLayer {
                 0.3f
         ).normalize();
         shader.loadSunDir(sunDir);
-        shader.loadHaze((float) state.timeOfDay, 1500f, 0.005f);
+        shader.loadHaze((float) state.timeOfDay, config.hazeStart(), config.hazeDensity());
 
         // Bind shared PBR textures (units 1-3) once for all rings
         GL13.glActiveTexture(GL13.GL_TEXTURE1);
@@ -158,7 +160,7 @@ public class TerrainLayer extends BaseLayer {
 
         shader.stopShader();
 
-        if (Settings.wireframe) {
+        if (jobs.settings.wireframe()) {
             glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
         }
 
@@ -169,7 +171,7 @@ public class TerrainLayer extends BaseLayer {
 
     private void initGL() {
         if (glReady) return;
-        shader     = new TerrainShader();
+        shader     = new TerrainShader(config.biomes());
         rings      = new TerrainRing[World.LOD_COUNT];
         for (int lod = 0; lod < World.LOD_COUNT; lod++) {
             rings[lod] = new TerrainRing(lod, gen);

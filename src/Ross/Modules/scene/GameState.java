@@ -1,5 +1,6 @@
 package Ross.Modules.scene;
 
+import Ross.Modules.config.SceneConfig;
 import Ross.Modules.math.Vec3f;
 
 /**
@@ -33,7 +34,7 @@ public class GameState {
     // ---- Environment --------------------------------------------------------
     // Written by WorldLayer. Read by sky, haze, and atmosphere shaders.
 
-    public volatile float  timeOfDay    = 0.25f;       // 0–1: 0=midnight, 0.25=dawn, 0.5=noon
+    public volatile float  timeOfDay;                  // 0–1: 0=midnight, 0.25=dawn, 0.5=noon
     public volatile String currentBiome = "grasslands"; // biome tag for ambient sound / tint
     public volatile float  windStrength = 0.3f;        // 0–1, drives foliage vertex shader
     public volatile float  windAngle    = 0f;          // degrees
@@ -51,4 +52,8 @@ public class GameState {
     public volatile float sunColorR = 1.0f;
     public volatile float sunColorG = 0.97f;
     public volatile float sunColorB = 0.80f;
+
+    public GameState(SceneConfig config) {
+        timeOfDay = config.timeOfDay();
+    }
 }

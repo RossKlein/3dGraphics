@@ -1,5 +1,8 @@
 package Ross.Modules;
 
+import Ross.Modules.config.EngineConfig;
+import Ross.Modules.config.SceneConfig;
+import Ross.Modules.config.UserSettings;
 import Ross.Modules.input.InputHandler;
 import Ross.Modules.math.*;
 import Ross.Modules.models.Model;
@@ -24,7 +27,8 @@ public class JobModule {
     public Engine engine;
     public InputHandler inputHandler;
     public Time time;
-    public static int WORKERS = 3, MAX_STREAMING = 2;
+    public final EngineConfig config;
+    public final UserSettings settings;
     /** Runs every job of the engine except those returned by render(). */
     public final JobScheduler scheduler;
     volatile public Mat4f modelview;
@@ -36,6 +40,8 @@ public class JobModule {
     private Utils utils;
     Vec3f zero_one_zero;
     Vec3f none_zero_zero;
+    /** Set by start() before the update thread, which builds the projection from it, exists. */
+    private float nearPlane;
 
     //things that are shared across threads and used in jobs
     volatile public Quaternion rotationctrl;
@@ -89,13 +95,14 @@ public class JobModule {
 
     public Renderer renderer;
 
-    public JobModule() {
+    public JobModule(EngineConfig config, UserSettings settings) {
+        this.config = config;
+        this.settings = settings;
         time = new Time();
-        window = new Window(this);
-        window.setSize(Settings.width, Settings.height);
+        window = new Window(this, settings);
         engine = new Engine(this);
         inputHandler = new InputHandler();
-        scheduler = new JobScheduler(WORKERS, MAX_STREAMING);
+        scheduler = new JobScheduler(config.workers(), config.maxStreamingJobs());
         camera = new Camera();
         camera.rotate(0, 0, 0);
         target = zdir =  new Vec3f(0, 0, -1);
@@ -114,9 +121,11 @@ public class JobModule {
         window.create(0);
         inputHandler.registerInputHandler( window.getWindowId());
         inputHandler.setCursorPos(0,0);
-        renderer = new Renderer();
+        renderer = new Renderer(settings.wireframe());
         utils.setInputHandler(inputHandler);
-        utils.fov = 70;
+        utils.fov = settings.fov();
+        fov = settings.fov();
+        nearPlane = SceneConfig.OVERWORLD.nearPlane();
 
         this.currentScene = currentscene;
         Thread updateThread = new Thread(engine.updateLoop(this));
@@ -144,8 +153,8 @@ public class JobModule {
      *
      * Push your initial layers via {@link Ross.Modules.scene.Scenes} before calling this:
      * <pre>{@code
-     * LayerManager lm = new LayerManager();
-     * GameState    gs = new GameState();
+     * GameState    gs = new GameState(SceneConfig.OVERWORLD);
+     * LayerManager lm = new LayerManager(SceneConfig.OVERWORLD, gs);
      * Scenes.loadMainMenu(lm, taskmaster);
      * taskmaster.start(lm);
      * }</pre>
@@ -156,10 +165,11 @@ public class JobModule {
         window.create(0);
         inputHandler.registerInputHandler(window.getWindowId());
         inputHandler.setCursorPos(0, 0);
-        renderer = new Renderer();
+        renderer = new Renderer(settings.wireframe());
         utils.setInputHandler(inputHandler);
-        utils.fov = 70;
-        fov = 70;  // default so the camera projection is valid from frame 1
+        utils.fov = settings.fov();
+        fov = settings.fov();  // so the camera projection is valid from frame 1
+        nearPlane = lm.getConfig().nearPlane();
 
         // Run all CPU-only onPush() jobs (file I/O, data parsing) and wait for
         // them to finish before entering the render loop.  These jobs were
@@ -261,7 +271,7 @@ public class JobModule {
     }
 
     private void updateMatrices() {
-        perspective = perspective.projection(fov, (float) Settings.width/(float)Settings.height, 0.01f, -1000);
+        perspective = perspective.projection(fov, (float) window.getW()/(float)window.getH(), nearPlane, -1000);
 
         modelview = rotation.toMatrix();
     }
@@ -282,19 +292,11 @@ public class JobModule {
         scheduler.runAndWait(jobs);
     }
 
-    /**
-     * Maximum milliseconds to spend draining GL-upload jobs per frame.
-     * Keeps frame hitches bounded even when many chunks finish simultaneously.
-     * At 100 FPS the total frame budget is 10 ms; we reserve 2 ms for uploads
-     * so the scene still renders at full rate during heavy loading.
-     */
-    public static final double GL_UPLOAD_BUDGET_MS = 2.0;
-
     public void renderJobs(double deltaTime) {
         JobProfiler.markFrame("FRAME START", System.nanoTime(), "Frame");
 
         // Bounded so a burst of pending uploads cannot stall the whole frame.
-        scheduler.drainGl(GL_UPLOAD_BUDGET_MS);
+        scheduler.drainGl(config.glUploadBudgetMs());
 
         utils.setGameInputEnabled(!paused);
         utils.updateInput();

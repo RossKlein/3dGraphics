@@ -36,7 +36,7 @@ public final class LODSelector {
      *   lod 1 :  (2·6+1)²  − (2·3+1)²           =  120
      *   lod 2 :  (2·10+1)² − (2·6+1)²           =  272
      *   lod 3 :  (2·15+1)² − (2·10+1)²          =  520
-     *   lod 4 :  (2·24+1)² − (2·15+1)²          = 1440
+     *   lod 4 :  (2·64+1)² − (2·15+1)²          = 15680
      * </pre>
      */
     public static int chunkCountForLod(int lod) {

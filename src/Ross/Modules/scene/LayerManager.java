@@ -2,7 +2,7 @@ package Ross.Modules.scene;
 
 import Ross.Modules.Job;
 import Ross.Modules.JobModule;
-import Ross.Modules.Settings;
+import Ross.Modules.config.SceneConfig;
 
 import static org.lwjgl.opengl.GL33.*;
 
@@ -26,7 +26,8 @@ import java.util.List;
  *
  * Usage:
  * <pre>{@code
- * LayerManager lm = new LayerManager();
+ * GameState    gameState = new GameState(SceneConfig.OVERWORLD);
+ * LayerManager lm        = new LayerManager(SceneConfig.OVERWORLD, gameState);
  * Scenes.loadGameplay(lm, jobs, gameState);   // pushes initial layers
  * jobModule.start(lm);                         // enters engine loop
  * }</pre>
@@ -40,6 +41,19 @@ public class LayerManager {
     private ScreenTarget     screenTarget;
     private PostProcessChain postProcessChain;
     private boolean          initialized = false;
+
+    private final SceneConfig config;
+    private final GameState   state;
+
+    public LayerManager(SceneConfig config, GameState state) {
+        this.config = config;
+        this.state  = state;
+    }
+
+    /** The configuration of the world these layers draw. */
+    public SceneConfig getConfig() {
+        return config;
+    }
 
     // ---- Layer stack management --------------------------------------------
 
@@ -113,7 +127,7 @@ public class LayerManager {
      * (e.g. precomputing data for the next frame).
      */
     public List<Job> renderFrame(JobModule jobs, double dt) {
-        ensureInitialized();
+        ensureInitialized(jobs);
 
         List<Job> extraJobs = new ArrayList<>();
 
@@ -181,10 +195,10 @@ public class LayerManager {
      * Creates GL resources on the first render frame.
      * Cannot be done in the constructor because the GL context may not exist yet.
      */
-    private void ensureInitialized() {
+    private void ensureInitialized(JobModule jobs) {
         if (initialized) return;
-        int w = Settings.width;
-        int h = Settings.height;
+        int w = jobs.getWindow().getW();
+        int h = jobs.getWindow().getH();
         worldFBO         = new Framebuffer(w, h);
         screenTarget     = new ScreenTarget(w, h);
         postProcessChain = new PostProcessChain();

@@ -43,14 +43,14 @@ public class testscene implements Scene {
             modelm = modelm.dot(modelm.translation(module.position.x(), module.position.y(), module.position.z()), modelm.dot(module.rotationctrl.toMatrix(), modelm.translation(0,0,0)));
             if(module.inputHandler.isKeyDown(GLFW.GLFW_KEY_ENTER)){
                 events = JobProfiler.getFlamegraphEvents();
-                builder = new FlamegraphBuilder(events, Settings.width);
+                builder = new FlamegraphBuilder(events, module.window.getW());
                 rects = builder.build(events);
                 enterdown = true;
             }
             if(module.inputHandler.isKeyDown(GLFW.GLFW_KEY_BACKSPACE)){
                 JobProfiler.reset();
                 events = new ArrayList<>();
-                builder = new FlamegraphBuilder(events, Settings.width);
+                builder = new FlamegraphBuilder(events, module.window.getW());
                 rects = builder.build(events);
                 enterdown = true;
 
@@ -95,7 +95,7 @@ public class testscene implements Scene {
         // 2. Render Flamegraph Overlay
 
         // Create orthographic projection matrix
-        Mat4f ortho = new Mat4f().orthographic(0, Settings.width, Settings.height, 0, -1, 1);
+        Mat4f ortho = new Mat4f().orthographic(0, module.window.getW(), module.window.getH(), 0, -1, 1);
 
         module.renderer.loadMatrix(new Mat4f().identity(), "m", false, 0);
         module.renderer.loadMatrix(new Mat4f().identity(), "v", false, 1);

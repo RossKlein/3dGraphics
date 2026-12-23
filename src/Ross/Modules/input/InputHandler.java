@@ -1,6 +1,5 @@
 package Ross.Modules.input;
 
-import Ross.Modules.Settings;
 import org.lwjgl.glfw.*;
 
 import static org.lwjgl.opengl.GL11.glViewport;

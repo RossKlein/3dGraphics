@@ -24,10 +24,10 @@ public class Renderer {
     private Vec3f light;
     ArrayList<MatrixBinding> matrixBindings;
 
-    public Renderer() {
+    public Renderer(boolean wireframe) {
         staticShader = new StaticShader();
 
-        modelRenderer = new ModelRenderer();
+        modelRenderer = new ModelRenderer(wireframe);
 //        matrixName = new String[6];
 //        matrix = new Mat4f[6]; //arbitrarily making this object hold 6 arrays and their names
         matrix = new ArrayList<>();

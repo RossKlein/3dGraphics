@@ -1,15 +1,16 @@
 package Ross.Modules.models;
 
 
-import Ross.Modules.Settings;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL20;
 
 public class ModelRenderer {
 
-    public ModelRenderer() {
+    private final boolean wireframe;
 
+    public ModelRenderer(boolean wireframe) {
+        this.wireframe = wireframe;
     }
 
     public void render( Model model) {
@@ -32,7 +33,7 @@ public class ModelRenderer {
         GL20.glEnableVertexAttribArray(2);
     }
     private void renderModel(Model model) {
-        if(Settings.wireframe){
+        if(wireframe){
             GL11.glPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_LINE);
         }
 
@@ -56,7 +57,7 @@ public class ModelRenderer {
         texturedModel.getTexture().bind();
     }
     private void renderTexturedModel(TexturedModel texturedModel) {
-        if(Settings.wireframe){
+        if(wireframe){
             GL11.glPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_LINE);
         }
         GL11.glDrawElements( GL11.GL_TRIANGLES, texturedModel.getVertexCount(), GL11.GL_UNSIGNED_INT, 0);

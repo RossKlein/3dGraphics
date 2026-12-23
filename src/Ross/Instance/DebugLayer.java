@@ -3,7 +3,6 @@ package Ross.Instance;
 import Ross.Modules.Job;
 import Ross.Modules.JobModule;
 import Ross.Modules.JobProfiler;
-import Ross.Modules.Settings;
 import Ross.Modules.flamegraph.FlameRect;
 import Ross.Modules.flamegraph.FlamegraphBuilder;
 import Ross.Modules.math.Mat4f;
@@ -84,7 +83,7 @@ public class DebugLayer extends BaseLayer {
             if (enterDown) {
                 // Refresh the visual overlay from the normal ring buffer each tick.
                 List<JobProfiler.FlameEvent> ring = JobProfiler.getFlamegraphEvents();
-                FlamegraphBuilder builder = new FlamegraphBuilder(ring, Settings.width);
+                FlamegraphBuilder builder = new FlamegraphBuilder(ring, jobs.window.getW());
                 pendingRects = builder.build(ring);
             } else if (wasEnterDown) {
                 // Key just released — stop capture and write the full buffer once.

@@ -20,29 +20,31 @@ public final class World {
 
     /**
      * Number of vertices along one side of a full-resolution (LOD 0) chunk.
-     * Quads = HEIGHTMAP_SIZE - 1 = 64.
-     * At CHUNK_SIZE=64 each LOD-0 quad covers 64/64 = 1 world unit.
+     * One quad per world unit, so there is one vertex more than CHUNK_SIZE.
      */
-    public static final int HEIGHTMAP_SIZE = 65;
+    public static final int HEIGHTMAP_SIZE = (int) CHUNK_SIZE + 1;
 
     /** Number of LOD levels pre-generated per chunk (0 = full, 4 = coarsest). */
     public static final int LOD_COUNT = 5;
 
     /**
-     * Vertex count along one side for each LOD level.
+     * Vertex count along one side for each LOD level; each level has half the
+     * quads of the one before.
      * LOD 0 = 65, LOD 1 = 33, LOD 2 = 17, LOD 3 = 9, LOD 4 = 5.
      */
-    public static final int[] LOD_GRID_SIZES = { 65, 33, 17, 9, 5 };
+    public static final int[] LOD_GRID_SIZES = new int[LOD_COUNT];
 
     // ---- Geometry clipmap constants ---------------------------------------
 
     /**
-     * Quads per side of each clipmap ring. RING_VERTS = RING_QUADS + 1 = 256
+     * Vertices per side of each clipmap ring, and the size of its GPU texture
      * (power of 2 — allows fast toroidal wrap via bitwise AND in the shader).
-     * Each ring's GPU texture is RING_VERTS × RING_VERTS.
      */
-    public static final int RING_QUADS = 255;
-    public static final int RING_VERTS = 256;   // texture size per ring
+    public static final int RING_VERTS = 256;
+    public static final int RING_QUADS = RING_VERTS - 1;
+
+    /** How far ring skirts hang below their edge, in cells of that ring. */
+    public static final float RING_SKIRT_STEPS = 4f;
 
     /**
      * World units per cell for each clipmap LOD level.
@@ -53,25 +55,22 @@ public final class World {
      *   LOD 3: 255 ×  8 = 2040 units (~32 chunks)
      *   LOD 4: 255 × 16 = 4080 units (~64 chunks)
      */
-    public static final int[] LOD_STEP = { 1, 2, 4, 8, 16 };
+    public static final int[] LOD_STEP = new int[LOD_COUNT];
+
+    static {
+        for (int lod = 0; lod < LOD_COUNT; lod++) {
+            LOD_STEP[lod]       = 1 << lod;
+            LOD_GRID_SIZES[lod] = ((HEIGHTMAP_SIZE - 1) >> lod) + 1;
+        }
+    }
 
     // ---- Load radii (in chunk units) -------------------------------------
 
     /** Start generating any chunk within this many chunks of the camera.
-     *  (2r+1)² chunks are loaded simultaneously — 16 = 1089, 24 = 2401, 32 = 4225.
-     *  Each chunk uses ~350 KB GPU memory; at r=24 that is ~840 MB.
-     *  With CHUNK_SIZE=128 this covers 24×128=3072 world units in each direction. */
+     *  (2r+1)² chunks are loaded simultaneously — at r=64 that is 16641.
+     *  With CHUNK_SIZE=64 this covers 64×64=4096 world units in each direction. */
     public static final int LOAD_RADIUS   = 64;
 
     /** Unload any chunk further than this from the camera. */
     public static final int UNLOAD_RADIUS = 80;
-
-    // ---- Sea level and biome thresholds (world units) --------------------
-
-    public static final float SEA_LEVEL      =    0f;
-    public static final float BEACH_LINE     =   20f;
-    public static final float HILL_LINE      =  250f;
-    public static final float MOUNTAIN_LINE  =  600f;
-    public static final float ALPINE_LINE    =  900f;
-    public static final float SNOW_LINE      =  800f;
 }

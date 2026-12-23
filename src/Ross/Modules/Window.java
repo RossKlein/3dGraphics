@@ -1,5 +1,6 @@
 package Ross.Modules;
 
+import Ross.Modules.config.UserSettings;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.glfw.GLFWFramebufferSizeCallback;
 import org.lwjgl.glfw.GLFWVidMode;
@@ -22,22 +23,23 @@ public class Window {
     private long windowId;
     private String title;
     private int x, y;
-    private int w, h;
+    /** Written by the resize callback on the render thread, read by the update thread too. */
+    private volatile int w, h;
     private int resizable;
     private long fullscreen;
     private int vSync;
 
-    public Window(JobModule taskModule) {
+    public Window(JobModule taskModule, UserSettings settings) {
         this.jobModule = taskModule;
         windowId = 0;
         title = "Window";
         x = -1;
         y = -1;
-        w = 1000;
-        h = 1000;
+        w = settings.windowWidth();
+        h = settings.windowHeight();
         resizable = GLFW_TRUE;
         fullscreen = 0;
-        vSync = Settings.vsync;
+        vSync = settings.vsync() ? GLFW_TRUE : GLFW.GLFW_FALSE;
         taskModule.setWindow(this);
     }
 
@@ -111,8 +113,6 @@ public class Window {
     public void setSize(int w, int h) {
         this.w = w;
         this.h = h;
-        Settings.height = h;
-        Settings.width = w;
         if (windowId != 0) {
             GLFW.glfwSetWindowSize(windowId, w, h);
         }
@@ -221,8 +221,6 @@ public class Window {
                     return;
                 }
                 glViewport(0, 0, width, height);
-                Settings.width = width;
-                Settings.height = height;
                 Window.this.w = width;
                 Window.this.h = height;
                 jobModule.onFramebufferResized(width, height);

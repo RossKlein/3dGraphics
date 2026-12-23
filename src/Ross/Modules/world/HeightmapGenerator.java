@@ -1,5 +1,7 @@
 package Ross.Modules.world;
 
+import Ross.Modules.config.SceneConfig;
+
 import java.util.Random;
 
 /**
@@ -28,7 +30,7 @@ import java.util.Random;
  *
  * <h3>Usage</h3>
  * <pre>{@code
- * HeightmapGenerator gen = new HeightmapGenerator(worldSeed);
+ * HeightmapGenerator gen = new HeightmapGenerator(SceneConfig.OVERWORLD);
  *
  * // Generate full-resolution heightmap for chunk (cx, cz):
  * float[][] heights  = gen.generateHeightmap(cx, cz);
@@ -43,10 +45,14 @@ public final class HeightmapGenerator {
 
     private final PerlinNoise heightNoise;
     private final PerlinNoise humidityNoise;
+    private final float       seaLevel;
+    private final float       beachLine;
 
-    public HeightmapGenerator(long worldSeed) {
-        heightNoise   = new PerlinNoise(worldSeed);
-        humidityNoise = new PerlinNoise(worldSeed ^ 0xDEADBEEFCAFEBABEL);
+    public HeightmapGenerator(SceneConfig config) {
+        heightNoise   = new PerlinNoise(config.seed());
+        humidityNoise = new PerlinNoise(config.seed() ^ 0xDEADBEEFCAFEBABEL);
+        seaLevel      = config.biomes().seaLevel();
+        beachLine     = config.biomes().beachLine();
     }
 
     // ---- Public API -------------------------------------------------------
@@ -129,17 +135,17 @@ public final class HeightmapGenerator {
             float oceanDepth = -coastDist;
             float shelfT = clamp01(oceanDepth / 220f);
             float depthSlope = lerp(0.08f, 0.18f, shelfT) * lerp(0.9f, 1.25f, cliffness);
-            coastalBase = World.SEA_LEVEL - oceanDepth * depthSlope;
+            coastalBase = seaLevel - oceanDepth * depthSlope;
         } else if (coastDist < beachWidth) {
             // Beach band: broad on soft coasts, narrow on cliff coasts.
             float t = coastDist / Math.max(1f, beachWidth);
-            coastalBase = lerp(World.SEA_LEVEL + 0.5f, World.BEACH_LINE, smooth01(t));
+            coastalBase = lerp(seaLevel + 0.5f, beachLine, smooth01(t));
         } else {
             // Inland rise from beach line with profile controlled by cliffness/uplift.
             float inland = coastDist - beachWidth;
             float rise = inland * lerp(0.05f, 0.28f, cliffness) * lerp(0.80f, 1.35f, uplift);
             float envelope = (float) Math.pow(Math.max(0f, inland / 260f), 0.65f) * 65f * cliffness;
-            coastalBase = World.BEACH_LINE + rise + envelope;
+            coastalBase = beachLine + rise + envelope;
         }
 
         // ---- Stage 3: inland macro relief ---------------------------------
