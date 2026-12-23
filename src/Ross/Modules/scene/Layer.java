@@ -47,7 +47,7 @@ public interface Layer {
      * guard — the same pattern used by {@link LayerManager} and ControlsHudLayer.
      *
      * Return any CPU-only initialization jobs (asset file I/O, procedural data
-     * generation, etc.). These will be submitted to the thread pool.
+     * generation, etc.). These will be submitted to the job scheduler.
      */
     List<Job> onPush(JobModule jobs);
 
@@ -59,7 +59,7 @@ public interface Layer {
 
     /**
      * Called each update tick when state == ACTIVE.
-     * Returns jobs to submit to the update thread pool.
+     * Returns jobs for the scheduler to run within this tick.
      */
     List<Job> update(JobModule jobs);
 
