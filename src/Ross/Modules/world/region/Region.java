@@ -1,0 +1,87 @@
+package Ross.Modules.world.region;
+
+/**
+ * What the terrain is over one square of {@link RegionCoord#CELLS} cells a side: the input to detail tiles, and coarse
+ * enough to draw distant ground from directly. Immutable, so any thread may read it.
+ *
+ * <p>Cells are addressed by column and row within the region. Biomes are categories: never average them.
+ */
+public final class Region {
+
+    /** The coastal cliff meets the water. */
+    public static final int SEA_CLIFF = 1;
+    /** The coastal cliff stands behind the beach. */
+    public static final int BEACH_CLIFF = 2;
+    /** Cliff strength here shapes mountains and inland cliffs. */
+    public static final int INLAND_CLIFF = 4;
+    /** Coral grows here, up to within 2 m of the surface; {@link #depth} is the sea floor without it. */
+    public static final int CORAL = 8;
+
+    /** Steps per metre of the stored heights and depths. */
+    private static final float HEIGHT_STEPS = 64f;
+    /** Steps per metre of the stored shore distance. */
+    private static final float SHORE_STEPS = 8f;
+
+    private static final int N = RegionCoord.CELLS;
+
+    /** World cell index of column 0 and of row 0. */
+    public final int firstCellX, firstCellZ;
+
+    private final byte[]  biome    = new byte[N * N];
+    private final byte[]  flags    = new byte[N * N];
+    private final byte[]  cliff    = new byte[N * N];
+    private final byte[]  humidity = new byte[N * N];
+    private final byte[]  wetness  = new byte[N * N];
+    private final short[] height   = new short[N * N];
+    private final short[] depth    = new short[N * N];
+    private final short[] shore    = new short[N * N];
+
+    /** Copies the middle of a finished work area. */
+    Region(RegionWork work) {
+        firstCellX = work.originX + RegionWork.PADDING;
+        firstCellZ = work.originZ + RegionWork.PADDING;
+        for (int z = 0; z < N; z++) {
+            for (int x = 0; x < N; x++) {
+                int to   = z * N + x;
+                int from = work.index(x + RegionWork.PADDING, z + RegionWork.PADDING);
+                biome[to]    = work.biome[from];
+                flags[to]    = work.flags[from];
+                cliff[to]    = toByte(work.cliff[from]);
+                humidity[to] = toByte(work.humidity[from]);
+                wetness[to]  = toByte(work.wetness[from]);
+                height[to]   = (short) Math.round(work.height[from] * HEIGHT_STEPS);
+                depth[to]    = (short) Math.round(work.depth[from] * HEIGHT_STEPS);
+                shore[to]    = (short) Math.round((work.land[from] ? work.shore[from] : -work.shore[from]) * SHORE_STEPS);
+            }
+        }
+    }
+
+    public Biome biome(int x, int z) { return Biome.of(biome[index(x, z)]); }
+
+    /** Any of {@link #SEA_CLIFF}, {@link #BEACH_CLIFF}, {@link #INLAND_CLIFF} and {@link #CORAL}. */
+    public int flags(int x, int z) { return flags[index(x, z)]; }
+
+    /** 0 to 1. */
+    public float cliffStrength(int x, int z) { return fromByte(cliff[index(x, z)]); }
+
+    /** 0 to 1. */
+    public float humidity(int x, int z) { return fromByte(humidity[index(x, z)]); }
+
+    /** Humidity including the effect of being inland; 0 to 1. Zero in water. */
+    public float wetness(int x, int z) { return fromByte(wetness[index(x, z)]); }
+
+    /** Rough height in metres above sea level; zero in water. Not the final surface. */
+    public float height(int x, int z) { return (height[index(x, z)] & 0xFFFF) / HEIGHT_STEPS; }
+
+    /** Water depth in metres; zero on land. */
+    public float depth(int x, int z) { return (depth[index(x, z)] & 0xFFFF) / HEIGHT_STEPS; }
+
+    /** Metres to the coastline: positive on land, negative in water, at most {@link RegionWork#MAX_SHORE} either way. */
+    public float shoreDistance(int x, int z) { return shore[index(x, z)] / SHORE_STEPS; }
+
+    private static int index(int x, int z) { return z * N + x; }
+
+    private static byte toByte(float v) { return (byte) Math.round(Math.max(0f, Math.min(1f, v)) * 255f); }
+
+    private static float fromByte(byte b) { return (b & 0xFF) / 255f; }
+}
