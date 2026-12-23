@@ -2,6 +2,7 @@ package Ross.Modules.world.terrain.surface;
 
 import Ross.Modules.Check;
 import Ross.Modules.world.terrain.TerrainPipeline;
+import Ross.Modules.world.terrain.noise.Detail;
 import Ross.Modules.world.terrain.noise.HashNoise;
 import Ross.Modules.world.terrain.noise.RockNoise;
 import Ross.Modules.world.terrain.region.Region;
@@ -11,14 +12,17 @@ import Ross.Modules.world.terrain.region.RegionGenerator;
 import java.util.HashMap;
 import java.util.Map;
 
-/** The two promises of the ground: tiles meet without gaps, and a cliff starts at a hard line. */
+/**
+ * The promises of the ground: tiles of one level meet without gaps, coarse levels keep the height of fine ones, and a
+ * cliff starts at a hard line.
+ */
 public final class SurfaceTest {
 
     private static final long SEED = 7;
     private static final int  SIZE = 64;
 
     public static void main(String[] args) {
-        Check.run("tiles of any position and spacing agree across a region border", 60_000, SurfaceTest::tilesMeet);
+        Check.run("tiles of one spacing agree across a region border, and coarse ones keep the average height", 60_000, SurfaceTest::tilesMeet);
         Check.run("a cliff leaves the ground in front of its foot alone", SurfaceTest::hardFoot);
         Check.finish();
     }
@@ -36,13 +40,28 @@ public final class SurfaceTest {
         double border = RegionCoord.CELLS * (double) RegionCoord.CELL_SIZE;
 
         int rocky = 0;
+        double fine = 0, coarse = 0;
+        int squares = 0;
         for (double z = 0; z < border; z += SIZE) {
             Tile tile = new Tile(surface, regions, border - 32, z, 1);
             for (int colour : tile.colours) if (colour >>> 24 > 0) rocky++;
             tile.mustAgreeWith(new Tile(surface, regions, border - 5, z - 23, 1));
-            tile.mustAgreeWith(new Tile(surface, regions, border - 64, z - 64, 2));
+            // A square along the border that one tile of 8 m covers, and so do 64 tiles of 1 m
+            if (z % (8 * SIZE) == 0) {
+                Tile wide = new Tile(surface, regions, border - 128, z, 4);
+                wide.mustAgreeWith(new Tile(surface, regions, border - 100, z - 92, 4));
+
+                coarse += new Tile(surface, regions, border - 4 * SIZE, z, 8).average();
+                for (int i = 0; i < 64; i++) {
+                    double east = border - 4 * SIZE + i % 8 * SIZE, south = z + i / 8 * SIZE;
+                    fine += new Tile(surface, regions, east, south, 1).average() / 64;
+                }
+                squares++;
+            }
         }
         if (rocky < 1000) throw new AssertionError("hardly any cliff tested: " + rocky + " points");
+        double difference = (coarse - fine) / squares;
+        if (Math.abs(difference) > 1) throw new AssertionError("8 m tiles are off by " + difference + " m on average");
     }
 
     private static final class Tile {
@@ -55,6 +74,12 @@ public final class SurfaceTest {
             this.z = z;
             this.spacing = spacing;
             surface.fill(x, z, spacing, SIZE, regions::get, heights, colours);
+        }
+
+        double average() {
+            double sum = 0;
+            for (float height : heights) sum += height;
+            return sum / heights.length;
         }
 
         void mustAgreeWith(Tile other) {
@@ -74,16 +99,17 @@ public final class SurfaceTest {
     private static void hardFoot() {
         CliffLayer cliff = new CliffLayer(new HashNoise(SEED), new RockNoise(SEED));
         CliffLayer.Shape p = new CliffLayer.Shape();
+        Detail fine = new Detail(1);
         int feet = 0;
         double climbed = 0;
         for (double z = 0; z < 20_000; z += 50) {
             boolean front = false;
             for (double shore = -60; shore < 250; shore++) {
-                cliff.shape(shore, z, shore, 1, p);
+                cliff.shape(shore, z, shore, 1, fine, p);
                 if (p.front && p.rise != 0) throw new AssertionError("raised in front of the foot at " + shore + ", " + z);
                 if (front && !p.front) {
                     feet++;
-                    cliff.shape(shore + 2, z, shore + 2, 1, p);
+                    cliff.shape(shore + 2, z, shore + 2, 1, fine, p);
                     climbed += p.rise;
                 }
                 front = p.front;

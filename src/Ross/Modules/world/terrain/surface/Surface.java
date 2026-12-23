@@ -1,5 +1,6 @@
 package Ross.Modules.world.terrain.surface;
 
+import Ross.Modules.world.terrain.noise.Detail;
 import Ross.Modules.world.terrain.region.Regions;
 
 import java.util.List;
@@ -8,7 +9,8 @@ import java.util.List;
  * The exact ground of a world: height and colour at any point, worked out from the regions around it. Any number of
  * threads may use one at once.
  *
- * <p>A point's height does not depend on the spacing or area it is asked with, so neighbouring tiles always meet.
+ * <p>A point's height does not depend on the area it is asked with, so neighbouring tiles of one level always meet.
+ * It does depend on the spacing: levels differ in how much {@link Detail} they have.
  */
 public final class Surface {
 
@@ -36,7 +38,7 @@ public final class Surface {
      */
     public void fill(double x, double z, double spacing, int size, Regions regions, float[] heights, int[] colours) {
         double far = (size - 1) * spacing;
-        SurfacePoint point = new SurfacePoint();
+        SurfacePoint point = new SurfacePoint(new Detail(spacing));
         point.region = new RegionPatch(regions, x, z, x + far, z + far);
         SurfaceLayer[] steps = layers.toArray(SurfaceLayer[]::new);
 

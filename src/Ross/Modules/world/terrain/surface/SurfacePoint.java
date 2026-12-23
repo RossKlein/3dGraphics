@@ -1,5 +1,6 @@
 package Ross.Modules.world.terrain.surface;
 
+import Ross.Modules.world.terrain.noise.Detail;
 import Ross.Modules.world.terrain.noise.RockNoise;
 
 /** The point the {@link SurfaceLayer}s are working on: where it is, and the ground there so far. One thread only. */
@@ -13,6 +14,8 @@ public final class SurfacePoint {
     double shore;
     /** What the regions say, already moved to this point. */
     RegionPatch region;
+    /** How fine the ground can be at the spacing of these points. */
+    final Detail detail;
 
     // ---- The ground so far ------------------------------------------------
 
@@ -28,7 +31,10 @@ public final class SurfacePoint {
     // ---- Scratch space of single layers -----------------------------------
 
     final CliffLayer.Shape cliff = new CliffLayer.Shape();
-    final RockNoise.Cell cell = new RockNoise.Cell();
+
+    SurfacePoint(Detail detail) {
+        this.detail = detail;
+    }
 
     /** Moves on to another point and forgets the ground of the last one. */
     void moveTo(double x, double z) {

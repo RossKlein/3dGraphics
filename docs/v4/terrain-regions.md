@@ -81,7 +81,28 @@ Regions are computed separately and must fit together exactly:
 | `CliffLayer` | coastal cliffs, bare rock, fallen boulders |
 | `SoilLayer` | colour, from biome, height and cliffs |
 
-The result does not depend on the tile or the spacing it is asked with, so tiles always meet. `SurfaceTest` checks that.
+Tiles of one level always meet: the result does not depend on which tile asks. `SurfaceTest` checks that.
+
+### Detail per level
+
+Each level computes its own version of the ground, with nothing in it finer than its points can show. A 3 m wall between points 16 m
+apart would be hit or missed by chance, which looks like saw teeth. Smoothing afterwards is too late: the teeth are in the data by then.
+
+`Detail` is made from the spacing, and every noise and layer asks it:
+
+| Question | Answer |
+|---|---|
+| How much of a feature this size still shows? | all of it from 4 points across, nothing below 2 |
+| How wide must a wall be? | at least 2 points |
+| How far does a hard cell border blend? | one point either side; not at all on level 0 |
+| How round is a crest? | about 3 points |
+
+- Whatever fades must fade to its **average**, not to zero, or cliffs and mountains shrink with distance.
+- A new layer has to use `Detail` for anything finer than about 128 m.
+- Physics and placing props must always use level 0. The other levels differ from it by metres near cliffs.
+
+Computing a place once per level costs little: every tile has 64 x 64 points, and each level up covers four times the ground. All levels
+together are at most a third more work than the finest alone.
 
 **Cliffs** (`CliffLayer`) are a line, not a height to blend: 16 m cells would turn a wall into a ramp. Each point gets its distance behind the
 foot of the cliff. In front of it nothing changes; behind it the rock starts at once.

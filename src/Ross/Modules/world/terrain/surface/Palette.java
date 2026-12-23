@@ -7,7 +7,8 @@ final class Palette {
 
     static final int SAND          = 0xE9D6A0;
     static final int WET_SAND      = 0xE4D3A2;
-    static final int CORAL         = 0xC98A78;
+    /** Stronger than it looks in the game: the water over it takes out most of the red. */
+    static final int CORAL         = 0xE97A60;
     static final int ROCKY_BEACH   = 0xA99C86;
     static final int COAST_GRASS   = 0x7DA650;
     static final int DRY_SCRUB     = 0xA98F56;

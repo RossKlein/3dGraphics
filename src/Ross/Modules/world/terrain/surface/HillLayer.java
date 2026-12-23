@@ -29,7 +29,8 @@ public final class HillLayer implements SurfaceLayer {
 
         double roll = smoothstep(60, 260, shore);
         if (roll > 0) {
-            base += roll * (5 * noise.smooth(ROLL, 170, x, z) + 2 * noise.smooth(ROLL_DETAIL, 60, x, z));
+            base += roll * (5 * noise.smooth(ROLL, 170, x, z, point.detail)
+                    + 2 * noise.smooth(ROLL_DETAIL, 60, x, z, point.detail));
         }
         point.height = base;
     }

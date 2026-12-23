@@ -47,6 +47,8 @@ void main() {
     // Where there is rock under the soil, slopes over about 25 degrees show it; elsewhere only over about 50.
     float rockAmount = max(1.0 - smoothstep(0.60, 0.72, smoothN.y),
                            vRock * (1.0 - smoothstep(0.85, 0.97, facetN.y)));
+    // None under water, where it would grey the steep reefs. The foot of a sea cliff just under the surface keeps it.
+    rockAmount *= smoothstep(-2.5, -0.5, vHeight);
 
     float grain = valueNoise(vWorldXZ / 4.0);
 
@@ -64,9 +66,7 @@ void main() {
     vec3 baseColor = mix(soil, rock, rockAmount);
 
     // ---- Lighting -------------------------------------------------------
-    // Far rings have few points on a cliff face, and their facets would show as regular flutes.
-    float crisp   = rockAmount * mix(1.0, 0.35, smoothstep(100.0, 300.0, vDepth));
-    vec3  n       = normalize(mix(smoothN, facetN, crisp));
+    vec3  n       = normalize(mix(smoothN, facetN, rockAmount));
     float ambient = 0.28 + 0.12 * n.y;
     float diffuse = max(dot(n, uSunDir), 0.0) * 0.72;
     vec3  lit     = (ambient + diffuse) * baseColor;

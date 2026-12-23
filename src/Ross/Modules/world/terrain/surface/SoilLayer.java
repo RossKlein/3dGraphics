@@ -33,8 +33,8 @@ public final class SoilLayer implements SurfaceLayer {
         if (wet && !reefDepth) return Palette.WET_SAND;
 
         // Looked up a little to the side, so that biomes do not meet along the cell grid
-        double sx = x + 7 * noise.smooth(SOIL_X, 35, x, z);
-        double sz = z + 7 * noise.smooth(SOIL_Z, 35, x, z);
+        double sx = x + 7 * noise.smooth(SOIL_X, 35, x, z, point.detail);
+        double sz = z + 7 * noise.smooth(SOIL_Z, 35, x, z, point.detail);
         Biome biome = point.region.biomeNear(sx, sz);
         if (wet || biome == Biome.WATER) {
             return reefDepth && (point.region.flagsNear(sx, sz) & Region.CORAL) != 0 ? Palette.CORAL : Palette.WET_SAND;
