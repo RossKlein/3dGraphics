@@ -1,5 +1,9 @@
 # v4 Scene and Layer System
 
+> **Status:** describes the current `Layer` code. [architecture.md](architecture.md) sections 1 to 3 change the direction:
+> scenes become recipes run by a `SceneManager`, and `Layer` splits into `SceneFeature` (update) and `RenderFeature` (GL).
+> The world buffer -> post-process -> screen order stays.
+
 ## Core Concept
 
 The `Layer` replaces `Scene` as the fundamental unit of game logic and rendering. Multiple layers are active simultaneously, each contributing update jobs and render calls every frame.

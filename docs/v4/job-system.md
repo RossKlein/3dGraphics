@@ -1,5 +1,11 @@
 # v4 Job System
 
+> **Status:** priority, cancellation, GL pinning and `dependsOn` now exist in `Job`, `JobQueue` and `JobModule`.
+> The "What's Missing" and "Proposed Extensions" sections are the original design, kept for background.
+> Not built: skipping IDLE jobs when a frame is over budget. **Dependencies have known bugs** (double dispatch, chains
+> stuck after a cancel, running after a failed dependency) and no engine code uses them yet.
+> See [architecture.md](architecture.md) section 4 before relying on `dependsOn`.
+
 ## What v3 Has
 
 - `Job`: abstract unit of work with subtask dependency support (`addSubtask`, `postCode`)

@@ -1,5 +1,11 @@
 # v4 World Generation
 
+> **Status:** the per-chunk mesh design below (chunk lifecycle, per-chunk LOD meshes, upload jobs) is not what renders.
+> Its classes exist (`Chunk`, `ChunkMesh`, `TerrainVboPool`, `LODSelector`) but nothing uses them. Terrain is drawn
+> by a geometry clipmap: `TerrainLayer` and `TerrainRing`. Haze also does not hide LOD changes at current settings.
+> See [architecture.md](architecture.md) sections 5 and 6 for the current state and the tile cache that replaces this.
+> The noise, biome and asset placement ideas here still apply.
+
 ## Design Philosophy
 
 The world is seen from above and at speed. This changes everything about how terrain must be designed:

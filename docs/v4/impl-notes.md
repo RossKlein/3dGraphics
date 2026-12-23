@@ -1,5 +1,8 @@
 # v4 Implementation Notes
 
+> **Status:** the chunk LOD, memory and build-order notes below predate the clipmap terrain.
+> [architecture.md](architecture.md) has the current state and build order.
+
 Engineering observations about the current codebase and what needs to happen before / during
 the terrain chunking work. These are cross-cutting notes that don't fit neatly into the
 feature-specific docs.
@@ -22,67 +25,26 @@ properly disposed during the session are safe to "double-delete" at shutdown.
 
 ---
 
-## Critical Gap: GL-Thread Pinning
+## Job System Gaps
 
-The job system docs describe `glThread = true` on a `Job` to designate it as render-thread-only
-(see [job-system.md](job-system.md)). **This is not implemented yet.**
+GL-thread pinning (`Job.glThread`, `JobModule.glJobs`, 2 ms per frame), priority and `CancelToken` are implemented.
+What remains:
 
-Without it, chunk mesh upload (`ModelBuilder.buildModel()`) cannot safely happen on a worker
-thread — the GL context is not shared. Right now the only safe upload path is inside a layer's
-`render()` call (which runs on the GL thread). The current workaround in `TestWorldLayer` and
-`SkyLayer` is to set a `glReady` flag and do upload inside `render()` when CPU data is ready.
+- Terrain does not use the job system. `TerrainRing` generates noise on the render thread.
+- `dependsOn` has bugs that need fixing before chunk streaming relies on it.
+- Layers still create GL objects lazily in their first `render()` call.
 
-**For chunk streaming to work robustly**, we need to either:
-
-1. **Minimal path**: `LayerManager` drains a small `ConcurrentLinkedQueue<Runnable> glJobs`
-   queue at the top of each render frame. Chunk upload jobs post a lambda to this queue instead
-   of running directly. No changes to `Job`/`JobQueue`. Fast to implement.
-
-2. **Full path**: Add `glThread` flag to `Job`, `JobQueue` maintains a separate GL queue, render
-   thread drains it as described in job-system.md.
-
-**Recommendation**: Implement option 1 first (one day of work, unblocks chunking immediately).
-Option 2 is the right end-state but is a larger refactor — do it when priority / cancellation
-are also being added.
+See [architecture.md](architecture.md) section 4.
 
 ---
 
-## Critical Gap: Job Priority + Cancellation
+## The `world/` Package
 
-Without cancellation, if the player moves fast, workers generate meshes for chunks that are
-no longer in range. The mesh still uploads and occupies a VAO slot, but never renders. At
-speed, this wastes all 4 worker threads.
+These classes now exist: `World` (constants only), `Chunk`, `ChunkCoord`, `ChunkMesh`, `HeightmapGenerator`, `BiomeMap`,
+`LODSelector`, `MeshData`, `ChunkSerializer`, `TerrainVboPool` and `TerrainRing`. `AssetPlacer` does not.
 
-Without priority, a chunk 12 tiles away generates before one 1 tile away — the player sees
-blank terrain closest to them.
-
-Both are described in [job-system.md](job-system.md). Neither is implemented.
-
-**Minimum viable for initial terrain**: a `volatile boolean cancelled` field on `Chunk` (not a
-full `CancelToken` class yet). Generation jobs check it. Priority can be approximated by
-submission order (nearest chunks submitted first each `update()` frame).
-
----
-
-## What Doesn't Exist Yet
-
-The `world/` package described in [overview.md](overview.md) is entirely missing:
-
-```
-Ross/Modules/world/
-  World.java              ← chunk map + streaming logic
-  Chunk.java              ← state machine + mesh data + VAOs
-  ChunkCoord.java         ← (cx, cz) integer key, hashable
-  ChunkMesh.java          ← heightmap float[][] → vertices/indices/normals/colors
-  HeightmapGenerator.java ← layered noise → float[][]
-  BiomeMap.java           ← (height, humidity) → Biome enum
-  AssetPlacer.java        ← prop placement per chunk
-  LODSelector.java        ← distance → LOD level int
-  MeshData.java           ← plain holder: float[] verts/normals/colors, int[] indices
-```
-
-`MeshData` doesn't exist anywhere in the codebase but is referenced throughout the docs. It
-should be a simple record/POJO with no logic.
+Only `TerrainRing`, `HeightmapGenerator` and the constants in `World` are used when rendering. The chunk classes are
+not wired in; [architecture.md](architecture.md) section 6 covers which are reused and which are retired.
 
 ---
 

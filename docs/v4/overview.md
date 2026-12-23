@@ -6,6 +6,8 @@ Build a bird flight game: an open world aerial experience driven by procedural t
 
 → See [game-vision.md](game-vision.md) for the full game direction.
 
+→ See [architecture.md](architecture.md) for the module split, frame cycle and build order. It replaces the package layout below.
+
 ---
 
 ## What v3 Gets Right (Keep It)
