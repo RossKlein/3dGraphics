@@ -1,0 +1,34 @@
+package Ross.Modules.scene;
+
+import Ross.Modules.Job;
+import Ross.Modules.render.RenderFeature;
+import Ross.Modules.view.Tick;
+
+import java.util.List;
+
+/**
+ * One addable piece of a world, such as terrain. This is the half without OpenGL; {@link #renderer()} is the other.
+ * All methods are optional. A feature belongs to one {@link Scene} and is never reused.
+ */
+public interface SceneFeature {
+
+    /** A feature that only draws. */
+    static SceneFeature drawing(RenderFeature renderer) {
+        return new SceneFeature() {
+            @Override public RenderFeature renderer() { return renderer; }
+        };
+    }
+
+    /** What draws this feature, or null. Returns the same object every time. */
+    default RenderFeature renderer() { return null; }
+
+    /** Asks for the data the world must have before it is first shown. Called once. */
+    default void load(FeatureLoader loader) { }
+
+    /**
+     * Called every update tick while the world is active, including paused ticks, on the update thread.
+     *
+     * @return work of more than about a millisecond, which the tick waits for; do less than that inline
+     */
+    default List<Job> update(Tick tick) { return List.of(); }
+}

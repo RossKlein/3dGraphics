@@ -3,25 +3,16 @@ package Ross.Modules.scene;
 import Ross.Modules.math.Vec3f;
 
 /**
- * Shared mutable state that crosses layer boundaries.
+ * Planned values shared between features, such as the bird's speed for the HUD. Nothing uses it yet;
+ * docs/v4/flight-physics.md builds on it.
  *
- * Layers cannot hold direct references to each other — for example, HudLayer
- * needs the bird's altitude that WorldLayer computes. GameState is the
- * single agreed-upon place for that cross-layer data.
- *
- * All fields are {@code volatile} to provide the memory barrier between the
- * update thread (writer) and render thread (reader).
- *
- * One GameState instance is created per "gameplay session" and passed to every
- * layer that needs it via their constructor. It lives on the scene, not on
- * JobModule, so it is naturally scoped to the game being played rather than
- * the engine lifetime.
+ * Features do not call each other, so this is the one agreed place for data that crosses between them. All fields are
+ * {@code volatile} because the update thread writes and the render thread reads.
  */
 public class GameState {
 
     // ---- Bird ---------------------------------------------------------------
-    // Written by WorldLayer / FlightPhysics update jobs.
-    // Read by HudLayer, SkyLayer (sun direction relative to bird), ParticleLayer.
+    // Written by the flight feature, read by the HUD, sky and particles.
 
     public volatile Vec3f birdPosition = new Vec3f(0, 100, 0);
     public volatile Vec3f birdVelocity = new Vec3f(0, 0, 0);
@@ -30,7 +21,7 @@ public class GameState {
     public volatile float birdHeading  = 0f;     // degrees, 0 = north, clockwise
 
     // ---- Environment --------------------------------------------------------
-    // Written by WorldLayer. Read by sky, haze, and atmosphere shaders.
+    // Read by the sky, haze and foliage shaders.
 
     public volatile String currentBiome = "grasslands"; // biome tag for ambient sound / tint
     public volatile float  windStrength = 0.3f;        // 0–1, drives foliage vertex shader

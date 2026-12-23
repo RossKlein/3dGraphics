@@ -6,11 +6,11 @@ import Ross.Modules.input.InputState;
 import Ross.Modules.math.Quaternion;
 
 /**
- * The camera and clock of one world, and the frame drawn from them.
+ * The camera and clock of one world, and the frames taken from them.
  *
- * <p>The update thread calls {@link #advance} at the start of each tick and {@link #publish} at its end; the only
- * other {@code publish} allowed is one made before that thread starts. The render thread reads {@link #latest()}.
- * {@link #latest()}, {@link #clock()} and {@link #config()} may be used from any thread.
+ * <p>The update thread calls {@link #advance} at the start of each tick and {@link #snapshot} at its end; the only
+ * other {@code snapshot} allowed is one taken before that thread starts. {@link #clock()} and {@link #config()} may be
+ * used from any thread.
  */
 public final class WorldView {
 
@@ -23,8 +23,6 @@ public final class WorldView {
 
     /** Owned by the update thread. */
     private Camera camera;
-
-    private volatile FrameSnapshot latest;
 
     public WorldView(SceneConfig config, UserSettings settings, MovementController controller) {
         this.config     = config;
@@ -45,12 +43,9 @@ public final class WorldView {
     }
 
     /** @param aspect window width / height */
-    public void publish(float aspect) {
-        latest = FrameSnapshot.of(camera, clock.timeOfDay(), config, aspect);
+    public FrameSnapshot snapshot(float aspect) {
+        return FrameSnapshot.of(camera, clock.timeOfDay(), config, aspect);
     }
-
-    /** The last published frame, or null before the first {@link #publish}. */
-    public FrameSnapshot latest() { return latest; }
 
     public WorldClock clock() { return clock; }
 

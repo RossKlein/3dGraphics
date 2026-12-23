@@ -6,8 +6,8 @@ import Ross.Modules.math.Vec3f;
 import Ross.Modules.math.Vec4f;
 
 /**
- * Everything about one rendered frame that more than one layer needs.  It is
- * captured once per update tick, so every layer draws the same moment even
+ * Everything about one rendered frame that more than one feature needs.  It is
+ * captured once per update tick, so every feature draws the same moment even
  * while the update thread moves the camera or the clock.
  *
  * <p>Shaders see the same values through the uniform block {@code FrameData} in
