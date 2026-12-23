@@ -28,7 +28,8 @@ const int OUTER_BASE = NV * NV;
 
 // ---- Uniforms --------------------------------------------------------
 
-uniform sampler2D heightHumTex;  // RG32F: r = height, g = humidity (NV×NV)
+uniform sampler2D heightTex;     // R32F: metres above sea level (NV×NV)
+uniform sampler2D colourTex;     // RGBA8: rgb = soil, a = rock (NV×NV)
 
 uniform int   texOriginX;        // toroidal column offset: ring ix=0 → texture col texOriginX
 uniform int   texOriginY;        // toroidal row offset:    ring iz=0 → texture row texOriginY
@@ -36,29 +37,33 @@ uniform int   texOriginY;        // toroidal row offset:    ring iz=0 → textur
 uniform vec2  ringCenter;        // camera-relative XZ of ring center
 uniform float ringStep;          // world units per cell
 
-// World step-coordinates of ring cell (ix=0, iz=0) — used for world-stable noise.
+// World step-coordinates of ring cell (ix=0, iz=0) — used for the world position.
 uniform int   ringOriginStepX;
 uniform int   ringOriginStepY;
 
 // ---- Outputs ---------------------------------------------------------
 
-out float vHeight;
-out float vHumidity;
-out vec3  vWorldNormal;
+out vec3  vRelPos;      // camera-relative, world axes
+out vec3  vNormal;      // smooth
+out vec3  vSoil;
+out float vRock;
+out vec2  vWorldXZ;     // metres
+out float vHeight;      // metres above sea level
 out float vDepth;
-out float vNoiseVal;
-out vec2  vWorldStepped;  // absolute world XZ in world units, for texture UV
 
 // ---- Toroidal fetch --------------------------------------------------
 
-// Returns (height, humidity) for ring cell (sx, sz), clamped to ring boundary.
+// Texel of ring cell (sx, sz), clamped to the ring boundary.
 // Clamp prevents incorrect toroidal wrapping when sampling neighbours at the edge.
-vec2 fetchHH(int sx, int sz) {
+ivec2 texel(int sx, int sz) {
     sx = clamp(sx, 0, NQ);
     sz = clamp(sz, 0, NQ);
-    ivec2 tc = ivec2((texOriginX + sx) & (NV - 1),
-                     (texOriginY + sz) & (NV - 1));
-    return texelFetch(heightHumTex, tc, 0).rg;
+    return ivec2((texOriginX + sx) & (NV - 1),
+                 (texOriginY + sz) & (NV - 1));
+}
+
+float fetchHeight(int sx, int sz) {
+    return texelFetch(heightTex, texel(sx, sz), 0).r;
 }
 
 // ---- Main ------------------------------------------------------------
@@ -86,10 +91,9 @@ void main() {
         skirtOffset = ringStep * RING_SKIRT_STEPS;
     }
 
-    // ---- Sample height + humidity ----------------------------------------
-    vec2 hh      = fetchHH(ix, iz);
-    float h      = hh.r;
-    float humidity = hh.g;
+    // ---- Sample height + colour ------------------------------------------
+    float h     = fetchHeight(ix, iz);
+    vec4 ground = texelFetch(colourTex, texel(ix, iz), 0);
 
     // ---- Camera-relative world position ----------------------------------
     float wx = ringCenter.x + float(ix - NV / 2) * ringStep;
@@ -99,29 +103,25 @@ void main() {
     // ---- Normal from central differences (shared by skirt and grid) ------
     // Skirt vertices inherit the normal of their corresponding edge vertex,
     // which is good enough — skirts are only visible at near-zero angles.
-    float hL = fetchHH(ix - 1, iz).r;
-    float hR = fetchHH(ix + 1, iz).r;
-    float hB = fetchHH(ix, iz - 1).r;
-    float hF = fetchHH(ix, iz + 1).r;
+    float hL = fetchHeight(ix - 1, iz);
+    float hR = fetchHeight(ix + 1, iz);
+    float hB = fetchHeight(ix, iz - 1);
+    float hF = fetchHeight(ix, iz + 1);
 
     vec3 tx = vec3(2.0 * ringStep, hR - hL, 0.0);
     vec3 tz = vec3(0.0, hF - hB, 2.0 * ringStep);
     vec3 n  = normalize(cross(tz, tx));
 
-    // ---- World-stable per-vertex noise -----------------------------------
-    int wsX = ringOriginStepX + ix;
-    int wsZ = ringOriginStepY + iz;
-    vNoiseVal = fract(sin(float(wsX) * 127.1 + float(wsZ) * 311.7) * 43758.5453);
-
     // ---- Output ----------------------------------------------------------
     vec4 viewPos = uView * vec4(wx, wy, wz, 1.0);
     gl_Position  = uProjection * viewPos;
 
-    vHeight      = h;
-    vHumidity    = humidity;
-    vWorldNormal = n;
-    vDepth       = length(viewPos.xyz);
-    // World-stable absolute coordinates: (wsX, wsZ) are in step-units,
-    // multiply by ringStep to get world units.  Stable across ring scrolling.
-    vWorldStepped = vec2(float(wsX), float(wsZ)) * ringStep;
+    vRelPos  = vec3(wx, wy, wz);
+    vNormal  = n;
+    vSoil    = ground.rgb;
+    vRock    = ground.a;
+    // From whole steps, so that a point has the same value however the ring has scrolled.
+    vWorldXZ = vec2(ivec2(ringOriginStepX + ix, ringOriginStepY + iz)) * ringStep;
+    vHeight  = h;
+    vDepth   = length(viewPos.xyz);
 }

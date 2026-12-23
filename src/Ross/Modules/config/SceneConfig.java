@@ -21,15 +21,14 @@ public record SceneConfig(
         float      hazeDensity,
         float      nearPlane,
         Vec3f      startPosition,
-        float      flySpeed,
-        BiomeRules biomes) {
+        float      flySpeed) {
 
     public static final SceneConfig OVERWORLD =
-            new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.45f, 1500f, 0.005f, 1f,
-                    new Vec3f(0f, 0f, 30f), 50f, BiomeRules.DEFAULT);
+            new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.45f, 1000f, 0.001f, 1f,
+                    new Vec3f(0f, 0f, 30f), 50f);
 
     /** No haze. {@code flySpeed} is unused: this world is viewed by orbiting. */
     public static final SceneConfig TEAPOT =
             new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.45f, 1500f, 0f, 1f,
-                    new Vec3f(0f, 0f, 30f), 50f, BiomeRules.DEFAULT);
+                    new Vec3f(0f, 0f, 30f), 50f);
 }

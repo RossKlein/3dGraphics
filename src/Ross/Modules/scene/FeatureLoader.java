@@ -37,4 +37,13 @@ public final class FeatureLoader {
         if (rendererReady != null) recipe.needs(rendererReady);
         pending.add(recipe.submit(scheduler).lastJob());
     }
+
+    /** Submits jobs that must be done before the world is shown. */
+    public void require(List<Job> jobs) {
+        for (Job job : jobs) {
+            if (job.group == null) job.group = group;
+            pending.add(job);
+            scheduler.submit(job);
+        }
+    }
 }

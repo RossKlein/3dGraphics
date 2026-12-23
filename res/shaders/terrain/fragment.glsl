@@ -3,100 +3,72 @@
 #include "common/atmosphere.glsl"
 
 // Defines supplied by TerrainShader:
-//   SEA_LEVEL, BEACH_LINE, HILL_LINE, MOUNTAIN_LINE, ALPINE_LINE, SNOW_LINE,
-//   PLAINS_HUMIDITY, GRASSLAND_HUMIDITY, SNOW_FADE, ROCK_SLOPE,
-//   BIOME_COLOR_LO, BIOME_COLOR_HI  (vec3 array, one entry per biome),
-//   ROCK_COLOR, SNOW_COLOR          (one-entry vec3 array)
+//   ROCK_LIGHT, ROCK_DARK, ROCK_WET  (vec3)
 
 // ---- Inputs from vertex shader ---------------------------------------
 
-in float vHeight;
-in float vHumidity;
-in vec3  vWorldNormal;
+in vec3  vRelPos;       // camera-relative, world axes
+in vec3  vNormal;       // smooth
+in vec3  vSoil;         // gamma-encoded and used as it is: the pipeline has no gamma step
+in float vRock;
+in vec2  vWorldXZ;      // metres
+in float vHeight;       // metres above sea level
 in float vDepth;
-in float vNoiseVal;
-in vec2  vWorldStepped;
 
 out vec4 outColor;
 
-// ---- PBR sand material (texture units 1-3) --------------------------
+// ---- Value noise ----------------------------------------------------
+// Hashes whole cell numbers as integers: the usual fract(sin()) hash breaks down far from the origin.
 
-uniform sampler2D sandColTex;   // albedo  (COL_2K)
-uniform sampler2D sandNrmTex;   // normals (NRM_2K), tangent-space
-uniform sampler2D sandAoTex;    // ambient occlusion (AO_2K)
+float hash(ivec2 cell) {
+    uint n = uint(cell.x) * 1597334677u ^ uint(cell.y) * 3812015801u;
+    n = (n ^ (n >> 15u)) * 2246822519u;
+    return float(n >> 8u) / 16777216.0;
+}
 
-// Tile the texture every SAND_TILE world units.  Chosen so the grain is
-// visible up close (LOD 0 cells = 1 unit) without looking too small far out.
-const float SAND_TILE = 4.0;
-
-// ---- Biome colours --------------------------------------------------
-// Named constants, so the arrays are not rebuilt where they are indexed.
-
-const vec3 COLOR_LO[] = BIOME_COLOR_LO;
-const vec3 COLOR_HI[] = BIOME_COLOR_HI;
-
-// ---- Biome selection ------------------------------------------------
-// The returned index is the ordinal of BiomeMap.Biome, which orders the
-// colour tables: the literals below must follow that enum.
-
-int biomeIndex(float h, float humidity) {
-    if (h < SEA_LEVEL)      return 0;  // OCEAN
-    if (h < BEACH_LINE)     return 1;  // BEACH
-    if (h >= ALPINE_LINE)   return 7;  // ALPINE
-    if (h >= MOUNTAIN_LINE) return 6;  // MOUNTAINS
-    if (h >= HILL_LINE)     return 5;  // HILLS
-    if (humidity < PLAINS_HUMIDITY)    return 2;  // PLAINS
-    if (humidity < GRASSLAND_HUMIDITY) return 3;  // GRASSLAND
-    return 4;                          // FOREST
+// In [0, 1), one random value per unit cell, smoothly blended.
+float valueNoise(vec2 p) {
+    vec2  corner = floor(p);
+    ivec2 c      = ivec2(corner);
+    vec2  f      = p - corner;
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(c),               hash(c + ivec2(1, 0)), f.x),
+               mix(hash(c + ivec2(0, 1)), hash(c + ivec2(1, 1)), f.x), f.y);
 }
 
 // ---- Main -----------------------------------------------------------
 
 void main() {
-    int bi = biomeIndex(vHeight, vHumidity);
+    vec3 smoothN = normalize(vNormal);
+    // The flat normal of the triangle itself, which keeps cliffs crisp.
+    vec3 facetN  = normalize(cross(dFdx(vRelPos), dFdy(vRelPos)));
+    if (facetN.y < 0.0) facetN = -facetN;
 
-    // ---- Sand PBR textures (world-stable tiling) ------------------------
-    vec2 sandUV = vWorldStepped * (1.0 / SAND_TILE);
+    // Where there is rock under the soil, slopes over about 25 degrees show it; elsewhere only over about 50.
+    float rockAmount = max(1.0 - smoothstep(0.60, 0.72, smoothN.y),
+                           vRock * (1.0 - smoothstep(0.85, 0.97, facetN.y)));
 
-    vec3  sandAlbedo = texture(sandColTex, sandUV).rgb;
-    vec3  sandNrmRaw = texture(sandNrmTex, sandUV).rgb * 2.0 - 1.0;
-    float sandAO     = texture(sandAoTex,  sandUV).r;
+    float grain = valueNoise(vWorldXZ / 4.0);
 
-    // ---- Base biome colour ----------------------------------------------
-    vec3 baseColor = mix(COLOR_LO[bi], COLOR_HI[bi], vNoiseVal);
+    // ---- Rock: level strata, dark and wet just above the sea ------------
+    // Layers of uneven thickness.  They fade out before they get thinner than a pixel or two.
+    float bend   = 9.0 * valueNoise(vWorldXZ / 80.0);
+    float thick  = valueNoise(vec2((vHeight + bend) / 7.0, 0.5));
+    float thin   = valueNoise(vec2((vHeight + bend) / 1.7, 7.5));
+    float strata = mix(0.65 * thick + 0.35 * thin, 0.5, smoothstep(150.0, 1500.0, vDepth));
+    vec3  rock = mix(ROCK_LIGHT, ROCK_DARK, clamp(strata * 1.2 - 0.25 + 0.3 * grain, 0.0, 1.0));
+    float wet  = 1.0 - smoothstep(0.5, 6.0, vHeight);
+    rock = mix(rock, ROCK_WET, 0.8 * wet);
 
-    // Blend albedo texture into the biome colour:
-    //   BEACH (1): sand dominates — most of what you see should be the texture
-    //   OCEAN (0): subtle sand detail visible through shallow water tint
-    //   others:    very faint grain detail only
-    float sandBlend;
-    if      (bi == 1) sandBlend = 0.85;
-    else if (bi == 0) sandBlend = 0.25;
-    else              sandBlend = 0.12;
-    baseColor = mix(baseColor, sandAlbedo, sandBlend);
+    vec3 soil      = vSoil * (0.92 + 0.16 * grain);
+    vec3 baseColor = mix(soil, rock, rockAmount);
 
-    // ---- Normal map: perturb geometric normal with surface detail -------
-    // sandNrmRaw is tangent-space: x=rightward, y=forward, z=up.
-    // For flat terrain tangent=(world X), bitangent=(world Z), normal=(world Y).
-    // Blend the perturbation with the geometric normal:
-    const float NRM_STRENGTH = 0.35;
-    vec3 geomN    = normalize(vWorldNormal);
-    vec3 detailN  = normalize(geomN + vec3(sandNrmRaw.x, 0.0, sandNrmRaw.y) * NRM_STRENGTH);
-
-    // ---- Slope → rock darkening -----------------------------------------
-    float slope = 1.0 - geomN.y;
-    float sf    = clamp(slope * ROCK_SLOPE, 0.0, 1.0);
-    baseColor   = mix(baseColor, ROCK_COLOR[0], sf);
-
-    // ---- Snow blending --------------------------------------------------
-    if (vHeight > SNOW_LINE) {
-        float snowT = clamp((vHeight - SNOW_LINE) / SNOW_FADE, 0.0, 1.0);
-        baseColor   = mix(baseColor, SNOW_COLOR[0], snowT);
-    }
-
-    // ---- Lighting (Phong diffuse + ambient, AO applied to ambient) ------
-    float ambient = 0.28 * sandAO;
-    float diffuse = max(dot(detailN, uSunDir), 0.0) * 0.72;
+    // ---- Lighting -------------------------------------------------------
+    // Far rings have few points on a cliff face, and their facets would show as regular flutes.
+    float crisp   = rockAmount * mix(1.0, 0.35, smoothstep(100.0, 300.0, vDepth));
+    vec3  n       = normalize(mix(smoothN, facetN, crisp));
+    float ambient = 0.28 + 0.12 * n.y;
+    float diffuse = max(dot(n, uSunDir), 0.0) * 0.72;
     vec3  lit     = (ambient + diffuse) * baseColor;
 
     // ---- Atmospheric haze -----------------------------------------------

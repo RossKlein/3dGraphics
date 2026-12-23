@@ -1,10 +1,17 @@
 package Ross.Modules.world;
 
+import Ross.Modules.world.tiles.TerrainStore;
+import Ross.Modules.world.tiles.TerrainTile;
+import Ross.Modules.world.tiles.TileKey;
 import org.lwjgl.opengl.*;
 import org.lwjgl.system.MemoryUtil;
 
+import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.Set;
 
 /**
  * One level of a geometry clipmap.
@@ -14,20 +21,18 @@ import java.nio.IntBuffer;
  * 256 × 256 vertices). Vertex positions are computed entirely in the
  * vertex shader from {@code gl_VertexID} — no position VBO is needed.
  *
- * <h3>Height texture</h3>
- * A {@code RING_VERTS × RING_VERTS} (256 × 256) {@code RG32F} texture
- * stores {@code (height, humidity)} for each cell. The texture wraps
- * toroidally: as the camera moves, only the newly exposed strip of
- * columns or rows is rewritten with {@code glTexSubImage2D}.
+ * <h3>Textures</h3>
+ * Heights ({@code R32F}) and soil colours with rock ({@code RGBA8}), both {@code RING_VERTS × RING_VERTS}. They are
+ * addressed by world position: the point at step {@code (sx, sz)} of this level lives in texel
+ * {@code (sx & 255, sz & 255)}. Moving therefore rewrites only what is newly exposed, and since a tile is aligned to
+ * a fraction of the texture, any part of one is a single unbroken rectangle in it.
  *
- * <h3>Toroidal addressing</h3>
- * {@link #texOriginX} / {@link #texOriginZ} track which texture column/row
- * corresponds to ring cell {@code ix=0} / {@code iz=0}. The vertex shader
- * reads texel {@code ((texOriginX + ix) & (NV-1), (texOriginZ + iz) & (NV-1))}.
+ * <h3>Missing tiles</h3>
+ * The ring never generates terrain. Where a tile is not ready it shows a coarser level's ground and copies the tile
+ * in once it arrives.
  *
  * <h3>Threading</h3>
- * All methods that touch GL state must run on the GL thread. {@link #sample}
- * touches none and reads only final fields, so it may run on any thread.
+ * All methods that touch GL state must run on the GL thread.
  */
 public final class TerrainRing {
 
@@ -68,57 +73,42 @@ public final class TerrainRing {
 
     // ---- GL handles -------------------------------------------------------
 
-    private int texId;         // RG32F toroidal texture
+    private int heightTex;     // R32F
+    private int colourTex;     // RGBA8, raw bytes
     private int vaoId;         // VAO (no VBOs — vertex shader uses gl_VertexID)
     private int eboId;         // index buffer
     public  int indexCount;    // total indices including skirts
 
-    // ---- Toroidal state ---------------------------------------------------
+    // ---- Contents ---------------------------------------------------------
 
-    /** Texture column that corresponds to ring cell ix=0. */
-    public int texOriginX;
-    /** Texture row that corresponds to ring cell iz=0. */
-    public int texOriginZ;
+    /** Ring centre in steps; the textures hold the steps from {@code centre - NV/2} to {@code centre + NV/2 - 1}. */
+    private int centerStepX, centerStepZ;
+    private boolean filled;
 
-    /**
-     * Ring center in step-units.
-     * World X of ring cell ix: {@code (centerStepX - NV/2 + ix) * step}.
-     */
-    int centerStepX, centerStepZ;
+    /** Tiles the window shows a stand-in for. */
+    private final Set<TileKey> waiting = new HashSet<>();
 
-    // ---- Per-frame reusable upload buffer ---------------------------------
+    // ---- Reusable upload buffers ------------------------------------------
 
-    /** Pre-allocated buffer for one strip (NV texels × 2 channels). */
-    private FloatBuffer stripBuf;
-
-    // ---- Dependencies -----------------------------------------------------
-
-    private final HeightmapGenerator gen;
+    /** Each holds one tile, the most that is uploaded at once. */
+    private FloatBuffer heightBuf;
+    private IntBuffer   colourBuf;
 
     // -----------------------------------------------------------------------
 
-    public TerrainRing(int lod, HeightmapGenerator gen) {
+    public TerrainRing(int lod) {
         this.lod  = lod;
         this.NV   = World.RING_VERTS;
         this.NQ   = World.RING_QUADS;
         this.step = World.LOD_STEP[lod];
-        this.gen  = gen;
     }
 
     // ---- GL lifecycle -----------------------------------------------------
 
-    /** Allocate texture, VAO, and IBO. Must be on the GL thread. */
+    /** Allocate textures, VAO, and IBO. Must be on the GL thread. */
     public void initGL() {
-        // Texture: RG32F, NV×NV, toroidal (GL_REPEAT)
-        texId = GL11.glGenTextures();
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, texId);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
-        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_RG32F,
-                NV, NV, 0, GL30.GL_RG, GL11.GL_FLOAT, (FloatBuffer) null);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+        heightTex = createTexture(GL30.GL_R32F, GL11.GL_RED, GL11.GL_FLOAT);
+        colourTex = createTexture(GL11.GL_RGBA8, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE);
 
         // VAO (vertex-less — only an IBO; vertex shader derives positions from gl_VertexID)
         vaoId = GL30.glGenVertexArrays();
@@ -129,7 +119,7 @@ public final class TerrainRing {
         // Section 1 — main terrain grid (same as before, HOLE_START/END are the
         //             static constants defined above):
         //   LOD 0: full NQ×NQ grid
-        //   LOD 1-4: hollow frame omitting inner HOLE_START..HOLE_END-1 square
+        //   LOD > 0: hollow frame omitting inner HOLE_START..HOLE_END-1 square
         //
         // Why holeStart=65 (not 64):
         //   Rings snap centers to their own step size; worst-case misalignment
@@ -233,176 +223,150 @@ public final class TerrainRing {
 
         GL30.glBindVertexArray(0);
 
-        // Reusable strip upload buffer (one column or row of NV texels, 2 channels)
-        stripBuf = MemoryUtil.memAllocFloat(NV * 2);
+        heightBuf = MemoryUtil.memAllocFloat(TileKey.SAMPLES * TileKey.SAMPLES);
+        colourBuf = MemoryUtil.memAllocInt(TileKey.SAMPLES * TileKey.SAMPLES);
+    }
+
+    /** An uninitialised texture the size of the ring; {@code GL_REPEAT} does the wrapping. */
+    private int createTexture(int internalFormat, int format, int type) {
+        int id = GL11.glGenTextures();
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, id);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
+        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, internalFormat, NV, NV, 0, format, type, (ByteBuffer) null);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+        return id;
     }
 
     /** Free all GL resources. Must be on the GL thread. */
     public void dispose() {
         GL30.glDeleteVertexArrays(vaoId);
         GL15.glDeleteBuffers(eboId);
-        GL11.glDeleteTextures(texId);
-        MemoryUtil.memFree(stripBuf);
+        GL11.glDeleteTextures(heightTex);
+        GL11.glDeleteTextures(colourTex);
+        MemoryUtil.memFree(heightBuf);
+        MemoryUtil.memFree(colourBuf);
     }
 
     // ---- Texture fill -----------------------------------------------------
 
     /**
-     * The contents of the whole texture around one ring centre.
-     *
-     * @param centerStepX ring centre in step-units
-     * @param centerStepZ as {@code centerStepX}
-     * @param texels      (height, humidity) pairs, row by row, with the texture origin at ring cell (0, 0)
+     * Moves the ring to the camera, fills what that exposes and copies in tiles that have arrived. The first call
+     * fills everything. GL thread only.
      */
-    public record Heights(int centerStepX, int centerStepZ, float[] texels) { }
-
-    /** Computes the whole texture for a camera position. Any thread. */
-    public Heights sample(float camX, float camZ) {
-        int cx = Math.round(camX / step);
-        int cz = Math.round(camZ / step);
-
-        // Build NV×NV texture data: texel (ix, iz) = world pos for ring cell (ix, iz)
-        float[] data = new float[NV * NV * 2];
-        for (int ix = 0; ix < NV; ix++) {
-            float wx = (cx - NV / 2 + ix) * step;
-            for (int iz = 0; iz < NV; iz++) {
-                float wz = (cz - NV / 2 + iz) * step;
-                // OpenGL texture layout: row = iz (y), column = ix (x)
-                int off = (iz * NV + ix) * 2;
-                data[off    ] = gen.heightAt(wx, wz);
-                data[off + 1] = gen.humidityAt(wx, wz);
-            }
-        }
-        return new Heights(cx, cz, data);
-    }
-
-    /**
-     * Replaces the whole texture and moves the ring to where {@code heights} was sampled.
-     * Needed before the first draw. GL thread only.
-     */
-    public void upload(Heights heights) {
-        centerStepX = heights.centerStepX();
-        centerStepZ = heights.centerStepZ();
-        texOriginX  = 0;
-        texOriginZ  = 0;
-
-        FloatBuffer fb = MemoryUtil.memAllocFloat(heights.texels().length);
-        try {
-            fb.put(heights.texels()).flip();
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, texId);
-            GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, NV, NV,
-                    GL30.GL_RG, GL11.GL_FLOAT, fb);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
-        } finally {
-            MemoryUtil.memFree(fb);
-        }
-    }
-
-    /**
-     * Move the ring to follow the camera, filling any newly exposed strips.
-     * Each world step the camera takes in X exposes one column; Z exposes one row.
-     * GL thread only.
-     */
-    public void update(float camX, float camZ) {
+    public void update(TerrainStore store, float camX, float camZ) {
         int newCX = Math.round(camX / step);
         int newCZ = Math.round(camZ / step);
         int dx = newCX - centerStepX;
         int dz = newCZ - centerStepZ;
-        if (dx == 0 && dz == 0) return;
+        centerStepX = newCX;
+        centerStepZ = newCZ;
 
-        // Large jump (e.g., teleport) — full re-fill
-        if (Math.abs(dx) >= NV || Math.abs(dz) >= NV) {
-            upload(sample(camX, camZ));
-            return;
+        int x0 = originStepX(), x1 = x0 + NV;
+        int z0 = originStepZ(), z1 = z0 + NV;
+        if (!filled || Math.abs(dx) >= NV || Math.abs(dz) >= NV) {
+            fill(store, x0, z0, x1, z1);
+            filled = true;
+        } else {
+            if (dx > 0)      fill(store, x1 - dx, z0, x1, z1);
+            else if (dx < 0) fill(store, x0, z0, x0 - dx, z1);
+            if (dz > 0)      fill(store, x0, z1 - dz, x1, z1);
+            else if (dz < 0) fill(store, x0, z0, x1, z0 - dz);
         }
 
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, texId);
+        if (!waiting.isEmpty()) copyArrivals(store);
+    }
 
-        // ---- X strips ----
-        for (int i = 0, absDx = Math.abs(dx); i < absDx; i++) {
-            if (dx > 0) {
-                // Moving right: old leftmost texel column becomes new rightmost
-                int texCol = texOriginX;           // column to overwrite
-                centerStepX++;
-                texOriginX = (texOriginX + 1) & (NV - 1);
-                // World X of new rightmost ring cell (ix = NV-1, now mapped to texCol):
-                float wx = (centerStepX - NV / 2 + (NV - 1)) * step;
-                uploadColumn(texCol, wx);
-            } else {
-                // Moving left: old rightmost texel column becomes new leftmost
-                centerStepX--;
-                texOriginX = (texOriginX - 1 + NV) & (NV - 1);
-                int texCol = texOriginX;
-                float wx = (centerStepX - NV / 2) * step;
-                uploadColumn(texCol, wx);
+    /** Fills a rectangle of the window, given in steps with exclusive ends, one tile at a time. */
+    private void fill(TerrainStore store, int x0, int z0, int x1, int z1) {
+        int size = TileKey.SAMPLES;
+        for (int tz = Math.floorDiv(z0, size); tz <= Math.floorDiv(z1 - 1, size); tz++) {
+            for (int tx = Math.floorDiv(x0, size); tx <= Math.floorDiv(x1 - 1, size); tx++) {
+                TileKey key = new TileKey(lod, tx, tz);
+                TerrainTile tile = store.tile(key);
+                int coarser = 0;
+                if (tile == null) {
+                    waiting.add(key);
+                    // A whole tile of this level lies within one tile of any coarser level.
+                    while (tile == null && lod + ++coarser < World.LOD_COUNT) {
+                        tile = store.tile(new TileKey(lod + coarser, tx >> coarser, tz >> coarser));
+                    }
+                }
+                write(tile, coarser,
+                        Math.max(x0, key.firstStepX()), Math.max(z0, key.firstStepZ()),
+                        Math.min(x1, key.firstStepX() + size), Math.min(z1, key.firstStepZ() + size));
             }
         }
+    }
 
-        // ---- Z strips ----
-        for (int i = 0, absDz = Math.abs(dz); i < absDz; i++) {
-            if (dz > 0) {
-                int texRow = texOriginZ;
-                centerStepZ++;
-                texOriginZ = (texOriginZ + 1) & (NV - 1);
-                float wz = (centerStepZ - NV / 2 + (NV - 1)) * step;
-                uploadRow(texRow, wz);
-            } else {
-                centerStepZ--;
-                texOriginZ = (texOriginZ - 1 + NV) & (NV - 1);
-                int texRow = texOriginZ;
-                float wz = (centerStepZ - NV / 2) * step;
-                uploadRow(texRow, wz);
+    /** Replaces stand-ins whose tile is now ready, and forgets those that have left the window. */
+    private void copyArrivals(TerrainStore store) {
+        int size = TileKey.SAMPLES;
+        for (Iterator<TileKey> keys = waiting.iterator(); keys.hasNext(); ) {
+            TileKey key = keys.next();
+            int x0 = Math.max(originStepX(), key.firstStepX());
+            int z0 = Math.max(originStepZ(), key.firstStepZ());
+            int x1 = Math.min(originStepX() + NV, key.firstStepX() + size);
+            int z1 = Math.min(originStepZ() + NV, key.firstStepZ() + size);
+            if (x0 >= x1 || z0 >= z1) {
+                keys.remove();
+                continue;
+            }
+            TerrainTile tile = store.tile(key);
+            if (tile != null) {
+                write(tile, 0, x0, z0, x1, z1);
+                keys.remove();
             }
         }
+    }
 
+    /**
+     * Uploads a rectangle that lies within one tile of this level.
+     *
+     * @param source  the tile to read, or null for flat black ground at sea level
+     * @param coarser how many levels above this one {@code source} is; its nearest point is used
+     */
+    private void write(TerrainTile source, int coarser, int x0, int z0, int x1, int z1) {
+        heightBuf.clear();
+        colourBuf.clear();
+        for (int sz = z0; sz < z1; sz++) {
+            for (int sx = x0; sx < x1; sx++) {
+                float height = 0f;
+                int   colour = 0;
+                if (source != null) {
+                    int i = ((sz >> coarser) - source.key().firstStepZ()) * TileKey.SAMPLES
+                            + (sx >> coarser) - source.key().firstStepX();
+                    height = source.heights()[i];
+                    colour = source.colours()[i];
+                }
+                heightBuf.put(height);
+                colourBuf.put(colour);
+            }
+        }
+        heightBuf.flip();
+        colourBuf.flip();
+
+        int tx = x0 & (NV - 1);
+        int tz = z0 & (NV - 1);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, heightTex);
+        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, tx, tz, x1 - x0, z1 - z0,
+                GL11.GL_RED, GL11.GL_FLOAT, heightBuf);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, colourTex);
+        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, tx, tz, x1 - x0, z1 - z0,
+                GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, colourBuf);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
-    }
-
-    // ---- Strip upload helpers ---------------------------------------------
-
-    /**
-     * Fill one texture column ({@code 1 × NV} texels) at {@code texCol}
-     * with heights sampled at world X = {@code wx}, all current Z values.
-     */
-    private void uploadColumn(int texCol, float wx) {
-        stripBuf.clear();
-        for (int texIz = 0; texIz < NV; texIz++) {
-            // Inverse-toroidal: which ring row iz does texIz correspond to?
-            int iz = (texIz - texOriginZ + NV) & (NV - 1);
-            float wz = (centerStepZ - NV / 2 + iz) * step;
-            stripBuf.put(gen.heightAt(wx, wz));
-            stripBuf.put(gen.humidityAt(wx, wz));
-        }
-        stripBuf.flip();
-        // Upload 1-pixel-wide column: x=texCol, y=0, w=1, h=NV
-        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0,
-                texCol, 0, 1, NV, GL30.GL_RG, GL11.GL_FLOAT, stripBuf);
-    }
-
-    /**
-     * Fill one texture row ({@code NV × 1} texels) at {@code texRow}
-     * with heights sampled at world Z = {@code wz}, all current X values.
-     */
-    private void uploadRow(int texRow, float wz) {
-        stripBuf.clear();
-        for (int texIx = 0; texIx < NV; texIx++) {
-            int ix = (texIx - texOriginX + NV) & (NV - 1);
-            float wx = (centerStepX - NV / 2 + ix) * step;
-            stripBuf.put(gen.heightAt(wx, wz));
-            stripBuf.put(gen.humidityAt(wx, wz));
-        }
-        stripBuf.flip();
-        // Upload 1-pixel-tall row: x=0, y=texRow, w=NV, h=1
-        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0,
-                0, texRow, NV, 1, GL30.GL_RG, GL11.GL_FLOAT, stripBuf);
     }
 
     // ---- Render -----------------------------------------------------------
 
-    /** Bind height/humidity texture to the given texture unit. */
-    public void bindTexture(int unit) {
-        GL13.glActiveTexture(GL13.GL_TEXTURE0 + unit);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, texId);
+    /** Binds the heights to texture unit 0 and the colours to unit 1, leaving unit 0 active. */
+    public void bindTextures() {
+        GL13.glActiveTexture(GL13.GL_TEXTURE1);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, colourTex);
+        GL13.glActiveTexture(GL13.GL_TEXTURE0);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, heightTex);
     }
 
     /** Issue the draw call. The caller is responsible for shader setup. */
@@ -424,10 +388,11 @@ public final class TerrainRing {
         return centerStepZ * step - camWorldZ;
     }
 
-    /**
-     * World step-coordinate of ring column ix=0.
-     * Used by the vertex shader to compute a world-stable noise hash.
-     */
+    /** World step-coordinate of ring column ix=0. */
     public int originStepX() { return centerStepX - NV / 2; }
     public int originStepZ() { return centerStepZ - NV / 2; }
+
+    /** Texture column that holds ring column ix=0. */
+    public int texOriginX() { return originStepX() & (NV - 1); }
+    public int texOriginZ() { return originStepZ() & (NV - 1); }
 }

@@ -33,17 +33,11 @@ public final class ShaderDefines {
         return this;
     }
 
-    /** Defines a {@code vec3[N]} array; components past the third are ignored. */
-    public ShaderDefines putColors(String name, float[][] rgb) {
-        StringBuilder text = new StringBuilder("vec3[").append(rgb.length).append("](");
-        for (int i = 0; i < rgb.length; i++) {
-            if (i > 0) text.append(", ");
-            text.append("vec3(").append(literal(rgb[i][0]))
-                .append(", ").append(literal(rgb[i][1]))
-                .append(", ").append(literal(rgb[i][2]))
-                .append(')');
-        }
-        values.put(name, text.append(')').toString());
+    /** Defines a {@code vec3} from a colour written as {@code 0xRRGGBB}. */
+    public ShaderDefines putColor(String name, int rgb) {
+        values.put(name, "vec3(" + literal((rgb >> 16 & 0xFF) / 255f)
+                + ", " + literal((rgb >> 8 & 0xFF) / 255f)
+                + ", " + literal((rgb & 0xFF) / 255f) + ")");
         return this;
     }
 

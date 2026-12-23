@@ -1,22 +1,20 @@
 package Ross.Modules.shaders;
 
-import Ross.Modules.config.BiomeRules;
-import Ross.Modules.world.BiomeMap;
 import Ross.Modules.world.World;
 
 /**
  * Shader for the geometry clipmap terrain.
  *
- * <p>Constants shared with Java (ring size, biome limits and colours) reach both
+ * <p>Constants shared with Java (ring size) and rock colours reach both
  * stages as {@code #define}s built here.
  *
  * <h3>Per-ring uniforms (set once per ring per frame)</h3>
  * <ul>
- *   <li>{@code heightHumTex}  — sampler2D bound to texture unit 0</li>
+ *   <li>{@code heightTex}, {@code colourTex} — sampler2D bound to texture units 0 and 1</li>
  *   <li>{@code texOriginX/Y} — toroidal read offset (integers)</li>
  *   <li>{@code ringCenter}   — camera-relative XZ of ring center</li>
  *   <li>{@code ringStep}     — world units per cell</li>
- *   <li>{@code ringOriginStepX/Y} — world step-coord of cell ix=0, iz=0 (for noise)</li>
+ *   <li>{@code ringOriginStepX/Y} — world step-coord of cell ix=0, iz=0 (for world position)</li>
  * </ul>
  *
  * <p>Camera, sun and haze come from the {@code FrameData} uniform block.
@@ -26,35 +24,22 @@ public class TerrainShader extends Shader {
     private static final String VERT = "/shaders/terrain/vertex.glsl";
     private static final String FRAG = "/shaders/terrain/fragment.glsl";
 
-    public TerrainShader(BiomeRules rules) {
-        super(VERT, FRAG, defines(rules));
+    public TerrainShader() {
+        super(VERT, FRAG, defines());
         // Bind sampler uniforms to their fixed texture units (never change).
         startShader();
-        uniform1i("heightHumTex", 0);  // per-ring toroidal height/humidity
-        uniform1i("sandColTex",   1);  // PBR albedo
-        uniform1i("sandNrmTex",   2);  // PBR normal map
-        uniform1i("sandAoTex",    3);  // PBR ambient occlusion
+        uniform1i("heightTex", 0);
+        uniform1i("colourTex", 1);
         stopShader();
     }
 
-    private static ShaderDefines defines(BiomeRules rules) {
+    private static ShaderDefines defines() {
         return new ShaderDefines()
-                .put("RING_VERTS",         World.RING_VERTS)
-                .put("RING_SKIRT_STEPS",   World.RING_SKIRT_STEPS)
-                .put("SEA_LEVEL",          rules.seaLevel())
-                .put("BEACH_LINE",         rules.beachLine())
-                .put("HILL_LINE",          rules.hillLine())
-                .put("MOUNTAIN_LINE",      rules.mountainLine())
-                .put("ALPINE_LINE",        rules.alpineLine())
-                .put("SNOW_LINE",          rules.snowLine())
-                .put("PLAINS_HUMIDITY",    rules.plainsHumidity())
-                .put("GRASSLAND_HUMIDITY", rules.grasslandHumidity())
-                .put("SNOW_FADE",          rules.snowFade())
-                .put("ROCK_SLOPE",         rules.rockSlope())
-                .putColors("BIOME_COLOR_LO", BiomeMap.colorsLow())
-                .putColors("BIOME_COLOR_HI", BiomeMap.colorsHigh())
-                .putColors("ROCK_COLOR", new float[][]{ BiomeMap.rockColor() })
-                .putColors("SNOW_COLOR", new float[][]{ BiomeMap.snowColor() });
+                .put("RING_VERTS",       World.RING_VERTS)
+                .put("RING_SKIRT_STEPS", World.RING_SKIRT_STEPS)
+                .putColor("ROCK_LIGHT",  0xB9A88A)
+                .putColor("ROCK_DARK",   0x85786A)
+                .putColor("ROCK_WET",    0x4A443C);
     }
 
     @Override

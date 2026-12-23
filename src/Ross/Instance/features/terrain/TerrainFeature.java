@@ -1,50 +1,48 @@
 package Ross.Instance.features.terrain;
 
+import Ross.Modules.Job;
 import Ross.Modules.config.SceneConfig;
 import Ross.Modules.math.Vec3f;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.scene.FeatureLoader;
 import Ross.Modules.scene.SceneFeature;
-import Ross.Modules.world.World;
-import Ross.textures.TextureLoader;
+import Ross.Modules.view.Tick;
+import Ross.Modules.world.region.RegionGenerator;
+import Ross.Modules.world.surface.Surface;
+import Ross.Modules.world.tiles.TerrainStore;
+import Ross.Modules.world.tiles.TerrainStreamer;
+
+import java.util.List;
 
 /**
- * The ground of a world. Loads the sand textures and the heights around the
- * start position, so the terrain is complete the first time it is seen; after
- * that {@link TerrainRenderer} follows the camera by itself.
+ * The ground of a world. A {@link TerrainStreamer} has workers make the regions and tiles around the camera, and
+ * {@link TerrainRenderer} draws what is finished. The ground around the start position is loaded first, so the
+ * terrain is complete the first time it is seen.
  */
 public final class TerrainFeature implements SceneFeature {
 
-    private static final String TEX_ROOT = "/test/GroundSand005/GroundSand005_";
-
     private final SceneConfig     config;
+    private final TerrainStreamer streamer;
     private final TerrainRenderer renderer;
 
     public TerrainFeature(SceneConfig config) {
+        TerrainStore store = new TerrainStore();
         this.config   = config;
-        this.renderer = new TerrainRenderer(config);
+        this.streamer = new TerrainStreamer(new RegionGenerator(config.seed()), new Surface(config.seed()), store);
+        this.renderer = new TerrainRenderer(store);
     }
 
     @Override public RenderFeature renderer() { return renderer; }
 
     @Override
     public void load(FeatureLoader loader) {
-        loader.load("terrain:sand-colour",
-                cancelled -> TextureLoader.decode(TEX_ROOT + "COL_2K.jpg", 3),
-                renderer::uploadColour);
-        loader.load("terrain:sand-normals",
-                cancelled -> TextureLoader.decode(TEX_ROOT + "NRM_2K.jpg", 3),
-                renderer::uploadNormals);
-        loader.load("terrain:sand-occlusion",
-                cancelled -> TextureLoader.decode(TEX_ROOT + "AO_2K.jpg", 3),
-                renderer::uploadOcclusion);
-
         Vec3f start = config.startPosition();
-        for (int i = 0; i < World.LOD_COUNT; i++) {
-            int lod = i;
-            loader.load("terrain:ring" + lod,
-                    cancelled -> renderer.sample(lod, start.x(), start.z()),
-                    heights -> renderer.upload(lod, heights));
-        }
+        loader.require(streamer.update(start.x(), start.z()));
+    }
+
+    @Override
+    public List<Job> update(Tick tick) {
+        Vec3f camera = tick.camera().position();
+        return streamer.update(camera.x(), camera.z());
     }
 }
