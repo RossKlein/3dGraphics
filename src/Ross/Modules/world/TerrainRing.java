@@ -26,7 +26,8 @@ import java.nio.IntBuffer;
  * reads texel {@code ((texOriginX + ix) & (NV-1), (texOriginZ + iz) & (NV-1))}.
  *
  * <h3>Threading</h3>
- * All methods that touch GL state must run on the GL thread.
+ * All methods that touch GL state must run on the GL thread. {@link #sample}
+ * touches none and reads only final fields, so it may run on any thread.
  */
 public final class TerrainRing {
 
@@ -84,11 +85,6 @@ public final class TerrainRing {
      * World X of ring cell ix: {@code (centerStepX - NV/2 + ix) * step}.
      */
     int centerStepX, centerStepZ;
-
-    // ---- Status -----------------------------------------------------------
-
-    /** False until {@link #fillAll} has completed at least once. */
-    public boolean ready = false;
 
     // ---- Per-frame reusable upload buffer ---------------------------------
 
@@ -252,31 +248,47 @@ public final class TerrainRing {
     // ---- Texture fill -----------------------------------------------------
 
     /**
-     * Fill the entire texture from scratch for a new camera position.
-     * Called on first frame and after large camera jumps. GL thread only.
+     * The contents of the whole texture around one ring centre.
+     *
+     * @param centerStepX ring centre in step-units
+     * @param centerStepZ as {@code centerStepX}
+     * @param texels      (height, humidity) pairs, row by row, with the texture origin at ring cell (0, 0)
      */
-    public void fillAll(float camX, float camZ) {
-        centerStepX = Math.round(camX / step);
-        centerStepZ = Math.round(camZ / step);
-        texOriginX  = 0;
-        texOriginZ  = 0;
+    public record Heights(int centerStepX, int centerStepZ, float[] texels) { }
+
+    /** Computes the whole texture for a camera position. Any thread. */
+    public Heights sample(float camX, float camZ) {
+        int cx = Math.round(camX / step);
+        int cz = Math.round(camZ / step);
 
         // Build NV×NV texture data: texel (ix, iz) = world pos for ring cell (ix, iz)
         float[] data = new float[NV * NV * 2];
         for (int ix = 0; ix < NV; ix++) {
-            float wx = (centerStepX - NV / 2 + ix) * step;
+            float wx = (cx - NV / 2 + ix) * step;
             for (int iz = 0; iz < NV; iz++) {
-                float wz = (centerStepZ - NV / 2 + iz) * step;
+                float wz = (cz - NV / 2 + iz) * step;
                 // OpenGL texture layout: row = iz (y), column = ix (x)
                 int off = (iz * NV + ix) * 2;
                 data[off    ] = gen.heightAt(wx, wz);
                 data[off + 1] = gen.humidityAt(wx, wz);
             }
         }
+        return new Heights(cx, cz, data);
+    }
 
-        FloatBuffer fb = MemoryUtil.memAllocFloat(data.length);
+    /**
+     * Replaces the whole texture and moves the ring to where {@code heights} was sampled.
+     * Needed before the first draw. GL thread only.
+     */
+    public void upload(Heights heights) {
+        centerStepX = heights.centerStepX();
+        centerStepZ = heights.centerStepZ();
+        texOriginX  = 0;
+        texOriginZ  = 0;
+
+        FloatBuffer fb = MemoryUtil.memAllocFloat(heights.texels().length);
         try {
-            fb.put(data).flip();
+            fb.put(heights.texels()).flip();
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, texId);
             GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, NV, NV,
                     GL30.GL_RG, GL11.GL_FLOAT, fb);
@@ -284,8 +296,6 @@ public final class TerrainRing {
         } finally {
             MemoryUtil.memFree(fb);
         }
-
-        ready = true;
     }
 
     /**
@@ -294,8 +304,6 @@ public final class TerrainRing {
      * GL thread only.
      */
     public void update(float camX, float camZ) {
-        if (!ready) return;
-
         int newCX = Math.round(camX / step);
         int newCZ = Math.round(camZ / step);
         int dx = newCX - centerStepX;
@@ -304,7 +312,7 @@ public final class TerrainRing {
 
         // Large jump (e.g., teleport) — full re-fill
         if (Math.abs(dx) >= NV || Math.abs(dz) >= NV) {
-            fillAll(camX, camZ);
+            upload(sample(camX, camZ));
             return;
         }
 

@@ -34,25 +34,10 @@ public final class FreeFly implements MovementController {
 
     @Override
     public Camera move(Camera camera, InputState input, double seconds) {
-        Quaternion rotation = turn(camera.rotation(), input);
+        Quaternion rotation = MouseLook.turn(camera.rotation(), input, mouseSensitivity);
         Vec3f position = fly(camera.position(), rotation, input, (float) (speed * seconds));
         float fov = Math.max(MIN_FOV, Math.min(MAX_FOV, camera.fov() - FOV_PER_SCROLL_STEP * input.scroll()));
         return new Camera(position, rotation, fov);
-    }
-
-    private Quaternion turn(Quaternion rotation, InputState input) {
-        // Ctrl+mouse belongs to whatever the world lets it do.
-        if (input.isKeyDown(GLFW.GLFW_KEY_LEFT_CONTROL)) return rotation;
-
-        Quaternion pitch = rotation.rotation(1, 0, 0, -mouseSensitivity * input.mouseY());
-        // Upside down, the yaw axis is flipped so the mouse still turns the way it moves on screen.
-        float yawAxis = rotation.rotate(rotation, UP).y < 0 ? -1 : 1;
-        Quaternion yaw = rotation.rotation(0, yawAxis, 0, -mouseSensitivity * input.mouseX());
-
-        // Pitch about the camera's own axis, yaw about the world's.
-        Quaternion turned = rotation.mult(rotation, pitch);
-        // Rounding errors would otherwise build up from tick to tick.
-        return rotation.mult(yaw, turned).normalize();
     }
 
     private static Vec3f fly(Vec3f position, Quaternion rotation, InputState input, float distance) {

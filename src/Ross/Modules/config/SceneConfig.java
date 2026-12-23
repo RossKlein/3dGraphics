@@ -27,4 +27,9 @@ public record SceneConfig(
     public static final SceneConfig OVERWORLD =
             new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.45f, 1500f, 0.005f, 1f,
                     new Vec3f(0f, 0f, 30f), 50f, BiomeRules.DEFAULT);
+
+    /** No haze. {@code flySpeed} is unused: this world is viewed by orbiting. */
+    public static final SceneConfig TEAPOT =
+            new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.45f, 1500f, 0f, 1f,
+                    new Vec3f(0f, 0f, 30f), 50f, BiomeRules.DEFAULT);
 }
