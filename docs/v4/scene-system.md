@@ -65,12 +65,13 @@ Then add `new RocksFeature()` to a recipe. `SceneFeature.drawing(renderer)` wrap
 ## One frame
 
 ```
-BACKGROUND, OPAQUE  -> world buffer -> post passes -> screen
+BACKGROUND, OPAQUE, TRANSPARENT  -> world buffer -> post passes -> screen
 UI                                                 -> screen, on top
 ```
 
 `RenderStage` sets the depth and blend state, so features do not. Within a stage, features draw in recipe order.
-A `Transparent` and a `Cutout` stage will be added with the first feature that needs one.
+A `TRANSPARENT` feature writes two colours: the light it adds, and how much of what is behind still shows. It reads the depth of the
+solid world from `RenderFrame.depthTexture`. A `Cutout` stage will be added with the first feature that needs one.
 
 ## Swapping worlds
 

@@ -8,9 +8,9 @@ package Ross.Modules;
  * CancelToken token = new CancelToken();
  * Job gen = new Job() {
  *     public void code() {
- *         for (int lod = 0; lod < 5; lod++) {
+ *         for (int part = 0; part < parts.length; part++) {
  *             if (token.isCancelled()) return;
- *             meshData[lod] = ChunkMesh.build(heightmap, lod);
+ *             parts[part] = build(part);
  *         }
  *     }
  * };

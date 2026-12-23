@@ -28,7 +28,7 @@ Rules
 - CPU to GPU crossings: immutable `FrameSnapshot`, immutable `TerrainTile`, and GL upload jobs.
 
 ### What still couples a world together
-- `TerrainRing` takes a concrete `HeightmapGenerator`.
+- `TerrainFeature` always builds its ground from regions; a world with other ground needs its own feature.
 - `GameState` mixes bird and weather data. Nothing uses it yet.
 
 ### Detail per module
@@ -50,12 +50,12 @@ Rules
 **World Data** - noise, concurrent map + LRU, file channels
 - `RegionGenerator` -> `Region`: what the terrain is, over 8 km at 16 m cells. Exists today in `Ross.Modules.world.region`, see
   [terrain-regions.md](terrain-regions.md)
-- `TerrainSource` interface: `sample(tileKey) -> TerrainTile`, built from the regions the tile touches
-- `RegionCache`, `TileKey`, `TerrainTile`, `TileCache`, `Chunk`, `ChunkCoord`, `ChunkSerializer`
-- `HeightmapGenerator` and `BiomeMap` still make the world you see. Step 6 replaces them
+- `Surface`: exact height and colour at any point, from the regions around it. Cliffs, mountains and colours live next to it
+- `TileKey`, `TerrainTile`, and `TerrainStore`, which holds the finished regions and tiles of a world
+- Later: `Chunk`, for props and edits
 
 **Streaming** - set difference and priority ordering, plain Java
-- `StreamingPlanner`: view position + LOD rules -> tiles and chunks to load, keep, cancel
+- `TerrainStreamer`: camera position -> regions and tiles to make, keep, cancel. Chunks later
 - `LODSelector` for props
 
 **World View** - quaternions, matrices, elapsed-time movement
@@ -67,12 +67,12 @@ Rules
 
 **Scenes** - composition only. Implemented, see [scene-system.md](scene-system.md)
 - `SceneDefinition`: the recipe. Config, movement, features, post passes; a terrain source later
-- `Scene`: a running recipe. Owns its World View, job group and GPU resource scope; tile cache and planner later
+- `Scene`: a running recipe. Owns its World View, job group and GPU resource scope
 - `SceneFeature`: one addable piece (sky, terrain, props, water, particles) with an update half and a render half
 - `SceneManager`: load, activate, swap, free. One active scene plus one loading
 
 **Renderer** - OpenGL 4.6, GLSL
-- `RenderFeature` interface: `stage`, `init`, `draw`; implementations `SkyRenderer`, `TerrainRenderer`, `TeapotRenderer`,
+- `RenderFeature` interface: `stage`, `init`, `draw`; implementations `SkyRenderer`, `TerrainRenderer`, `SeaRenderer`, `TeapotRenderer`,
   later `InstancedMeshRenderer`
 - `Renderer`: the frame function. World buffer -> post passes -> screen -> UI
 - `TerrainRing`, shaders, `TerrainVboPool`, `ModelBuilder`, `Framebuffer`, `PostProcessChain`
@@ -87,12 +87,12 @@ Rules
 
 | | Overworld | Test world |
 |---|---|---|
-| Terrain | `HeightmapGenerator(seed)` | none, or flat |
+| Terrain | regions from a seed | none, or flat |
 | Movement | `FreeFly`, later `BirdFlight` | `Orbit` |
-| Features | sky, terrain, later props | sky, model |
-| Look | haze, god rays, 5 rings | no haze, no post passes |
+| Features | sky, terrain, sea, later props | sky, model |
+| Look | haze, god rays, 6 rings | no haze, no post passes |
 
-Keep it to these four interfaces (`TerrainSource`, `MovementController`, `SceneFeature`, `RenderFeature`).
+Keep it to these three interfaces (`MovementController`, `SceneFeature`, `RenderFeature`).
 No plugin system, scene files or full ECS until two real worlds need one. Building both worlds above is the test.
 
 ## 2. One frame, start to finish
@@ -194,8 +194,8 @@ LoadRecipe.cpu("rocks", cancelled -> placeRocks(tile, cancelled))   // worker, s
 The caller sets the name, needed jobs, `JobGroup`, priority and optional cancel token; the recipe creates the jobs and
 links them. This keeps the rule already in `entity-system.md`: game code never creates jobs directly.
 
-**Render stages** (Renderer): Background -> Opaque -> Post -> UI exist today; Cutout and Transparent go between Opaque and
-Post with the first feature that needs them. Each stage sets depth and blend state, replacing the render layer numbers in
+**Render stages** (Renderer): Background -> Opaque -> Transparent -> Post -> UI exist today; Cutout goes after Opaque
+with the first feature that needs it. Each stage sets depth and blend state, replacing the render layer numbers in
 `entity-system.md`.
 
 ### Individual objects
@@ -206,9 +206,9 @@ This changes `entity-system.md`, where each `GameObject` has its own `render()` 
 and render reading state while update changes it.
 
 ### Rules
-- Features do not call each other. They share through `FrameSnapshot`, `TileCache` or a named render target.
-- Render targets are requested, not reached for. Water foam needs scene depth, which is a renderbuffer today
-  (`Framebuffer`) and cannot be sampled; it must become a texture.
+- Features do not call each other. They share through `FrameSnapshot`, `TerrainStore` or a named render target.
+- Render targets are requested, not reached for. The depth of the solid world
+  comes with the `RenderFrame` of the Transparent stage, as a copy made only when a feature uses that stage.
 - Jobs and draws carry the feature name, so the flamegraph shows cost per feature.
 - A service is added only when a second feature needs it.
 
@@ -228,13 +228,12 @@ Job size target: about 1-5 ms. Smaller work runs inline; larger work gets split.
 | Move camera + publish snapshot | update thread, inline | microseconds | - | `WorldView.advance` and `snapshot`; too small to be a job |
 | Plan streaming | update thread, inline | target < 0.1 ms | snapshot | Diffs needed tiles against cache; issues and cancels jobs |
 | Generate region (8 km) | stream | about 240 ms measured, one worker | - | Rare: one takes 160 s to cross at 50 units/s |
-| Generate tile (64x64 samples) | stream | 4.8 ms measured with today's generator | the regions it touches | Coarse levels first, then nearest |
+| Generate tile (64x64 samples) | stream | 8 ms with cliffs, 2.5 ms inland, 0.1 ms open sea | the regions it touches | Coarse levels first, then nearest |
 | Place assets for a chunk (via `LoadRecipe`) | stream | to be measured | its level-0 tile | The real use of `dependsOn` |
 | Load/save edited chunk | stream | I/O | - | Only edited chunks |
-| Upload tile region | GL | small copies | tile | Within the existing 2 ms budget |
+| Copy tiles into rings | render thread, inline | 0.5 ms a frame at 50 units/s, 13 ms for a first fill | tile | `TerrainRing.update` |
 
-Tile sizes measured: 32x32 = 1.2 ms, **64x64 = 4.8 ms**, 128x128 = 19 ms. 64 also equals today's
-`CHUNK_SIZE` at LOD 0. Filling all five rings (80 tiles): 391 ms on 1 worker, 128 ms on 3.
+Loading a world makes 216 tiles and up to 9 regions: about 2.5 s on 3 workers of the cloud machine.
 
 ### Dependencies
 The dependency system had problems: double dispatch, chains stuck after a cancel, and jobs running after a failed
@@ -242,25 +241,18 @@ dependency. These are fixed. [job-system.md](job-system.md) describes how it wor
 
 ## 5. What reaches the GPU each frame
 
-Now: view and projection matrices, sun, haze and time; 7 uniforms per ring; any new height/humidity strips;
-5 draws, about 533K triangles, with no frustum culling.
+Now: view and projection matrices, sun, haze and time; 7 uniforms per ring; any new height and colour strips;
+6 draws, about 630K triangles, with no frustum culling; and one full-screen pass for the sea.
 
 | Work | Today | Verdict |
 |---|---|---|
-| Height + humidity noise | CPU: jobs for the first fill, **render thread** while flying | Move the rest to jobs. Keep on CPU: physics and props need the values too |
+| Height and colour | CPU, in jobs, stored in tiles | Keep on CPU: physics and props need the values too |
 | Vertex position, normals | GPU | Correct place |
-| Biome colour, texturing, haze | GPU | Correct place; pass a biome/material channel once generation outgrows height + humidity |
-| `uplift` + ruggedness noise | Computed in both `heightAt` and `humidityAt` | Compute once per sample (6 of 63 noise calls) |
-| Same terrain sample | Recomputed for overlapping rings, and again on revisiting | Tile cache removes revisits |
-| Ring index buffers | 5 built; rings 1-4 are identical | Need 2 |
+| Rock on steep ground, its layers, haze | GPU | Correct place |
+| Ring index buffers | 6 built; rings 1-5 are identical | Need 2 |
 | Sun direction, horizon colour | Derived in two places each | Once, in the snapshot / a shared shader include |
 
-Cost of generation on the render thread: about 0.3 ms per 256-sample strip.
-- Startup and world loads: about 370 ms for the first fill, now done by jobs before the world is shown.
-- Today's speed (0.5 units x 100 ticks = 50 units/s) along one axis: about 97 strips/s, 29 ms per second. Fine.
-- At 500 units/s: about 2.9 ms of every 10 ms frame, before adding any new generation layers.
-
-Target per frame: one snapshot, ring offsets, and copies of already-generated tile data.
+No terrain is generated on the render thread. Per frame: one snapshot, ring offsets, and copies of already-generated tile data.
 
 ## 6. Chunks and terrain caching
 
@@ -268,19 +260,19 @@ Three concepts, kept separate:
 - **Region** = what the terrain is: land, biome, cliffs, rough height. 512x512 cells of 16 m, about 3 MB. Needed because the rules look
   up to 3.6 km around a cell, so a tile cannot be generated alone. See [terrain-regions.md](terrain-regions.md).
 - **Tile** = the exact surface, computed from regions. Key `(level, x, z)`, 64x64 samples spaced `2^level` apart. Disposable.
-  Level 4 (16 m) and anything coarser reads region cells directly.
+  All levels are computed the same way; levels 4 and 5 could read region cells directly if that ever costs too much.
 - **Chunk** = what lives in a 64x64-unit area: props, edits, save state. Not a mesh.
 
-Flow: planner lists tiles each ring needs plus one tile of margin along the flight direction ->
-cache hit, or generate job (after its regions) -> tile immutable once published -> ring copies the newly exposed region.
+Flow: `TerrainStreamer` lists the tiles each ring needs plus 32 points of margin -> stored already, or a job (after its regions) ->
+tile immutable once stored -> ring copies the parts it needs.
 
-- **Memory:** 32 KB per tile (float height + 4 bytes: two biome IDs, their blend, cliff strength). The rings touch at most
-  125 tiles (4 MB). A 512-tile LRU cache is 16 MB.
-- **Missing tile:** fill from the coarser level, then overwrite when it arrives. The render thread never waits.
-- **Cancellation:** drop queued tiles that leave the needed set.
-- **Disk:** the seed reproduces terrain, so save only edits. `ChunkSerializer` already works this way.
+- **Memory:** 32 KB per tile (float height, soil colour, how bare the rock is), 3 MB per region. While flying, at most about 360 tiles
+  and 14 regions: under 60 MB.
+- **Missing tile:** the ring shows the coarser level there, then replaces it. The render thread never waits.
+- **Cancellation:** queued tiles more than one tile outside the needed area are dropped; stored ones more than two outside are forgotten.
+- **Ring textures** are addressed by world position, so one tile is always one unbroken rectangle.
+- **Disk:** the seed reproduces terrain, so save only edits.
 - **LOD:** the clipmap handles terrain; `Chunk` + `LODSelector` + a `TerrainVboPool`-style pool handle props.
-- **Retire:** `ChunkMesh` and `MeshData`, unless wanted for collision.
 
 ## 7. Config
 
@@ -290,15 +282,10 @@ cache hit, or generate job (after its regions) -> tile immutable once published 
 |---|---|
 | `EngineConfig` | tick rate, workers, streaming cap, GL upload budget |
 | `UserSettings` | starting window size, FOV, mouse sensitivity, vsync, frame cap, wireframe |
-| `SceneConfig` | per world: seed, starting time of day, haze, near plane, camera start and speed, `BiomeRules` |
-| `BiomeRules` | sea level, height and humidity limits, snow fade, rock slope |
+| `SceneConfig` | per world: seed, starting time of day, haze, near plane, camera start and speed |
 
 `World` keeps the grid sizes, and derives what follows from them. The current window size comes from `Window`.
-Terrain shaders receive ring size, skirt depth, biome limits and colours as `#define`s from `TerrainShader`.
-
-Still open:
-- Heights over a 40 km square of the current seed span -131 to 520, but mountains start at 600, snow at 800
-  and alpine at 900. **Those biomes never appeared.**
+Terrain shaders receive ring size, skirt depth and rock colours as `#define`s from `TerrainShader`. Soil colours are in `Palette`.
 
 ## 8. Other review findings
 
@@ -306,7 +293,7 @@ Still open:
    1000 and 25 at 2040. It is now 1.0, which is 100x better. Geometry closer than 1 unit is clipped.
 2. **Far plane (fixed):** it was `-1000`, which only by its sign acted as infinite. `Mat4f.infinitePerspective`
    now makes that deliberate.
-3. **LOD changes are not hidden by haze:** haze starts at 1500 units; rings end near 127, 255, 510 and 1020.
+3. **LOD changes are not hidden by haze:** haze starts at 1000 units; rings end near 127, 255, 510, 1020 and 2040.
    Needs blending between rings (geomorphing), not just skirts.
 4. **Camera races (fixed):** the update thread publishes one immutable `FrameSnapshot` per tick, and a frame reads it once,
    so a frame can no longer mix two ticks.
@@ -328,13 +315,14 @@ structure, uniform caching, and explicit native memory frees.
 2. Job system fixes and tests; `JobGroup`, `LoadRecipe`. **Implemented.**
 3. World View: camera and movement out of `JobModule` and the layers; `FrameSnapshot`. **Implemented.**
 4. Scenes: `SceneDefinition`, `SceneManager`, feature split, render stages, `GpuScope`; the overworld and the teapot world. **Implemented.**
-5. Terrain regions: the new land, biome, cliff and depth rules, in an endless world. **Implemented**, not yet drawn.
-6. Final height, `TerrainTile`, region and tile caches, generate jobs, planner; rings read from tiles, so no generator calls on the
-   render thread; camera position in `double`.
+5. Terrain regions: the new land, biome, cliff and depth rules, in an endless world. **Implemented.**
+6. Final height, soil colours and a first draft of cliffs and sea; tiles, streaming, rings read from tiles. **Implemented.** The camera
+   position stays a `float`: it is accurate to 2 cm up to 200 km out.
 7. Rivers, ponds and lakes, cut into the land.
-8. Ring blending and detail cutoff per LOD; biome blending; cliff faces without stretched textures.
+8. Ring blending and detail cutoff per LOD; soft biome borders; ground textures, without stretching on cliff faces. Steep faces on a
+   coarse ring show teeth, because every cell is split along the same diagonal: split it along the flatter one.
 9. `MeshPool`, `InstanceBuffer`, `InstancedMeshFeature`, chunks. Test: one rock, then a second asset with no new Java classes.
-10. Water surface. Test: nothing outside `features/water/` changes except the recipe line and scene depth texture.
+10. Water surface: waves and moving foam on the flat sea. Test: nothing outside `features/sea/` changes.
 
 ## 10. How to check each step
 - Job system: the tests in `test/Ross/Modules` pass.

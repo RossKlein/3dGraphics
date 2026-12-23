@@ -50,8 +50,8 @@ final class CoastPass {
         boolean[] wet = new boolean[work.land.length];
         for (int i = 0; i < wet.length; i++) wet[i] = !work.land[i];
 
-        int[] count = GridDistance.countAround(wet, RegionWork.SIZE, 18);
-        for (int i = 0; i < count.length; i++) work.water[i] = (float) (count[i] / 1369.0);
+        int[] count = GridDistance.countAround(wet, RegionWork.SIZE, 19);
+        for (int i = 0; i < count.length; i++) work.water[i] = (float) (count[i] / 1521.0);
     }
 
     // ---- Coast ------------------------------------------------------------

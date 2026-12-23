@@ -1,7 +1,7 @@
 # v4 Terrain Regions
 
-Status: regions are **implemented** in `src/Ross/Modules/world/region/`, but the game does not draw from them yet. That is build step 6 in
-[architecture.md](architecture.md). Sections marked "planned" describe later steps.
+Status: **implemented** in `src/Ross/Modules/world/`: `region/`, `surface/` and `tiles/`. Sections marked "planned" describe later steps of
+[architecture.md](architecture.md).
 
 The world is endless and warm: sea cliffs, beaches, reefs, jungle, mountains. The rules come from the terrain generation spec.
 One world unit is one metre.
@@ -13,11 +13,11 @@ cliff, which depends on land further along. A small tile cannot work that out al
 
 ```
 Region (8,192 m, 16 m cells)    what the terrain is     about 3 MB
-   -> Tile (64 x 64 samples)    its exact surface       planned, step 6
-      -> Rings on the GPU       what is drawn           read from tiles in step 6
+   -> Tile (64 x 64 samples)    its exact surface       `Surface` fills it
+      -> Rings on the GPU       what is drawn           copied from tiles
 ```
 
-Cell `i` lies at exactly `16 * i` metres. That is the spacing of ring 4, so ring 4 and anything coarser can use region cells directly.
+Cell `i` lies at exactly `16 * i` metres.
 
 ## How a region is computed
 
@@ -26,9 +26,9 @@ Cell `i` lies at exactly `16 * i` metres. That is the spacing of ring 4, so ring
 | Pass | Fills in |
 |---|---|
 | `CoastPass` | land and water, shore distance, share of water nearby, humidity, which coast can be green |
-| `CliffPass` | where coastal cliffs start, how far they spread, sea cliff or beach cliff |
+| `CliffPass` | where coastal cliffs start, how far they spread, sea cliff or beach cliff; `coastCliff`, which carries on under beach and water |
 | `BiomePass` | biomes, wetness, rough height, mountains added to the cliff strength |
-| `DepthPass` | water depth and coral |
+| `DepthPass` | water depth, and coral, which raises the sea floor to 2 m |
 
 `LandRules` holds the rules that need only a position and a shore distance. They work at any grid spacing, so the river maps can use them too.
 A region takes about 240 ms on one worker of the cloud machine, over half of it finding the coast. With all four cores busy making
@@ -46,6 +46,28 @@ Regions are computed separately and must fit together exactly:
 
 `RegionTest` catches the first four.
 
+## The surface
+
+`Surface.fill` works out height and soil colour at any point. The result does not depend on the tile or the spacing it is asked with, so
+tiles always meet. `SurfaceTest` checks that.
+
+**Cliffs** (`Cliff`) are a line, not a height to blend: 16 m cells would turn a wall into a ramp. Each point gets its distance behind the
+foot of the cliff. In front of it nothing changes; behind it the rock starts at once.
+- The line runs at the water for sea cliffs, at the back of the beach for beach cliffs, and curves from one to the other.
+- Four characters change gradually along the coast: sheer wall, ribbed wall, stepped wall, craggy slope.
+- Height goes up to 78 m, less on craggy slopes and where the cliff runs out. The rim has spikes and notches, and rock lies fallen at the foot.
+
+**Rock uses its own noise** (`RockNoise`), because smooth noise looks soft:
+
+| Noise | Shape | Used for |
+|---|---|---|
+| `crease` | `1 - abs(n)`: a sharp crest wherever the noise passes zero; small ones sit mostly on big ones | ribs, gullies, spikes, mountain ridges |
+| `cells` | flat patches with hard borders | headlands, buttresses, cracks, boulders, terraces |
+
+To tune cliffs, change the numbers in `Cliff`: each idea is one short method. Colours are in `Palette`.
+
+The ground has one height per spot, so rock can be vertical but never lean out.
+
 ## Looking at a world
 
 ```
@@ -59,7 +81,6 @@ Draws a map, and compares its averages with the spec's. Use 20 km or more; small
 | Question | Choice |
 |---|---|
 | Where is the shelf width worked out? | At the nearest land cell, noise and nearby water included |
-| Does coral raise the sea floor? | Not in the region. Cells are flagged, and `depth` is the floor without coral, for tiles to raise |
 | Which coastal cells count as cliff top, and so are not sand? | Sea cliff cells. Beach cliffs only exist where the coast is green already |
 | Distance over land | Steps of 10 straight and 14 diagonal, at most 8% off |
 

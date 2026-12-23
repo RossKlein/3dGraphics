@@ -26,7 +26,7 @@ final class RegionWork {
     final float[]   shore    = new float[SIZE * SIZE];
     /** On water, the index of the nearest land cell, or {@link GridDistance#NONE}. Unspecified on land. */
     int[]           nearestLand;
-    /** 0 to 1: how much of the 600 m square around the cell is water. */
+    /** 0 to 1: how much of the 620 m square around the cell is water. */
     final float[]   water    = new float[SIZE * SIZE];
     final float[]   humidity = new float[SIZE * SIZE];
     /** Land near the sea, where beaches and coastal cliffs form. */

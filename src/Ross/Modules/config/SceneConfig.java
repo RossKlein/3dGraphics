@@ -23,9 +23,10 @@ public record SceneConfig(
         Vec3f      startPosition,
         float      flySpeed) {
 
+    /** Starts over a bay, facing a beach, cliffs of several kinds and mountains. */
     public static final SceneConfig OVERWORLD =
-            new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.45f, 1000f, 0.001f, 1f,
-                    new Vec3f(0f, 0f, 30f), 50f);
+            new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.42f, 1000f, 0.001f, 1f,
+                    new Vec3f(-2048f, 90f, -9092f), 50f);
 
     /** No haze. {@code flySpeed} is unused: this world is viewed by orbiting. */
     public static final SceneConfig TEAPOT =

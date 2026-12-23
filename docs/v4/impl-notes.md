@@ -31,8 +31,7 @@ GL-thread pinning (`Job.glThread`, `JobScheduler.drainGl`, 2 ms per frame), prio
 dependencies are implemented. See [job-system.md](job-system.md).
 What remains:
 
-- Terrain does not use the job system. `TerrainRing` generates noise on the render thread.
-- Layers still create GL objects lazily in their first `render()` call.
+- Nothing known for terrain: workers make all of it, see `TerrainStreamer`.
 
 See [architecture.md](architecture.md) section 4.
 
@@ -40,11 +39,9 @@ See [architecture.md](architecture.md) section 4.
 
 ## The `world/` Package
 
-These classes now exist: `World` (constants only), `Chunk`, `ChunkCoord`, `ChunkMesh`, `HeightmapGenerator`, `BiomeMap`,
-`LODSelector`, `MeshData`, `ChunkSerializer`, `TerrainVboPool` and `TerrainRing`. `AssetPlacer` does not.
-
-Only `TerrainRing`, `HeightmapGenerator` and the constants in `World` are used when rendering. The chunk classes are
-not wired in; [architecture.md](architecture.md) section 6 covers which are reused and which are retired.
+In use: `World` (constants), `TerrainRing`, and the packages `region`, `surface` and `tiles`, described in
+[terrain-regions.md](terrain-regions.md). `ChunkCoord`, `LODSelector` and `TerrainVboPool` are not used by anything yet; they are
+kept for props. The mesh-per-chunk classes the steps below mention were deleted.
 
 ---
 
