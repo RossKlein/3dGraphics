@@ -6,12 +6,10 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.system.MemoryStack;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.nio.FloatBuffer;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public abstract class Shader {
@@ -22,16 +20,24 @@ public abstract class Shader {
     private final Map<String, Integer> uniformCache = new HashMap<>();
 
     public Shader(String vertexShaderFile, String fragmentShaderFile) {
+        this(vertexShaderFile, fragmentShaderFile, ShaderDefines.NONE);
+    }
+
+    /** {@code defines} are visible to both stages. */
+    protected Shader(String vertexShaderFile, String fragmentShaderFile, ShaderDefines defines) {
         programId = GL20.glCreateProgram();
-        vertexShaderId = loadShader(vertexShaderFile, GL20.GL_VERTEX_SHADER);
-        fragmentShaderId = loadShader(fragmentShaderFile, GL20.GL_FRAGMENT_SHADER);
+        vertexShaderId = loadShader(vertexShaderFile, GL20.GL_VERTEX_SHADER, defines);
+        fragmentShaderId = loadShader(fragmentShaderFile, GL20.GL_FRAGMENT_SHADER, defines);
 
         GL20.glAttachShader(programId, vertexShaderId);
         GL20.glAttachShader(programId, fragmentShaderId);
 
         bindAttributes();
         GL20.glLinkProgram(programId);
-        GL20.glValidateProgram(programId);
+        if (GL20.glGetProgrami(programId, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
+            throw new IllegalStateException("Failed to link shaders " + vertexShaderFile
+                    + " and " + fragmentShaderFile + "\n" + GL20.glGetProgramInfoLog(programId));
+        }
     }
 
     protected abstract void bindAttributes();
@@ -100,26 +106,20 @@ public abstract class Shader {
         GL20.glUseProgram(0);
     }
 
-    private static int loadShader(String file, int type) {
-        InputStream in = Shader.class.getResourceAsStream(file);
-        StringBuilder source = new StringBuilder();
-        try {
-            BufferedReader reader = new BufferedReader(new InputStreamReader(in));
-            String line;
-            while ((line = reader.readLine()) != null) {
-                source.append(line).append('\n');
-            }
-            reader.close();
-        } catch (IOException e) {
-            System.err.println("Couldn't load vertex/fragment shader file " + file);
-        }
+    private static int loadShader(String file, int type, ShaderDefines defines) {
+        List<String> files = new ArrayList<>();
+        String source = ShaderSource.load(file, defines, files);
         int shaderId = GL20.glCreateShader(type);
         GL20.glShaderSource(shaderId, source);
         GL20.glCompileShader(shaderId);
         if (GL20.glGetShaderi(shaderId, GL20.GL_COMPILE_STATUS) == GL11.GL_FALSE) {
-            System.err.println("Failed to compile vertex/fragment shader " + file);
-            System.out.println(GL20.glGetShaderInfoLog(shaderId, 500));
-            System.exit(-1);
+            StringBuilder message = new StringBuilder("Failed to compile shader " + file + "\n");
+            // The log identifies files only by their source-string number.
+            for (int i = 0; i < files.size(); i++) {
+                message.append("source ").append(i).append(": ").append(files.get(i)).append('\n');
+            }
+            message.append(GL20.glGetShaderInfoLog(shaderId));
+            throw new IllegalStateException(message.toString());
         }
         return shaderId;
     }
