@@ -23,7 +23,7 @@ import java.util.Set;
  * vertex shader from {@code gl_VertexID} — no position VBO is needed.
  *
  * <h3>Textures</h3>
- * Heights with the climate's dampness ({@code RG32F}) and soil colours with rock ({@code RGBA8}), both {@code RING_VERTS × RING_VERTS}. They are
+ * The layer of this level in the two arrays of {@link GroundTextures}, {@code RING_VERTS × RING_VERTS}. A layer is
  * addressed by world position: the point at step {@code (sx, sz)} of this level lives in texel
  * {@code (sx & 255, sz & 255)}. Moving therefore rewrites only what is newly exposed, and since a tile is aligned to
  * a fraction of the texture, any part of one is a single unbroken rectangle in it.
@@ -65,8 +65,7 @@ final class TerrainRing {
 
     // ---- GL handles -------------------------------------------------------
 
-    private int heightTex;     // RG32F: height, dampness
-    private int colourTex;     // RGBA8, raw bytes
+    private final GroundTextures ground;   // whose layer lod is this ring's
     private int vaoId;         // VAO (no VBOs — vertex shader uses gl_VertexID)
     private int eboId;         // index buffer
     public  int indexCount;    // total indices including skirts
@@ -88,8 +87,9 @@ final class TerrainRing {
 
     // -----------------------------------------------------------------------
 
-    public TerrainRing(int lod) {
-        this.lod  = lod;
+    TerrainRing(int lod, GroundTextures ground) {
+        this.lod    = lod;
+        this.ground = ground;
         this.NV   = World.RING_VERTS;
         this.NQ   = World.RING_QUADS;
         this.step = World.LOD_STEP[lod];
@@ -97,11 +97,8 @@ final class TerrainRing {
 
     // ---- GL lifecycle -----------------------------------------------------
 
-    /** Allocate textures, VAO, and IBO. Must be on the GL thread. */
+    /** Allocate VAO and IBO. Must be on the GL thread. */
     public void initGL() {
-        heightTex = createTexture(GL30.GL_RG32F, GL30.GL_RG, GL11.GL_FLOAT);
-        colourTex = createTexture(GL11.GL_RGBA8, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE);
-
         // VAO (vertex-less — only an IBO; vertex shader derives positions from gl_VertexID)
         vaoId = GL30.glGenVertexArrays();
         GL30.glBindVertexArray(vaoId);
@@ -215,25 +212,10 @@ final class TerrainRing {
         colourBuf = MemoryUtil.memAllocInt(TileKey.SAMPLES * TileKey.SAMPLES);
     }
 
-    /** An uninitialised texture the size of the ring; {@code GL_REPEAT} does the wrapping. */
-    private int createTexture(int internalFormat, int format, int type) {
-        int id = GL11.glGenTextures();
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, id);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
-        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, internalFormat, NV, NV, 0, format, type, (ByteBuffer) null);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
-        return id;
-    }
-
     /** Free all GL resources. Must be on the GL thread. */
     public void dispose() {
         GL30.glDeleteVertexArrays(vaoId);
         GL15.glDeleteBuffers(eboId);
-        GL11.glDeleteTextures(heightTex);
-        GL11.glDeleteTextures(colourTex);
         MemoryUtil.memFree(heightBuf);
         MemoryUtil.memFree(colourBuf);
     }
@@ -340,25 +322,16 @@ final class TerrainRing {
 
         int tx = x0 & (NV - 1);
         int tz = z0 & (NV - 1);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, heightTex);
-        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, tx, tz, x1 - x0, z1 - z0,
+        GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, ground.heightTex());
+        GL12.glTexSubImage3D(GL30.GL_TEXTURE_2D_ARRAY, 0, tx, tz, lod, x1 - x0, z1 - z0, 1,
                 GL30.GL_RG, GL11.GL_FLOAT, heightBuf);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, colourTex);
-        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, tx, tz, x1 - x0, z1 - z0,
+        GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, ground.colourTex());
+        GL12.glTexSubImage3D(GL30.GL_TEXTURE_2D_ARRAY, 0, tx, tz, lod, x1 - x0, z1 - z0, 1,
                 GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, colourBuf);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+        GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, 0);
     }
 
     // ---- Render -----------------------------------------------------------
-
-    /** Binds the heights to texture unit {@code firstUnit} and the colours to the next, leaving unit 0 active. */
-    public void bindTextures(int firstUnit) {
-        GL13.glActiveTexture(GL13.GL_TEXTURE0 + firstUnit);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, heightTex);
-        GL13.glActiveTexture(GL13.GL_TEXTURE0 + firstUnit + 1);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, colourTex);
-        GL13.glActiveTexture(GL13.GL_TEXTURE0);
-    }
 
     /** Issue the draw call. The caller is responsible for shader setup. */
     public void draw() {
@@ -382,8 +355,4 @@ final class TerrainRing {
     /** World step-coordinate of ring column ix=0. */
     public int originStepX() { return centerStepX - NV / 2; }
     public int originStepZ() { return centerStepZ - NV / 2; }
-
-    /** Texture column that holds ring column ix=0. */
-    public int texOriginX() { return originStepX() & (NV - 1); }
-    public int texOriginZ() { return originStepZ() & (NV - 1); }
 }

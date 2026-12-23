@@ -1,6 +1,7 @@
 package Ross.Instance.features.terrain;
 
 import Ross.Modules.math.Vec3f;
+import Ross.Modules.render.DrawnGround;
 import Ross.Modules.render.GpuScope;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.render.RenderFrame;
@@ -15,21 +16,24 @@ import Ross.Modules.world.terrain.stream.TerrainStore;
  *
  * <h3>Architecture</h3>
  * One {@link TerrainRing} per LOD level. Each ring is a fixed {@code 255 × 255} quad grid backed by
- * {@code 256 × 256} textures of height and colour, which it copies from the finished tiles in a
+ * {@code 256 × 256} texture layers of height and colour, which it copies from the finished tiles in a
  * {@link TerrainStore}. As the camera moves only the newly exposed strips are uploaded.
  *
  * <h3>Rendering</h3>
  * Rings are drawn coarsest-first.  The depth test ensures finer rings correctly overwrite coarser ones wherever
  * they overlap, with one draw call per level.  Towards its outer edge each ring morphs onto the next coarser one,
- * whose textures it therefore reads as well as its own.
+ * whose layer it therefore reads as well as its own.
+ *
+ * <p>The layers are also the {@link DrawnGround} of whatever else has to meet the ground as it is seen.
  */
-public final class TerrainRenderer implements RenderFeature {
+public final class TerrainRenderer implements RenderFeature, DrawnGround {
 
     private final TerrainStore store;
     private final RockCharacter.Stone dry, damp;
 
-    private TerrainShader shader;
-    private TerrainRing[] rings;
+    private TerrainShader  shader;
+    private GroundTextures ground;
+    private TerrainRing[]  rings;
 
     /**
      * @param dry  the world's stone in arid places
@@ -48,9 +52,12 @@ public final class TerrainRenderer implements RenderFeature {
     @Override
     public void init(GpuScope gpu) {
         shader = gpu.own(new TerrainShader(dry, damp), TerrainShader::exit);
+        ground = new GroundTextures();
+        ground.init();
+        gpu.own(ground, GroundTextures::dispose);
         rings  = new TerrainRing[World.LOD_COUNT];
         for (int lod = 0; lod < World.LOD_COUNT; lod++) {
-            rings[lod] = gpu.own(new TerrainRing(lod), TerrainRing::dispose);
+            rings[lod] = gpu.own(new TerrainRing(lod, ground), TerrainRing::dispose);
             rings[lod].initGL();
         }
     }
@@ -67,28 +74,25 @@ public final class TerrainRenderer implements RenderFeature {
             ring.update(store, camX, camZ);
         }
 
+        ground.place(rings, camX, camZ);
+
         shader.startShader();
+        ground.bind();
 
         // Render coarsest → finest
         for (int lod = World.LOD_COUNT - 1; lod >= 0; lod--) {
-            TerrainRing ring = rings[lod];
-
-            boolean morphs = lod + 1 < World.LOD_COUNT;
-            // The outermost ring binds its own again, so that the coarser units are always valid.
-            TerrainRing coarser = morphs ? rings[lod + 1] : ring;
-
-            ring.bindTextures(0);
-            coarser.bindTextures(2);
-            shader.loadRing(
-                    ring.texOriginX(), ring.texOriginZ(),
-                    ring.camRelCenterX(camX), ring.camRelCenterZ(camZ),
-                    ring.step,
-                    ring.originStepX(), ring.originStepZ(),
-                    morphs
-            );
-            ring.draw();
+            shader.loadRing(lod);
+            rings[lod].draw();
         }
 
+        ground.unbind();
         shader.stopShader();
     }
+
+    // ---- The drawn ground, for other features -----------------------------
+
+    /** Good from the first draw on; until the next one it shows the ground as last drawn. */
+    @Override public void bind() { ground.bind(); }
+
+    @Override public void unbind() { ground.unbind(); }
 }

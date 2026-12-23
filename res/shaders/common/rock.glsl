@@ -31,12 +31,24 @@ float rockNoise(vec3 p) {
 }
 
 // ---- Broken surface -------------------------------------------------
-// Stone splits into thin sheets: level layers of uneven thickness, each broken into pieces that are much wider than
+// Steep faces are broken into chips: space is cut into cells around scattered points, and each cell is a flat face
+// tilted its own way, which is what reads as angular rock from a distance.  Only the one large size, of cliffs and
+// of mountains: smaller ones make rock look crumbly.
+//
+// Close by, stone also splits into thin sheets: level layers of uneven thickness, each broken into pieces that are much wider than
 // they are thick.  Seen from the side they stack up with broken ends; from above they are plates.  Only patches of a
 // surface are broken like this, at cracks and here and there; between them it is left quiet, so that the big planes of
 // the meshes and of the ground are what is read.
 
-// Metres across of the pieces, larger first.  4096 metres must hold a whole number of each.
+// Metres across of the chips, of rock in general and of mountains.  4096 metres must hold a whole number of each.
+const float CHIP_SIZE[2]  = float[](2.56, 5.12);
+const float CHIP_TILT     = 0.4;
+const float CHIP_CALM     = 0.45;    // of that for the larger size: a mountain side is so wide that it would look speckled
+const float CHIP_FLAT     = 1.7;     // times as wide as high, as rock breaks along its beds
+const float CRACK_SHARE   = 0.14;    // of the borders between chips that are open
+const float CRACK_WIDTH   = 0.025;   // half of it, as a share of a chip
+
+// Metres across of the pieces of sheets, larger first.  4096 metres must hold a whole number of each.
 const float SHEET_WIDTH[2]  = float[](1.0, 0.25);
 // Metres of surface to a pixel at which each size begins to fade and is gone: some 40 and 15 metres away.
 const float SHEET_FAR[2]    = float[](0.045, 0.016);
@@ -144,18 +156,73 @@ void sheets(inout vec3 p, ivec3 origin, int size, float pixel, float side, float
     p.y += (own.w - 0.5) * thick * smoothstep(0.0, 0.3 * thick, end);
 }
 
+// The chips at q, in cells from the cell called origin.  soft is how far a pixel reaches, in cells.
+// Adds the tilt of the chip to slope and darkens or lightens shade.
+void chips(vec3 q, ivec3 origin, float soft, float strength, inout vec3 slope, inout float shade) {
+    // The eight cells whose points can be nearest.
+    vec3  corner = floor(q - 0.5);
+    ivec3 first  = ivec3(corner) + origin;
+    vec3  f      = q - corner;
+
+    float near = 1e9, next = 1e9;
+    vec3  toNear = vec3(0.0), toNext = vec3(0.0);
+    uint  nearId = 0u, nextId = 0u;
+    for (int i = 0; i < 8; i++) {
+        ivec3 step = ivec3(i & 1, i >> 1 & 1, i >> 2);
+        uint  id   = chipHash(first + step);
+        vec3  to   = vec3(step) + 0.5 + (unpackUnorm4x8(id).xyz - 0.5) * 0.75 - f;
+        float d    = dot(to, to);
+        if (d < near) {
+            next = near; toNext = toNear; nextId = nearId;
+            near = d;    toNear = to;     nearId = id;
+        } else if (d < next) {
+            next = d;    toNext = to;     nextId = id;
+        }
+    }
+
+    // Cells to the border between the two nearest chips.
+    float border = dot(0.5 * (toNear + toNext), normalize(toNext - toNear));
+    vec4  own    = unpackUnorm4x8(nearId * 2654435761u);
+    vec4  other  = unpackUnorm4x8(nextId * 2654435761u);
+
+    // Blended over a pixel at the border, where a sudden turn of the normal would crawl.
+    float inside = 0.5 + 0.5 * smoothstep(0.0, max(soft, 0.03), border);
+    vec3  turn   = (mix(other.xyz, own.xyz, inside) - 0.5) * (CHIP_TILT * strength);
+    slope += turn;
+    // Chips that face down are darker even out of the sun, where their tilt alone would hardly show.
+    shade *= 1.0 + 0.1 * turn.y;
+
+    shade *= 1.0 + (mix(other.w, own.w, inside) - 0.5) * 0.05 * strength;
+    if (fract(own.w + other.w) < CRACK_SHARE) {
+        // Narrower than a pixel, it is drawn as wide as one and as much fainter.
+        float width = max(CRACK_WIDTH, soft);
+        float line  = (1.0 - smoothstep(0.4 * width, width, border)) * (CRACK_WIDTH / width);
+        shade *= 1.0 - 0.28 * line * strength;
+    }
+}
+
 // Detail too small for the triangles.
 //
 // p        x, metres above sea level, z, counted from origin, which is in whole metres and a multiple of 4096
 // n        the unit normal before the detail
 // pixel    metres of surface that one pixel covers: from afar nothing is added at all
-// strength of the sheets and cracks, 1 for freshly broken rock
+// strength of the chips, sheets and cracks, 1 for freshly broken rock
+// mountain 0 to 1: how far the chips are of the size of mountains
 // Returns the new normal, and in shade a factor for the colour.
-vec3 rockDetail(vec3 p, ivec3 origin, vec3 n, float pixel, float strength, out vec3 shade) {
+vec3 rockDetail(vec3 p, ivec3 origin, vec3 n, float pixel, float strength, float mountain, out vec3 shade) {
     vec3  slope = vec3(0.0);
     float dark  = 1.0;
     float rust  = 0.0;
     float side  = 1.0 - smoothstep(0.6, 0.9, abs(n.y));
+
+    // Both sizes only where the one gives way to the other.  Each is gone before it gets down to a few pixels.
+    for (int i = 0; i < 2 && side > 0.0; i++) {
+        float size = CHIP_SIZE[i];
+        float part = (i == 0 ? 1.0 - mountain : CHIP_CALM * mountain) * side * (1.0 - smoothstep(0.17 * size, 0.4 * size, pixel));
+        if (part <= 0.0) continue;
+        vec3 perMetre = vec3(1.0, CHIP_FLAT, 1.0) / size;
+        chips(p * perMetre, ivec3(vec3(origin) * perMetre), pixel / size, strength * part, slope, dark);
+    }
 
     // How far off the long cracks are still drawn.
     float seen = 1.0 - smoothstep(0.1, 0.25, pixel);
@@ -198,7 +265,7 @@ vec3 rockDetail(vec3 p, ivec3 origin, vec3 n, float pixel, float strength, out v
         }
     }
 
-    shade = max(dark, 0.45) * mix(vec3(1.0), RUST, 0.7 * rust);
+    shade = max(dark, 0.45) * mix(vec3(1.0), RUST, 0.35 * rust);
     // Only the part along the surface tilts the normal.
     return normalize(n + slope - dot(slope, n) * n);
 }

@@ -3,6 +3,7 @@ package Ross.Instance.features.terrain;
 import Ross.Modules.Job;
 import Ross.Modules.config.SceneConfig;
 import Ross.Modules.math.Vec3f;
+import Ross.Modules.render.DrawnGround;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.rock.RockCatalog;
 import Ross.Modules.scene.FeatureLoader;
@@ -19,7 +20,7 @@ import java.util.List;
  * The ground of a world. A {@link TerrainStreamer} has workers make the regions and tiles around the camera, and
  * {@link TerrainRenderer} draws what is finished. The ground around the start position is loaded first, so the
  * terrain is complete the first time it is seen. It also has the rocks of the ground placed, which another feature
- * draws, see {@link #rocks} and {@link #rockTiles}.
+ * draws, see {@link #rocks}, {@link #rockTiles} and {@link #drawnGround}.
  */
 public final class TerrainFeature implements SceneFeature {
 
@@ -44,6 +45,9 @@ public final class TerrainFeature implements SceneFeature {
 
     /** Where they lie, as far as it is worked out. */
     public RockTiles rockTiles() { return store; }
+
+    /** The ground as it is drawn, for them to run into. */
+    public DrawnGround drawnGround() { return renderer; }
 
     @Override public RenderFeature renderer() { return renderer; }
 

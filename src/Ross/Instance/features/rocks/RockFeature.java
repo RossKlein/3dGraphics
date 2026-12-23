@@ -1,5 +1,6 @@
 package Ross.Instance.features.rocks;
 
+import Ross.Modules.render.DrawnGround;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.rock.RockCatalog;
 import Ross.Modules.rock.RockKind;
@@ -20,9 +21,9 @@ public final class RockFeature implements SceneFeature {
     private final RockCatalog  catalog;
     private final RockRenderer renderer;
 
-    public RockFeature(RockCatalog catalog, RockTiles tiles) {
+    public RockFeature(RockCatalog catalog, RockTiles tiles, DrawnGround ground) {
         this.catalog  = catalog;
-        this.renderer = new RockRenderer(catalog, tiles);
+        this.renderer = new RockRenderer(catalog, tiles, ground);
     }
 
     @Override public RenderFeature renderer() { return renderer; }

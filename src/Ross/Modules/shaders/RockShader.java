@@ -1,6 +1,7 @@
 package Ross.Modules.shaders;
 
 import Ross.Modules.rock.RockCharacter;
+import Ross.Modules.world.World;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 
@@ -25,13 +26,14 @@ import org.lwjgl.opengl.GL30;
  * The storage block at {@link #INSTANCES} holds a record of {@link #INSTANCE_BYTES} per copy, in words:
  * <ol start="0">
  * <li>x, y, z: camera-relative position of the mesh's origin, floats; 3: its scale
- * <li value="4">turn and ground normal, as in {@code RockPacking}
- * <li value="7">camera-relative height of the ground under the origin, a float
- * <li>soil, as in {@code RockPacking}
+ * <li value="4">turn, as in {@code RockPacking}
+ * <li value="6">soil, as in {@code RockPacking}
  * <li>how much of the rock is there, 0 to 1, for dissolving at the edge of sight
  * <li>metres across, a float
  * <li>dampness of the climate, 0 to 1, a float, which decides the stone
  * </ol>
+ *
+ * <p>It finds the ground that the rocks stand in through {@code common/ground.glsl}, see {@code DrawnGround}.
  *
  * <p>Camera, sun and haze come from the {@code FrameData} uniform block.
  */
@@ -43,7 +45,7 @@ public class RockShader extends Shader {
 
     /** Binding point of the instance records. */
     public static final int INSTANCES      = 0;
-    public static final int INSTANCE_BYTES = 48;
+    public static final int INSTANCE_BYTES = 40;
 
     private static final String VERT      = "/shaders/rock/vertex.glsl";
     private static final String INSTANCED = "/shaders/rock/instanced.glsl";
@@ -65,7 +67,10 @@ public class RockShader extends Shader {
     }
 
     private RockShader(RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        super(INSTANCED, FRAG, defines(dry, damp));
+        super(INSTANCED, FRAG, defines(dry, damp)
+                .put("GROUND",     1)
+                .put("LOD_COUNT",  World.LOD_COUNT)
+                .put("RING_VERTS", World.RING_VERTS));
     }
 
     /**

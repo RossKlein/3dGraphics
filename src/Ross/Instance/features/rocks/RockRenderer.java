@@ -2,6 +2,7 @@ package Ross.Instance.features.rocks;
 
 import Ross.Modules.math.Mat4f;
 import Ross.Modules.math.Vec3f;
+import Ross.Modules.render.DrawnGround;
 import Ross.Modules.render.GpuScope;
 import Ross.Modules.render.InstanceBuffer;
 import Ross.Modules.render.MeshPool;
@@ -34,6 +35,8 @@ import static org.lwjgl.opengl.GL33.glBindVertexArray;
  * itself, given a level of detail and counted in the bucket of its mesh. The instance records are then written bucket
  * by bucket, one draw command to a bucket. Everything is kept in flat arrays that are reused, so a frame allocates
  * nothing.
+ *
+ * <p>The shader meets the rocks with the {@link DrawnGround}, so this draws after the terrain.
  */
 public final class RockRenderer implements RenderFeature {
 
@@ -96,6 +99,7 @@ public final class RockRenderer implements RenderFeature {
 
     private final RockTiles     tiles;
     private final RockCatalog   catalog;
+    private final DrawnGround   ground;
     private final Kind[]        kinds;
     private int                 levelCount = 1;
 
@@ -130,7 +134,8 @@ public final class RockRenderer implements RenderFeature {
     private double cameraX, cameraY, cameraZ;
     private float  errorDistance;   // metres at which one metre of error is as small as is allowed
 
-    RockRenderer(RockCatalog catalog, RockTiles tiles) {
+    RockRenderer(RockCatalog catalog, RockTiles tiles, DrawnGround ground) {
+        this.ground  = ground;
         this.catalog = catalog;
         this.tiles   = tiles;
         this.kinds   = new Kind[catalog.kinds().size()];
@@ -208,11 +213,13 @@ public final class RockRenderer implements RenderFeature {
         shader.startShader();
         shader.loadCamera(anchorX, anchorZ,
                 (float) (cameraX - anchorX), (float) cameraY, (float) (cameraZ - anchorZ));
+        ground.bind();
         pool.bind();
         long offset = instances.bind(RockShader.INSTANCES);
         pool.drawIndirect(offset, commands);
         instances.end(RockShader.INSTANCES);
         glBindVertexArray(0);
+        ground.unbind();
         shader.stopShader();
     }
 
@@ -406,7 +413,7 @@ public final class RockRenderer implements RenderFeature {
             int[]    look  = tile.look();
             int      at    = rock * RockTile.LOOK;
             float    scale = tile.place()[rock * RockTile.PLACE + 3];
-            float    ground = Float.intBitsToFloat(look[at + 3]);
+
 
             long to = records + (long) buckets[seenBucket[i]]++ * RockShader.INSTANCE_BYTES;
             MemoryUtil.memPutFloat(to, seenX[i]);
@@ -415,12 +422,10 @@ public final class RockRenderer implements RenderFeature {
             MemoryUtil.memPutFloat(to + 12, scale);
             MemoryUtil.memPutInt(to + 16, look[at]);
             MemoryUtil.memPutInt(to + 20, look[at + 1]);
-            MemoryUtil.memPutInt(to + 24, look[at + 2]);
-            MemoryUtil.memPutFloat(to + 28, (float) (ground - cameraY));
-            MemoryUtil.memPutInt(to + 32, look[at + 4]);
-            MemoryUtil.memPutFloat(to + 36, seenFade[i]);
-            MemoryUtil.memPutFloat(to + 40, kinds[tile.kind()[rock] & 0xFFFF].metres * scale);
-            MemoryUtil.memPutInt(to + 44, look[at + 5]);
+            MemoryUtil.memPutInt(to + 24, look[at + 4]);
+            MemoryUtil.memPutFloat(to + 28, seenFade[i]);
+            MemoryUtil.memPutFloat(to + 32, kinds[tile.kind()[rock] & 0xFFFF].metres * scale);
+            MemoryUtil.memPutInt(to + 36, look[at + 5]);
         }
     }
 }

@@ -9,16 +9,9 @@ import Ross.Modules.world.World;
  * <p>Constants shared with Java (ring size) and rock colours reach both
  * stages as {@code #define}s built here.
  *
- * <h3>Per-ring uniforms (set once per ring per frame)</h3>
- * <ul>
- *   <li>{@code heightTex}, {@code colourTex} — sampler2D bound to texture units 0 and 1</li>
- *   <li>{@code coarseHeightTex}, {@code coarseColourTex} — those of the next coarser ring, on units 2 and 3</li>
- *   <li>{@code morphs}       — whether there is a coarser ring to morph towards</li>
- *   <li>{@code texOriginX/Y} — toroidal read offset (integers)</li>
- *   <li>{@code ringCenter}   — camera-relative XZ of ring center</li>
- *   <li>{@code ringStep}     — world units per cell</li>
- *   <li>{@code ringOriginStepX/Y} — world step-coord of cell ix=0, iz=0 (for world position)</li>
- * </ul>
+ * <h3>Uniforms</h3>
+ * {@code ring} says which level is drawn. Heights, colours and where the rings lie come through
+ * {@code common/ground.glsl}, see {@code DrawnGround}.
  *
  * <p>Camera, sun and haze come from the {@code FrameData} uniform block.
  */
@@ -33,18 +26,12 @@ public class TerrainShader extends Shader {
      */
     public TerrainShader(RockCharacter.Stone dry, RockCharacter.Stone damp) {
         super(VERT, FRAG, defines(dry, damp));
-        // Bind sampler uniforms to their fixed texture units (never change).
-        startShader();
-        uniform1i("heightTex", 0);
-        uniform1i("colourTex", 1);
-        uniform1i("coarseHeightTex", 2);
-        uniform1i("coarseColourTex", 3);
-        stopShader();
     }
 
     private static ShaderDefines defines(RockCharacter.Stone dry, RockCharacter.Stone damp) {
         return new ShaderDefines()
                 .put("RING_VERTS",       World.RING_VERTS)
+                .put("LOD_COUNT",        World.LOD_COUNT)
                 .put("RING_SKIRT_STEPS", World.RING_SKIRT_STEPS)
                 .putColor("ROCK_LIGHT",  damp.light())
                 .putColor("ROCK_DARK",   damp.dark())
@@ -57,29 +44,8 @@ public class TerrainShader extends Shader {
         // No vertex attributes — vertex shader uses gl_VertexID only.
     }
 
-    /**
-     * Upload all per-ring uniforms.
-     *
-     * @param texOriginX      toroidal column offset (ring column 0 → this texture column)
-     * @param texOriginZ      toroidal row offset
-     * @param camRelCenterX   camera-relative X of ring center
-     * @param camRelCenterZ   camera-relative Z of ring center
-     * @param step            world units per cell
-     * @param originStepX     world step-coordinate of ring column ix=0
-     * @param originStepZ     world step-coordinate of ring row iz=0
-     * @param morphs          whether the outer part morphs to the coarser ring bound on units 2 and 3
-     */
-    public void loadRing(int texOriginX, int texOriginZ,
-                         float camRelCenterX, float camRelCenterZ,
-                         float step,
-                         int originStepX, int originStepZ,
-                         boolean morphs) {
-        uniform1i("texOriginX",      texOriginX);
-        uniform1i("texOriginY",      texOriginZ);
-        uniform2f("ringCenter",      camRelCenterX, camRelCenterZ);
-        uniform1f("ringStep",        step);
-        uniform1i("ringOriginStepX", originStepX);
-        uniform1i("ringOriginStepY", originStepZ);
-        uniform1i("morphs",          morphs ? 1 : 0);
+    /** Picks the level that the next draw is of. The shader must be started. */
+    public void loadRing(int lod) {
+        uniform1i("ring", lod);
     }
 }
