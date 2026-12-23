@@ -33,6 +33,8 @@ public final class SteepRule implements RockRule {
 
     /** Degrees from which a coastal bank is walled, and how much of a coastal cliff the ground must be for it. */
     private static final double WALL = 44, COASTAL = 0.2;
+    /** Metres from the coastline beyond which a hill is inland. */
+    private static final double INLAND = 150;
     /** Share of the spots that get a rock on complete cover: huge, large, medium. Few small, so the large ones read. */
     private static final double HUGE_COVER = 0.6, LARGE_COVER = 0.5, MEDIUM_COVER = 0.1;
     /** The same in the courses of a wall: huge and large. */
@@ -61,6 +63,8 @@ public final class SteepRule implements RockRule {
     private void coast(Spot spot, double steep, List<PlacedRock> out) {
         boolean large = spot.size == RockSize.HUGE || spot.size == RockSize.LARGE;
         boolean wall = large && spot.coastCliff > COASTAL && spot.slope > WALL;
+        // inland, away from any cliff of the coast, a large rock on a gentle hill looks dropped there
+        if (large && spot.coastCliff <= 0 && spot.shore > INLAND && spot.slope < OUTCROP) return;
         double share = switch (spot.size) {
             case HUGE   -> wall ? HUGE_WALL : HUGE_COVER;
             case LARGE  -> wall ? LARGE_WALL : LARGE_COVER;

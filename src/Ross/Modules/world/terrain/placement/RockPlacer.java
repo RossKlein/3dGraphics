@@ -22,7 +22,7 @@ import java.util.function.BooleanSupplier;
 public final class RockPlacer {
 
     /** How far beyond a square the ground is looked at, in metres. Regions must be present that far out. */
-    public static final double MARGIN = 160;
+    public static final double MARGIN = 192;
 
     /** How far beyond a square points are asked about: the rest of {@link #MARGIN} is what the surface looks at. */
     private static final double SAMPLED = MARGIN - 48;

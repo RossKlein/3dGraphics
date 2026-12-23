@@ -26,10 +26,13 @@ final class Laying {
     private static final double SHEER = 0.64;
     /** Degrees of slope from which a mountain is bare rock, so that no soil lies on the rocks there either. */
     private static final double BARE_MOUNTAIN = 33;
-    /** Where the lower front edge of a built rock is looked at, in half widths, heights and depths. */
-    private static final double EDGE_OUT = 0.9, EDGE_LOW = 0.85, EDGE_FRONT = 0.8;
-    /** Half heights a rock may be let down to bury that edge. */
-    private static final double MOST_LET_DOWN = 1.3;
+    /** How far out a seated rock's sides are looked at, in half widths and depths. */
+    private static final double SEATED = 0.85;
+    /** Half heights below its middle down to which a seated rock is in the ground at least: more than its lowest third. */
+    private static final double SUNK_TO = 0.15;
+    /** The most pushes, and the metres of a seated rock's top that must be left above the ground. */
+    private static final int ROUNDS = 8;
+    private static final double LEAST_SHOWN = 4;
     /** Metres across from which a rock is too broad for soil to be painted up to a plane. */
     private static final double BROAD = 60;
     /** How much soil lies on an outcrop. */
@@ -151,25 +154,46 @@ final class Laying {
     }
 
     /**
-     * Adds a rock built into a flank, with its middle at {@code x, middle, z}. It is let down until the whole of its
-     * lower front edge is in the ground, so that nothing of it hangs, and left out if that would bury it or if the ground
-     * does not stand behind it.
+     * Adds a rock with its middle at {@code x, middle, z}, after pushing it the way {@code dx, dy, dz}, which leads into
+     * the ground, until the lower part of its front, and of its back if {@code bothSides}, is below the ground: no
+     * underside of it shows then. It is left out if nothing of its top would be left to see.
      */
-    static void build(Spot spot, RockKind kind, double[] turn, double scale, double x, double middle, double z,
-                      List<PlacedRock> out) {
+    static void seat(Spot spot, RockKind kind, double[] turn, double scale, double x, double middle, double z,
+                     double dx, double dy, double dz, boolean bothSides, List<PlacedRock> out) {
         double[] half = half(kind);
-        double[] back = rotate(turn, 0, 0, -half[2] * scale);
-        // on a crest it would stand free, seen from behind
-        if (spot.ground.height(x + back[0], z + back[2]) < middle) return;
-        double hanging = 0;
-        for (int side = -2; side <= 2; side++) {
-            double[] edge = rotate(turn, side * EDGE_OUT / 2 * half[0] * scale, -EDGE_LOW * half[1] * scale,
-                    EDGE_FRONT * half[2] * scale);
-            hanging = Math.max(hanging, middle + edge[1] - spot.ground.height(x + edge[0], z + edge[2]));
+        double hx = half[0] * scale, hy = half[1] * scale, hz = half[2] * scale;
+        // how much higher than the ground a point gets less for every metre of the push
+        double gain = dx == 0 && dz == 0 ? 1 : 1 / Math.max(spot.ny, 0.3);
+        double pushed = 0;
+        for (int round = 0; ; round++) {
+            // a rock belongs to the square that its spot is in
+            x = within(x, spot.x, spot.size.tile);
+            z = within(z, spot.z, spot.size.tile);
+            double above = 0;
+            for (int back = bothSides ? -1 : 1; back <= 1; back += 2) {
+                for (int side = -2; side <= 2; side++) {
+                    double[] p = rotate(turn, side * SEATED / 2 * hx, -SUNK_TO * hy, back * SEATED * hz);
+                    above = Math.max(above, middle + p[1] - spot.ground.height(x + p[0], z + p[2]));
+                }
+            }
+            if (above <= 0) break;
+            if (round == ROUNDS || pushed > 2 * Math.max(hy, hz)) return;
+            double by = above / gain + 0.3;
+            x += dx * by;
+            middle += dy * by;
+            z += dz * by;
+            pushed += by;
         }
-        if (hanging > MOST_LET_DOWN * half[1] * scale) return;
-        double[] up = rotate(turn, 0, half[1] * scale, 0);
-        out.add(new PlacedRock(kind, x - up[0], middle - hanging - up[1], z - up[2], turn, scale, soil(spot)));
+        double[] top = rotate(turn, 0, hy, SEATED * hz);
+        if (middle + top[1] - spot.ground.height(x + top[0], z + top[2]) < LEAST_SHOWN) return;
+        double[] up = rotate(turn, 0, hy, 0);
+        out.add(new PlacedRock(kind, x - up[0], middle - up[1], z - up[2], turn, scale, soil(spot)));
+    }
+
+    /** {@code v}, or if it is outside the square of side {@code tile} that {@code spot} is in, the nearest place in it. */
+    private static double within(double v, double spot, int tile) {
+        double from = Math.floor(spot / tile) * tile;
+        return Math.max(from + 0.1, Math.min(from + tile - 0.1, v));
     }
 
     /** The height of the middle of a rock of which the share {@code hidden} is below the ground. */
