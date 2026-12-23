@@ -172,7 +172,7 @@ final class RockRelief {
         double fr = b - k, bed = Math.min(fr, 1 - fr) * layerSize;
         double hard = hash(k, 3, 0, s + 2);
         // few joints gape: clefts read as clefts only with quiet rock between them
-        double bedOpen = smooth(.55, .85, hash(fr < .5 ? k : k + 1, 8, 0, s + 2));
+        double bedOpen = smooth(.3, .6, hash(fr < .5 ? k : k + 1, 8, 0, s + 2));
 
         // joints run obliquely to the axes, so that they cross every side of the rock
         double p = u * .83 + v * .56, q = v * .83 - u * .56;
@@ -198,14 +198,14 @@ final class RockRelief {
         // from far off only the bed lines and the edges of the buttresses show, as wide shallow grooves
         double cut = far
                 ? Math.max((1 - smooth(w * .3, w * 1.5, bed)) * bedOpen, 1 - smooth(w * .5, w * 1.8, bigEdge))
-                : Math.max(Math.max((1 - smooth(w * .4, w, bed)) * bedOpen,
-                                    (1 - smooth(w * .4, w, joint)) * smooth(.55, .8, cellOpen)),
+                : Math.max(Math.max((1 - smooth(w * .5, w, bed)) * bedOpen,
+                                    (1 - smooth(w * .5, w, joint)) * smooth(.45, .7, cellOpen)),
                            (1 - smooth(w * .7, w * 1.6, bigEdge)) * .9);
-        // hard and soft beds take turns, so that every bed line is a ledge or an overhang; a pillar instead steps in
-        // bed by bed, so that no bed is narrower than one above it
+        // each bed stands out or back a little, a step at every bed line; a pillar instead steps in bed by bed, as
+        // beds taking turns would give it a waist
         double ledge = pillar
                 ? layer * .6 * Math.max(-1.2, Math.min(1.2, middleBed - k - .4 * hard))
-                : layer * ((k & 1) == 0 ? 1 : -1) * (.35 + .65 * hard);
+                : layer * (hard - .5);
 
         double g = grainSize;
         double out = bulge * noise3(x / bulgeSize, y / bulgeSize * .55, z / bulgeSize, s + 1)

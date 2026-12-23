@@ -32,6 +32,8 @@ public final class RockLibrary {
     private static final double VOLUME_PLAY = .19;
     /** Faces that meet at more than this angle, as its cosine, do not share a normal. */
     private static final double CREASE = .9;
+    /** The same for large broken rock, which shows as flat faces with hard edges. */
+    private static final double HARD_CREASE = .97;
 
     private RockLibrary() { }
 
@@ -51,9 +53,9 @@ public final class RockLibrary {
     /** Of the finest level. */
     private static int triangles(RockSize size) {
         return switch (size) {
-            case COLOSSAL -> 8000;
-            case HUGE   -> 6000;
-            case LARGE  -> 2000;
+            case COLOSSAL -> 6000;
+            case HUGE   -> 4000;
+            case LARGE  -> 1600;
             case MEDIUM -> 1000;
             case SMALL  -> 400;
         };
@@ -112,7 +114,10 @@ public final class RockLibrary {
             }
         }
         centre(meshes);
-        for (int level = 0; level < levels; level++) meshes[level] = creased(meshes[level]);
+        boolean hard = kind.style() != RockKind.Style.WORN && kind.size().ordinal() <= RockSize.LARGE.ordinal();
+        for (int level = 0; level < levels; level++) {
+            meshes[level] = creased(meshes[level], hard ? HARD_CREASE : CREASE);
+        }
         return meshes;
     }
 
@@ -172,7 +177,7 @@ public final class RockLibrary {
      * Repeats each vertex once for every side of the sharp edges through it: the triangles around a vertex fall into
      * runs, each joined to the next across an edge that is not sharp, and every run gets the vertex with its own normal.
      */
-    private static RockMesh creased(RockMesh mesh) {
+    private static RockMesh creased(RockMesh mesh, double crease) {
         int vertices = mesh.vertices(), triangles = mesh.triangles();
         int[] indices = mesh.indices();
         float[] pos = mesh.positions();
@@ -213,7 +218,7 @@ public final class RockLibrary {
                     int t = around[from + j] / 3;
                     double cos = unit[s * 3] * unit[t * 3] + unit[s * 3 + 1] * unit[t * 3 + 1]
                             + unit[s * 3 + 2] * unit[t * 3 + 2];
-                    if (cos > CREASE && sharesEdge(indices, s, t, v)) run[find(run, i)] = find(run, j);
+                    if (cos > crease && sharesEdge(indices, s, t, v)) run[find(run, i)] = find(run, j);
                 }
             }
             int[] copy = new int[count];

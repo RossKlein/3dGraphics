@@ -17,6 +17,8 @@ abstract class RockShape {
     private static final double HULL_ROUNDING = .16;
     /** Width of the fillet between a wall and that box, per metre of size. */
     private static final double HULL_FILLET = .1;
+    /** Share of that rounding and fillet that a wall of broken rock has, which ends in edges. */
+    private static final double BROKEN_HULL = .15;
     /** Room the box around a wall leaves beyond the reach of the relief, per metre of size. */
     private static final double WALL_MARGIN = .06;
 
@@ -76,11 +78,12 @@ abstract class RockShape {
      * @param form metres inside the wall
      * @param back z of the back of the box
      */
-    private static double closed(double form, double x, double y, double z, double width, double back, double size) {
+    private static double closed(double form, double x, double y, double z, double width, double back, double size,
+                                 double soft) {
         // far above the rock: the top is cut separately, with an uneven rim
         double top = size * 2;
-        double hull = insideRoundedBox(x, y, z, width / 2, top, back, size * HULL_ROUNDING);
-        return blendMin(form, hull, size * HULL_FILLET);
+        double hull = insideRoundedBox(x, y, z, width / 2, top, back, size * HULL_ROUNDING * soft);
+        return blendMin(form, hull, size * HULL_FILLET * soft);
     }
 
     /** Metres inside the box from -halfWidth to halfWidth, from 0 to top and from back to endlessly far in z. */
@@ -239,6 +242,8 @@ abstract class RockShape {
         private final double hullBack;
         private final double merge;
         private final double fadeWidth;
+        /** Share of the usual rounding of the box that closes the wall. */
+        private final double soft;
         private double shift;
 
         private Stack(RockSettings settings, Part[] parts, double width, double deep, double merge,
@@ -253,6 +258,7 @@ abstract class RockShape {
             this.hullBack  = hullBack;
             this.merge     = merge;
             this.fadeWidth = settings.body().fade();
+            this.soft      = settings.relief().jointed() ? BROKEN_HULL : 1;
         }
 
         static Stack of(RockSettings settings) {
@@ -310,7 +316,7 @@ abstract class RockShape {
                 b = blendMax(b, d, k);
             }
             shift = layerShift;
-            return closed(b, x, y, z, width, hullBack, size);
+            return closed(b, x, y, z, width, hullBack, size, soft);
         }
 
         @Override
@@ -356,7 +362,7 @@ abstract class RockShape {
         @Override
         double inside(double x, double y, double z) {
             double face = lean * y * .35 - z + size * .05 * noise3(x / size * 2.2, 3, y / size * .8, seed + 90);
-            return closed(face, x, y, z, width, -depth, size);
+            return closed(face, x, y, z, width, -depth, size, 1);
         }
 
         @Override
@@ -500,20 +506,21 @@ abstract class RockShape {
             plan[0] = new double[] {0, mainHeight * .7, 0, 1, mainHeight, .7 + .3 * random(0, 3, seed),
                     random(0, 4, seed) * Math.PI, 0};
             double around = random(0, 5, seed) * Math.PI * 2;
+            boolean crisp = settings.relief().jointed();
             for (int i = 1; i < count; i++) {
                 boolean onTop = i == count - 1 && (count > 2 || random(i, 1, seed) < .5);
                 double r = onTop ? .5 + .25 * random(i, 2, seed) : .62 + .28 * random(i, 2, seed);
                 double height = r * (.65 + .7 * random(i, 3, seed)) * flatness;
                 double turn = around + i * 2.4 + (random(i, 4, seed) - .5) * .8;
                 double out = onTop ? .15 + .35 * random(i, 5, seed) : (1 + r) * (.38 + .15 * random(i, 5, seed));
-                double y = onTop ? mainHeight * 1.15 + height * .2 : height * .7;
+                // flat-topped broken boulders take the one on top deeper, or it sits on them as on a neck
+                double y = onTop ? mainHeight * (crisp ? .95 : 1.15) + height * .2 : height * .7;
                 double lean = random(i, 6, seed) < .6 ? .15 + .3 * random(i, 7, seed) : 0;
                 plan[i] = new double[] {StrictMath.cos(turn) * out, y, StrictMath.sin(turn) * out,
                         r, height, r * (.65 + .35 * random(i, 8, seed)), turn, lean};
             }
 
             Part[] parts = new Part[count];
-            boolean crisp = settings.relief().jointed();
             for (int i = 0; i < count; i++) parts[i] = part(plan[i], 1, 0, 0, seed * 11 + i, body, crisp);
             double[] box = box(parts);
             // the faces cut the boulders down to about this share of the box around them

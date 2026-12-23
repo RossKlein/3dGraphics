@@ -25,6 +25,9 @@ public final class RockGenerator {
     /** Grid cells along the longest side for each cell of radius of what is taken off as too thin. */
     private static final int THIN = 64;
 
+    /** From this many grid cells along the longest side, broken rock keeps its edges as the grid finds them. */
+    static final int SHARP = 56;
+
     /** Points along each side of a block that may be passed over at once. */
     private static final int BLOCK = 4;
 
@@ -65,7 +68,8 @@ public final class RockGenerator {
         double originX = shape.minX - cell, originY = shape.minY - cell, originZ = shape.minZ - cell;
         boolean jointed = settings.relief().jointed();
         // a crack thinner than a cell would come and go; broken rock keeps them as narrow as the grid can hold
-        double thinnest = cell * (jointed ? 1.1 : 1.6);
+        // on the fine grid of a large rock, a joint much thinner than this comes out as a row of teeth
+        double thinnest = cell * (jointed ? 1.3 : 1.6);
         RockRelief relief = new RockRelief(settings, Math.max(settings.relief().crackWidth(), thinnest),
                 coarse);
         double reach = RockRelief.reach(settings);
@@ -100,7 +104,8 @@ public final class RockGenerator {
         if (jointed) {
             // on a coarse grid even one cell of radius is a large share of the rock, and would eat most of it
             if (!coarse) open(density, nx, ny, nz, resolution / THIN);
-            soften(density, nx, ny, nz);
+            // averaging rounds every edge, so only the small and coarse grids, which need it, get it
+            if (coarse || resolution < SHARP) soften(density, nx, ny, nz);
         }
         DensityGrid grid = new DensityGrid(density, nx, ny, nz, originX, originY, originZ, cell);
         return new Sampled(grid, SurfaceNets.extract(grid, !jointed), settings, shape, relief);

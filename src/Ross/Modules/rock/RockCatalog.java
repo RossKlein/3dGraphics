@@ -129,7 +129,7 @@ public final class RockCatalog {
             case TALL -> {
                 tall = between(random, colossal ? 1.9 : 1.45, colossal ? 2.7 : 2.1) * world.height();
                 // the largest are fins as often as towers, and their tops have broken off at a slant
-                deep = between(random, colossal ? .38 : .58, colossal ? .75 : .9);
+                deep = between(random, colossal ? .62 : .66, .9);
                 faces = 9 + random.nextInt(3);
                 if (colossal) slant = between(random, .25, .55);
             }
@@ -196,7 +196,7 @@ public final class RockCatalog {
         double bulge, ledge, bed, block, blockSize, crack;
         switch (style) {
             case LAYERED -> {
-                bulge     = between(random, .008, .018);
+                bulge     = between(random, 0, .006);
                 ledge     = between(random, .022, .036);
                 bed       = between(random, .22, .34);
                 block     = between(random, .025, .042);
@@ -204,7 +204,7 @@ public final class RockCatalog {
                 crack     = between(random, .018, .03);
             }
             case WORN -> {
-                bulge     = between(random, .008, .018);
+                bulge     = between(random, .004, .01);
                 ledge     = between(random, .025, .04);
                 bed       = between(random, .3, .45);
                 block     = between(random, .022, .034);
@@ -212,7 +212,7 @@ public final class RockCatalog {
                 crack     = between(random, .012, .02);
             }
             default -> {
-                bulge     = between(random, .003, .009);
+                bulge     = between(random, 0, .004);
                 ledge     = between(random, .012, .022);
                 bed       = between(random, .6, 1);
                 block     = between(random, .035, .052);
