@@ -1,10 +1,16 @@
 package Ross.Modules.shaders;
 
+import Ross.Modules.config.BiomeRules;
 import Ross.Modules.math.Mat4f;
 import Ross.Modules.math.Vec3f;
+import Ross.Modules.world.BiomeMap;
+import Ross.Modules.world.World;
 
 /**
  * Shader for the geometry clipmap terrain.
+ *
+ * <p>Constants shared with Java (ring size, biome limits and colours) reach both
+ * stages as {@code #define}s built here.
  *
  * <h3>Per-ring uniforms (set once per ring per frame)</h3>
  * <ul>
@@ -29,8 +35,8 @@ public class TerrainShader extends Shader {
     private static final String VERT = "/shaders/terrain/vertex.glsl";
     private static final String FRAG = "/shaders/terrain/fragment.glsl";
 
-    public TerrainShader() {
-        super(VERT, FRAG);
+    public TerrainShader(BiomeRules rules) {
+        super(VERT, FRAG, defines(rules));
         // Bind sampler uniforms to their fixed texture units (never change).
         startShader();
         uniform1i("heightHumTex", 0);  // per-ring toroidal height/humidity
@@ -38,6 +44,26 @@ public class TerrainShader extends Shader {
         uniform1i("sandNrmTex",   2);  // PBR normal map
         uniform1i("sandAoTex",    3);  // PBR ambient occlusion
         stopShader();
+    }
+
+    private static ShaderDefines defines(BiomeRules rules) {
+        return new ShaderDefines()
+                .put("RING_VERTS",         World.RING_VERTS)
+                .put("RING_SKIRT_STEPS",   World.RING_SKIRT_STEPS)
+                .put("SEA_LEVEL",          rules.seaLevel())
+                .put("BEACH_LINE",         rules.beachLine())
+                .put("HILL_LINE",          rules.hillLine())
+                .put("MOUNTAIN_LINE",      rules.mountainLine())
+                .put("ALPINE_LINE",        rules.alpineLine())
+                .put("SNOW_LINE",          rules.snowLine())
+                .put("PLAINS_HUMIDITY",    rules.plainsHumidity())
+                .put("GRASSLAND_HUMIDITY", rules.grasslandHumidity())
+                .put("SNOW_FADE",          rules.snowFade())
+                .put("ROCK_SLOPE",         rules.rockSlope())
+                .putColors("BIOME_COLOR_LO", BiomeMap.colorsLow())
+                .putColors("BIOME_COLOR_HI", BiomeMap.colorsHigh())
+                .putColors("ROCK_COLOR", new float[][]{ BiomeMap.rockColor() })
+                .putColors("SNOW_COLOR", new float[][]{ BiomeMap.snowColor() });
     }
 
     @Override

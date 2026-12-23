@@ -1,9 +1,11 @@
 #version 460 core
 
+// Defines supplied by TerrainShader:
+//   RING_VERTS, RING_SKIRT_STEPS
+
 // ---- Clipmap constants -----------------------------------------------
-// Must match World.RING_VERTS / RING_QUADS and TerrainRing's skirt constants.
-const int NV = 256;   // vertices per side (= texture dimension)
-const int NQ = 255;   // quads per side
+const int NV = RING_VERTS;   // vertices per side (= texture dimension)
+const int NQ = NV - 1;       // quads per side
 
 // ---- Skirt vertex ID layout ------------------------------------------
 //
@@ -18,14 +20,14 @@ const int NQ = 255;   // quads per side
 //     edge 2 (left,   ix=0  ): ix=0,   iz=j
 //     edge 3 (right,  ix=NQ ): ix=NQ,  iz=j
 //
-const int OUTER_BASE = NV * NV;   // 65536
+const int OUTER_BASE = NV * NV;
 
 // ---- Inputs ----------------------------------------------------------
 // No vertex attributes — all geometry derived from gl_VertexID.
 
 // ---- Uniforms --------------------------------------------------------
 
-uniform sampler2D heightHumTex;  // RG32F: r = height, g = humidity (256×256)
+uniform sampler2D heightHumTex;  // RG32F: r = height, g = humidity (NV×NV)
 
 uniform int   texOriginX;        // toroidal column offset: ring ix=0 → texture col texOriginX
 uniform int   texOriginY;        // toroidal row offset:    ring iz=0 → texture row texOriginY
@@ -84,7 +86,7 @@ void main() {
         else if (edge == 2) { ix = 0;   iz = j;  }   // left   (ix=0)
         else                { ix = NQ;  iz = j;  }   // right  (ix=NQ)
         // Depth proportional to cell size so coarser rings cover bigger height gaps.
-        skirtOffset = ringStep * 4.0;
+        skirtOffset = ringStep * RING_SKIRT_STEPS;
     }
 
     // ---- Sample height + humidity ----------------------------------------

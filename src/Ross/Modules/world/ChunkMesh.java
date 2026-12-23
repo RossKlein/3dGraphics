@@ -1,5 +1,7 @@
 package Ross.Modules.world;
 
+import Ross.Modules.config.BiomeRules;
+
 /**
  * Converts a heightmap into {@link MeshData} arrays for each LOD level.
  *
@@ -43,12 +45,14 @@ public final class ChunkMesh {
      *
      * @param heightmap  float[x][z], World.HEIGHTMAP_SIZE × World.HEIGHTMAP_SIZE
      * @param humidityMap float[x][z], same dimensions
+     * @param rules      biome limits for the vertex colors
      * @return MeshData[LOD_COUNT], index 0 = highest detail
      */
-    public static MeshData[] buildAllLods(float[][] heightmap, float[][] humidityMap) {
+    public static MeshData[] buildAllLods(float[][] heightmap, float[][] humidityMap,
+                                          BiomeRules rules) {
         MeshData[] result = new MeshData[World.LOD_COUNT];
         for (int lod = 0; lod < World.LOD_COUNT; lod++) {
-            result[lod] = build(heightmap, humidityMap, lod);
+            result[lod] = build(heightmap, humidityMap, lod, rules);
         }
         return result;
     }
@@ -59,12 +63,14 @@ public final class ChunkMesh {
      *
      * @param lod 0 = full resolution … 4 = coarsest
      */
-    public static MeshData buildLod(int lod, float[][] heightmap, float[][] humidityMap) {
-        return build(heightmap, humidityMap, lod);
+    public static MeshData buildLod(int lod, float[][] heightmap, float[][] humidityMap,
+                                    BiomeRules rules) {
+        return build(heightmap, humidityMap, lod, rules);
     }
 
     /** Package-private implementation shared by {@link #buildAllLods} and {@link #buildLod}. */
-    static MeshData build(float[][] heightmap, float[][] humidityMap, int lod) {
+    static MeshData build(float[][] heightmap, float[][] humidityMap, int lod,
+                          BiomeRules rules) {
         int gridVerts = World.LOD_GRID_SIZES[lod];   // e.g. 65 for LOD 0
         int gridQuads = gridVerts - 1;                // e.g. 64
         int stride    = 1 << lod;                     // sub-sample stride into heightmap
@@ -132,9 +138,9 @@ public final class ChunkMesh {
                 // Cheap deterministic per-vertex variation (no extra noise call)
                 float noiseVal = fract((float) Math.sin(gx * 127.1f + gz * 311.7f) * 43758.5f);
 
-                BiomeMap.Biome biome = BiomeMap.biomeAt(height, humidity);
+                BiomeMap.Biome biome = BiomeMap.biomeAt(height, humidity, rules);
                 int ci = (gx * gridVerts + gz) * 4;
-                BiomeMap.vertexColor(biome, height, slope, noiseVal, colors, ci);
+                BiomeMap.vertexColor(biome, height, slope, noiseVal, rules, colors, ci);
             }
         }
 

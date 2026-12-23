@@ -1,5 +1,11 @@
 #version 460 core
 
+// Defines supplied by TerrainShader:
+//   SEA_LEVEL, BEACH_LINE, HILL_LINE, MOUNTAIN_LINE, ALPINE_LINE, SNOW_LINE,
+//   PLAINS_HUMIDITY, GRASSLAND_HUMIDITY, SNOW_FADE, ROCK_SLOPE,
+//   BIOME_COLOR_LO, BIOME_COLOR_HI  (vec3 array, one entry per biome),
+//   ROCK_COLOR, SNOW_COLOR          (one-entry vec3 array)
+
 // ---- Inputs from vertex shader ---------------------------------------
 
 in float vHeight;
@@ -28,43 +34,15 @@ uniform float hazeStart;
 uniform float hazeDensity;
 uniform float uTimeOfDay;   // 0=midnight, 0.25=dawn, 0.5=noon, 0.75=dusk
 
-// ---- Biome colour tables (matches BiomeMap.java) --------------------
-// Index: 0=OCEAN 1=BEACH 2=PLAINS 3=GRASSLAND 4=FOREST 5=HILLS 6=MOUNTAINS 7=ALPINE
+// ---- Biome colours --------------------------------------------------
+// Named constants, so the arrays are not rebuilt where they are indexed.
 
-const vec3 COLOR_LO[8] = vec3[8](
-    vec3(0.10, 0.25, 0.55),  // OCEAN
-    vec3(0.82, 0.76, 0.55),  // BEACH
-    vec3(0.60, 0.70, 0.30),  // PLAINS
-    vec3(0.25, 0.55, 0.18),  // GRASSLAND
-    vec3(0.12, 0.38, 0.12),  // FOREST
-    vec3(0.45, 0.50, 0.25),  // HILLS
-    vec3(0.50, 0.45, 0.38),  // MOUNTAINS
-    vec3(0.85, 0.87, 0.90)   // ALPINE
-);
-
-const vec3 COLOR_HI[8] = vec3[8](
-    vec3(0.08, 0.18, 0.45),  // OCEAN
-    vec3(0.90, 0.85, 0.65),  // BEACH
-    vec3(0.70, 0.75, 0.35),  // PLAINS
-    vec3(0.30, 0.62, 0.22),  // GRASSLAND
-    vec3(0.08, 0.28, 0.10),  // FOREST
-    vec3(0.52, 0.56, 0.30),  // HILLS
-    vec3(0.58, 0.52, 0.44),  // MOUNTAINS
-    vec3(0.95, 0.96, 0.98)   // ALPINE
-);
-
-const vec3 ROCK_COLOR = vec3(0.42, 0.40, 0.36);
-const vec3 SNOW_COLOR = vec3(0.95, 0.96, 0.98);
-
-// World height thresholds (must match World.java)
-const float SEA_LEVEL     =   0.0;
-const float BEACH_LINE    =  20.0;
-const float HILL_LINE     = 250.0;
-const float MOUNTAIN_LINE = 600.0;
-const float ALPINE_LINE   = 900.0;
-const float SNOW_LINE     = 800.0;
+const vec3 COLOR_LO[] = BIOME_COLOR_LO;
+const vec3 COLOR_HI[] = BIOME_COLOR_HI;
 
 // ---- Biome selection ------------------------------------------------
+// The returned index is the ordinal of BiomeMap.Biome, which orders the
+// colour tables: the literals below must follow that enum.
 
 int biomeIndex(float h, float humidity) {
     if (h < SEA_LEVEL)      return 0;  // OCEAN
@@ -72,8 +50,8 @@ int biomeIndex(float h, float humidity) {
     if (h >= ALPINE_LINE)   return 7;  // ALPINE
     if (h >= MOUNTAIN_LINE) return 6;  // MOUNTAINS
     if (h >= HILL_LINE)     return 5;  // HILLS
-    if (humidity < 0.30)    return 2;  // PLAINS
-    if (humidity < 0.60)    return 3;  // GRASSLAND
+    if (humidity < PLAINS_HUMIDITY)    return 2;  // PLAINS
+    if (humidity < GRASSLAND_HUMIDITY) return 3;  // GRASSLAND
     return 4;                          // FOREST
 }
 
@@ -127,13 +105,13 @@ void main() {
 
     // ---- Slope → rock darkening -----------------------------------------
     float slope = 1.0 - geomN.y;
-    float sf    = clamp(slope * 1.8, 0.0, 1.0);
-    baseColor   = mix(baseColor, ROCK_COLOR, sf);
+    float sf    = clamp(slope * ROCK_SLOPE, 0.0, 1.0);
+    baseColor   = mix(baseColor, ROCK_COLOR[0], sf);
 
     // ---- Snow blending --------------------------------------------------
     if (vHeight > SNOW_LINE) {
-        float snowT = clamp((vHeight - SNOW_LINE) / 30.0, 0.0, 1.0);
-        baseColor   = mix(baseColor, SNOW_COLOR, snowT);
+        float snowT = clamp((vHeight - SNOW_LINE) / SNOW_FADE, 0.0, 1.0);
+        baseColor   = mix(baseColor, SNOW_COLOR[0], snowT);
     }
 
     // ---- Lighting (Phong diffuse + ambient, AO applied to ambient) ------
