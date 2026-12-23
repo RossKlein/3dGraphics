@@ -3,6 +3,7 @@ package Ross.Modules.scene;
 import Ross.Modules.Job;
 import Ross.Modules.JobGroup;
 import Ross.Modules.JobScheduler;
+import Ross.Modules.LoadRecipe;
 import Ross.Modules.config.UserSettings;
 import Ross.Modules.render.GpuScope;
 import Ross.Modules.render.PostProcessPass;
@@ -38,6 +39,11 @@ public final class Scene {
 
     private boolean loadThrew;
 
+    private final SceneDefinition definition;
+
+    /** The recipe's preparing step, or null if it has none or loading has not started. */
+    private LoadRecipe.Handle<SceneDefinition> preparing;
+
     /** @param overlayRenderers already initialised; drawn after the world's own, and not freed with it */
     Scene(SceneDefinition definition, UserSettings settings, JobScheduler scheduler,
           List<RenderFeature> overlayRenderers) {
@@ -45,8 +51,11 @@ public final class Scene {
         this.scheduler  = scheduler;
         this.view       = new WorldView(definition.config(), settings, definition.movement().apply(settings));
         this.group      = new JobGroup(name);
-        this.features   = List.copyOf(definition.features().get());
-        this.postPasses = List.copyOf(definition.postPasses().get());
+        this.definition = definition;
+        // A recipe that is still to be prepared is never drawn, so nothing of it is built.
+        boolean complete = definition.prepare() == null;
+        this.features   = complete ? List.copyOf(definition.features().get()) : List.of();
+        this.postPasses = complete ? List.copyOf(definition.postPasses().get()) : List.of();
 
         List<RenderFeature> drawn = new ArrayList<>();
         for (SceneFeature feature : features) {
@@ -71,6 +80,13 @@ public final class Scene {
     /** Queues everything the world needs before it can be shown. Never throws. */
     void startLoading() {
         try {
+            if (definition.prepare() != null) {
+                preparing = LoadRecipe.cpu(name + ":prepare", cancelled -> definition.prepare().apply(cancelled))
+                        .group(group)
+                        .submit(scheduler);
+                pending.add(preparing.lastJob());
+                return;
+            }
             for (SceneFeature feature : features) {
                 RenderFeature renderer = feature.renderer();
                 Job ready = null;
@@ -100,8 +116,14 @@ public final class Scene {
         return job;
     }
 
+    /** The recipe to load in place of this scene, or null if this is not a preparing scene or it has not finished. */
+    SceneDefinition prepared() {
+        return preparing == null ? null : preparing.result();
+    }
+
     boolean isReady() {
-        if (loadThrew) return false;
+        // A preparing scene has nothing to show: it is replaced, never made active.
+        if (loadThrew || preparing != null) return false;
         for (Job job : pending) {
             if (!job.isComplete()) return false;
         }

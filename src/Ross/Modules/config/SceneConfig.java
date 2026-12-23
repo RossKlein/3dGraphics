@@ -23,6 +23,16 @@ public record SceneConfig(
         Vec3f      startPosition,
         float      flySpeed) {
 
+    /** The same world made from another seed. */
+    public SceneConfig withSeed(long seed) {
+        return new SceneConfig(seed, timeOfDay, hazeStart, hazeDensity, nearPlane, startPosition, flySpeed);
+    }
+
+    /** The same world, entered somewhere else. */
+    public SceneConfig withStartPosition(Vec3f startPosition) {
+        return new SceneConfig(seed, timeOfDay, hazeStart, hazeDensity, nearPlane, startPosition, flySpeed);
+    }
+
     /** Starts over a bay, facing a beach, cliffs of several kinds and mountains. */
     public static final SceneConfig OVERWORLD =
             new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.42f, 1000f, 0.001f, 1f,
@@ -33,8 +43,8 @@ public record SceneConfig(
             new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.45f, 1500f, 0f, 1f,
                     new Vec3f(0f, 0f, 30f), 50f);
 
-    /** No haze. Starts before the middle of the first row of rocks, looking along -z. */
+    /** No haze. Starts a little above and before the small rocks of the first row, looking along -z over them all. */
     public static final SceneConfig GALLERY =
             new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.42f, 1500f, 0f, 0.3f,
-                    new Vec3f(0f, 14f, 75f), 25f);
+                    new Vec3f(0f, 7f, 18f), 25f);
 }

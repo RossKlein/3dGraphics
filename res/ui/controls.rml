@@ -26,7 +26,7 @@
             top: 14dp;
             right: 14dp;
             /* Fixed, so that nothing moves as the numbers change. */
-            width: 180dp;
+            width: 200dp;
         }
 
         #live-panel .title {
@@ -48,7 +48,7 @@
 <body data-model="hud">
 
     <!-- Controls reference. The rows that differ between flying and orbiting follow the world. -->
-    <div id="controls-panel" class="panel">
+    <div id="controls-panel" class="panel" data-if="ready">
         <p class="title">CONTROLS</p>
 
         <div data-if="!orbits">
@@ -78,8 +78,9 @@
     </div>
 
     <!-- Live values -->
-    <div id="live-panel" class="panel">
+    <div id="live-panel" class="panel" data-if="ready">
         <p class="title">{{world}}</p>
+        <div class="row" data-if="seeded"><span class="label">Seed</span><span class="value">{{seed}}</span></div>
         <div class="row"><span class="label">FPS</span><span class="value">{{fps}}</span></div>
         <div class="row"><span class="label">Heap</span><span class="value">{{mem}}</span></div>
         <div class="row"><span class="label">Time</span><span class="value">{{timeOfDay}}</span></div>

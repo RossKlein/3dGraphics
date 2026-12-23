@@ -14,8 +14,17 @@ public static final SceneDefinition OVERWORLD = new SceneDefinition(
         () -> List.of(new GodRaysPass()));                           // effects on the finished picture
 ```
 
-F1 loads the overworld, F2 the teapot world, F3 the rock gallery. `WorldKeys.WORLDS` lists them for the keys, the HUD and
-the pause menu.
+F1 loads the overworld, F2 the teapot world, F3 the rock gallery, F4 an overworld made from a new random seed.
+`WorldKeys.WORLDS` lists these choices for the keys, the HUD and the pause menu.
+
+`Worlds.overworld(seed)` is the overworld of any seed. The seed is shown on screen in hex and printed when a new one is
+made, and `seed=<hex>` as an argument to `Main` opens it again.
+
+### Recipes that have to be prepared
+
+A seed other than the usual one needs a place to start that shows something, which takes a few seconds of looking at its
+regions. Such a recipe has a `prepare` step: it runs on a worker and returns the recipe, start position included, that
+is loaded in its place. `Worlds.startPlace` picks a spot over open water with coastal cliffs ahead.
 
 ## Who does what
 
@@ -89,6 +98,16 @@ solid world from `RenderFrame.depthTexture`. A `Cutout` stage will be added with
 - If a load fails, the error is printed and the current world stays.
 - A world always starts fresh: camera, clock and pause state are not remembered.
 
+## The first world
+
+It loads like every other, while frames are drawn. Until it is ready an empty world stands in (`SceneManager.EMPTY`): a
+dark background with the loading bar and no panels. A world that needs nothing but its GL objects is shown at once. If
+the first world cannot be loaded there is nothing to stay in, so `freeRetired` throws on the GL thread and the program
+ends.
+
+The 2 ms upload budget per frame stays as it is while the empty world is up. Terrain tiles are not uploaded as jobs at
+all, and a few hundred meshes of a couple of hundred kB fit into the budget within a few dozen frames.
+
 ## Overlays
 
 The HUD (with the pause menu and loading bar), the flamegraph and the world keys are `SceneFeature`s that belong to the engine and stay when worlds change.
@@ -99,6 +118,5 @@ Pause and time of day belong to the active world's `WorldClock`.
 
 ## Open questions
 
-- A loading screen for the first world. Later ones show a bar from `SceneManager.loading()` over the old world.
 - Flight will need shared values such as the bird's speed for the HUD. `GameState` holds the planned fields; nothing uses
   it yet.

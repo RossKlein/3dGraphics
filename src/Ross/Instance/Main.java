@@ -6,12 +6,16 @@ import Ross.Instance.overlay.WorldKeys;
 import Ross.Modules.JobModule;
 import Ross.Modules.config.EngineConfig;
 import Ross.Modules.config.UserSettings;
+import Ross.Modules.scene.SceneDefinition;
 import Ross.Modules.scene.SceneFeature;
 import Ross.Modules.scene.SceneManager;
 
 public class Main {
 
     public static void main(String[] args) {
+        // Before anything is created, so that a mistyped argument ends the program at once.
+        SceneDefinition first = firstWorld(args);
+
         UserSettings settings   = UserSettings.DEFAULT;
         JobModule    taskmaster = new JobModule(EngineConfig.DEFAULT, settings);
         SceneManager scenes     = new SceneManager(taskmaster.scheduler, settings);
@@ -21,10 +25,14 @@ public class Main {
         //   Mouse          look         Scroll       zoom
         //                  (teapot world: the mouse circles the model, the wheel moves closer or further)
         //   F1 / F2 / F3   overworld / teapot world / rock gallery, also buttons in the pause menu
+        //   F4             a new world from a random seed, also in the pause menu
         //   - / =          time of day, 15 minutes a press
         //   Esc            toggle pause menu
         //   Enter (hold)   capture the profiler
         //   Backspace      reset the profiler
+        //
+        // Arguments:
+        //   seed=<hex>     start in the world of that seed, as shown on screen
         //
         // Font setup (required for ControlsHud text):
         //   Place Roboto-Regular.ttf in res/ui/fonts/  (see README.txt there)
@@ -35,7 +43,21 @@ public class Main {
         scenes.addOverlay(new FlamegraphOverlay(taskmaster.window));
         scenes.addOverlay(new WorldKeys(scenes));
 
-        scenes.request(Worlds.OVERWORLD);
+        scenes.request(first);
         taskmaster.start(scenes);
+    }
+
+    /** The world to start in: the usual overworld, unless an argument names a seed. */
+    private static SceneDefinition firstWorld(String[] args) {
+        SceneDefinition world = Worlds.OVERWORLD;
+        for (String arg : args) {
+            if (!arg.startsWith("seed=")) {
+                throw new IllegalArgumentException("Unknown argument '" + arg + "'; only seed=<hex> is understood");
+            }
+            long seed = Long.parseUnsignedLong(arg.substring("seed=".length()), 16);
+            System.out.println("[World] seed=" + Long.toHexString(seed));
+            world = Worlds.overworld(seed);
+        }
+        return world;
     }
 }

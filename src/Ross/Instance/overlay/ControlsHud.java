@@ -1,10 +1,12 @@
 package Ross.Instance.overlay;
 
+import Ross.Instance.Worlds;
 import Ross.Modules.JobModule;
 import Ross.Modules.render.GpuScope;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.render.RenderFrame;
 import Ross.Modules.render.RenderStage;
+import Ross.Modules.scene.Scene;
 import Ross.Modules.scene.SceneManager;
 import Ross.Modules.ui.RmlUi;
 import Ross.Modules.view.WorldClock;
@@ -95,8 +97,15 @@ public class ControlsHud implements RenderFeature {
     }
 
     private void updateStats(RenderFrame frame, WorldClock clock) {
-        String world = scenes.drawn().scene().name();
+        Scene  scene = scenes.drawn().scene();
+        String world = scene.name();
         WorldKeys.Entry entry = WorldKeys.entry(world);
+        // Until the first world has arrived there is nothing to steer or to report.
+        rmlUi.setModelFloat("hud", "ready", world.equals(SceneManager.EMPTY) ? 0f : 1f);
+        // Only the overworld is made from its seed.
+        boolean seeded = world.equals(Worlds.OVERWORLD.name());
+        rmlUi.setModelFloat("hud", "seeded", seeded ? 1f : 0f);
+        rmlUi.setModelString("hud", "seed", seeded ? Long.toHexString(scene.view().config().seed()) : "");
         rmlUi.setModelString("hud", "worldId", world);
         rmlUi.setModelString("hud", "world", WorldKeys.title(world));
         rmlUi.setModelFloat("hud", "orbits", entry != null && entry.orbits() ? 1f : 0f);
@@ -128,7 +137,10 @@ public class ControlsHud implements RenderFeature {
         SceneManager.Loading loading = scenes.loading();
         rmlUi.setModelFloat("loading", "active", loading == null ? 0f : 1f);
         if (loading == null) return;
-        rmlUi.setModelString("loading", "label", "Loading " + WorldKeys.title(loading.name()));
+        boolean first = scenes.drawn().scene().name().equals(SceneManager.EMPTY);
+        boolean made  = first || loading.name().equals(Worlds.OVERWORLD.name());
+        rmlUi.setModelFloat("loading", "first", first ? 1f : 0f);
+        rmlUi.setModelString("loading", "label", made ? "Making world" : "Loading " + WorldKeys.title(loading.name()));
         rmlUi.setModelString("loading", "percent", (int) (loading.progress() * 100f) + "%");
     }
 
@@ -205,10 +217,10 @@ public class ControlsHud implements RenderFeature {
         }
 
         rmlUi.createDataModel("hud",
-            new String[]{"orbits"},
-            new String[]{"worldId", "world", "timeOfDay", "fps", "mem", "fov", "posX", "posY", "posZ"});
+            new String[]{"orbits", "ready", "seeded"},
+            new String[]{"worldId", "world", "seed", "timeOfDay", "fps", "mem", "fov", "posX", "posY", "posZ"});
         rmlUi.createDataModel("loading",
-            new String[]{"active"},
+            new String[]{"active", "first"},
             new String[]{"label", "percent"});
 
         // A style binding is read even while its panel is hidden, and an empty width is not valid.

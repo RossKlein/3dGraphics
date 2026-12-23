@@ -98,6 +98,7 @@
         <!-- world-buttons -->
 
         <div id="quit-btn" class="button">Quit</div>
+        <p class="hint" data-if="seeded">World seed {{seed}}</p>
         <p class="hint">Esc also resumes</p>
     </div>
 </body>

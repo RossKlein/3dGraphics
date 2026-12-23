@@ -2,6 +2,7 @@ package Ross.Modules.scene;
 
 import Ross.Modules.Job;
 import Ross.Modules.JobScheduler;
+import Ross.Modules.config.SceneConfig;
 import Ross.Modules.config.UserSettings;
 import Ross.Modules.input.InputState;
 import Ross.Modules.render.GpuScope;
@@ -17,7 +18,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Which world is running. A requested world loads in the background while the current one carries on; once it is ready
- * it takes over and the old one is freed.
+ * it takes over and the old one is freed. Until the first world is ready, an empty one stands in for it.
  *
  * <p>Overlays are features that stay when the world changes, such as a HUD.
  */
@@ -28,6 +29,16 @@ public final class SceneManager {
 
     /** A world being loaded in the background. {@code progress} goes from 0 to 1. */
     public record Loading(String name, float progress) { }
+
+    /** Name of the empty world that is shown until the first one has loaded. */
+    public static final String EMPTY = "empty";
+
+    private static final SceneDefinition EMPTY_WORLD = new SceneDefinition(
+            EMPTY,
+            SceneConfig.OVERWORLD,      // nothing in it reads the values
+            settings -> (camera, input, seconds) -> camera,
+            () -> List.of(SceneFeature.drawing(new Backdrop())),
+            List::of);
 
     private final JobScheduler scheduler;
     private final UserSettings settings;
@@ -46,6 +57,9 @@ public final class SceneManager {
 
     private volatile Drawn   drawn;
     private volatile Loading progress;
+
+    /** Why there will never be a world, once the first one could not be loaded. */
+    private volatile String fatal;
 
     /** Scenes that are no longer wanted, waiting for the GL thread to free them. */
     private final Queue<Scene> retired = new ConcurrentLinkedQueue<>();
@@ -66,11 +80,12 @@ public final class SceneManager {
     }
 
     /**
-     * Initialises the overlays and loads the requested world, returning once it is being shown. GL thread only, before
-     * the update thread exists.
+     * Initialises the overlays and begins loading the requested world, without waiting for it: {@link #drawn} shows
+     * the empty world until {@link #update} finds it ready. A world that needs nothing but its GL objects is shown at
+     * once. GL thread only, before the update thread exists.
      *
      * @param aspect window width / height
-     * @throws IllegalStateException if no world was requested or it cannot be loaded
+     * @throws IllegalStateException if no world was requested or it has already failed
      */
     public void start(float aspect) {
         SceneDefinition world = requested.getAndSet(null);
@@ -83,25 +98,20 @@ public final class SceneManager {
             overlayRenderers.add(renderer);
         }
 
-        Scene scene = load(world);
-        while (!scene.isReady()) {
-            if (scene.hasFailed()) {
-                throw new IllegalStateException("Could not load world '" + scene.name() + "'");
-            }
-            // No frames are being drawn yet, so uploads need no budget.
-            if (scheduler.drainGl(Double.MAX_VALUE) == 0) pause(scene);
+        active  = load(EMPTY_WORLD);
+        loading = load(world);
+        // No frames are being drawn yet, so uploads need no budget.
+        scheduler.drainGl(Double.MAX_VALUE);
+        if (!active.isReady() || loading.hasFailed()) {
+            throw new IllegalStateException("Could not load world '" + world.name() + "'");
         }
-        active = scene;
-        drawn  = new Drawn(scene, scene.view().snapshot(aspect));
-    }
-
-    private static void pause(Scene scene) {
-        try {
-            Thread.sleep(1);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("Interrupted while loading world '" + scene.name() + "'", e);
+        if (loading.isReady()) {
+            retired.add(active);
+            active  = loading;
+            loading = null;
         }
+        drawn    = new Drawn(active, active.view().snapshot(aspect));
+        progress = loading == null ? null : new Loading(loading.name(), 0f);
     }
 
     /**
@@ -112,17 +122,9 @@ public final class SceneManager {
      */
     public void update(InputState input, double seconds, float aspect) {
         SceneDefinition world = requested.getAndSet(null);
-        if (world != null) {
-            if (loading != null) retired.add(loading);    // never drawn, so it can go at once
-            loading = null;
-            try {
-                loading = load(world);
-            } catch (RuntimeException e) {
-                // From one of the recipe's own functions. This thread has to outlive it.
-                System.err.println("[Scene] Could not create world '" + world.name() + "': " + e);
-                e.printStackTrace(System.err);
-            }
-        }
+        if (world != null) replaceLoading(world);
+        SceneDefinition prepared = loading == null ? null : loading.prepared();
+        if (prepared != null) replaceLoading(prepared);
 
         Scene replaced = null;
         if (loading != null) {
@@ -131,10 +133,7 @@ public final class SceneManager {
                 active   = loading;
                 loading  = null;
             } else if (loading.hasFailed()) {
-                if (loading.hasError()) {
-                    System.err.println("[Scene] Could not load world '" + loading.name()
-                            + "'; staying in '" + active.name() + "'");
-                }
+                if (loading.hasError()) failed(loading.name());
                 retired.add(loading);
                 loading = null;
             }
@@ -157,14 +156,42 @@ public final class SceneManager {
         progress = loading == null ? null : new Loading(loading.name(), loading.progress());
     }
 
+    /** Drops what is loading, if anything, and begins to load {@code world}. */
+    private void replaceLoading(SceneDefinition world) {
+        if (loading != null) retired.add(loading);    // never drawn, so it can go at once
+        loading = null;
+        try {
+            loading = load(world);
+        } catch (RuntimeException e) {
+            // From one of the recipe's own functions. This thread has to outlive it.
+            System.err.println("[Scene] Could not create world '" + world.name() + "': " + e);
+            e.printStackTrace(System.err);
+            failed(world.name());
+        }
+    }
+
+    /** With no world to stay in, the failure is left for the GL thread to end the program with. */
+    private void failed(String name) {
+        if (active.name().equals(EMPTY)) {
+            fatal = "Could not load world '" + name + "'";
+        } else {
+            System.err.println("[Scene] Could not load world '" + name + "'; staying in '" + active.name() + "'");
+        }
+    }
+
     private Scene load(SceneDefinition world) {
         Scene scene = new Scene(world, settings, scheduler, overlayRenderers);
         scene.startLoading();
         return scene;
     }
 
-    /** Frees retired scenes whose jobs have ended, keeping the rest for later. GL thread only, once per frame. */
+    /**
+     * Frees retired scenes whose jobs have ended, keeping the rest for later. GL thread only, once per frame.
+     *
+     * @throws IllegalStateException if the first world could not be loaded, so that there is nothing to show
+     */
     public void freeRetired() {
+        if (fatal != null) throw new IllegalStateException(fatal);
         retired.removeIf(Scene::tryFree);
     }
 

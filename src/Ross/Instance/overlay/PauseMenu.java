@@ -43,7 +43,7 @@ final class PauseMenu {
         rmlUi.addEventListener(document, RESUME_ID, "click");
         rmlUi.addEventListener(document, QUIT_ID, "click");
         for (WorldKeys.Entry entry : WorldKeys.WORLDS) {
-            rmlUi.addEventListener(document, WORLD_PREFIX + entry.world().name(), "click");
+            rmlUi.addEventListener(document, WORLD_PREFIX + entry.id(), "click");
         }
         rmlUi.hideDocument(document);
     }
@@ -51,9 +51,9 @@ final class PauseMenu {
     private static String worldButtons() {
         StringBuilder rml = new StringBuilder();
         for (WorldKeys.Entry entry : WorldKeys.WORLDS) {
-            String name    = entry.world().name();
-            String current = "worldId == '" + name + "'";
-            rml.append("<div id=\"").append(WORLD_PREFIX).append(name)
+            String id      = entry.id();
+            String current = "worldId == '" + id + "'";
+            rml.append("<div id=\"").append(WORLD_PREFIX).append(id)
                .append("\" class=\"button world\" data-class-current=\"").append(current).append("\">")
                .append("<span class=\"key\">").append(entry.keyName()).append("</span>")
                .append("<span class=\"name\">").append(entry.title()).append("</span>")
@@ -107,7 +107,7 @@ final class PauseMenu {
         } else if (elementId.startsWith(WORLD_PREFIX)) {
             WorldKeys.Entry entry = WorldKeys.entry(elementId.substring(WORLD_PREFIX.length()));
             if (entry == null) return;
-            scenes.request(entry.world());
+            scenes.request(entry.world().get());
             resume.run();
         }
     }
