@@ -20,7 +20,7 @@ public class Main {
         //   W/A/S/D        move         Q/E          up/down
         //   Mouse          look (teapot world: circles the model)
         //   Scroll         zoom
-        //   F1 / F2        overworld / teapot world
+        //   F1 / F2 / F3   overworld / teapot world / rock gallery
         //   - / =          time of day
         //   Esc            toggle pause menu
         //   Enter (hold)   capture the profiler

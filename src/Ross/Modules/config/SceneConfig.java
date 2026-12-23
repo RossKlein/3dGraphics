@@ -32,4 +32,9 @@ public record SceneConfig(
     public static final SceneConfig TEAPOT =
             new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.45f, 1500f, 0f, 1f,
                     new Vec3f(0f, 0f, 30f), 50f);
+
+    /** No haze. Starts before the middle of the first row of rocks, looking along -z. */
+    public static final SceneConfig GALLERY =
+            new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.42f, 1500f, 0f, 0.3f,
+                    new Vec3f(0f, 14f, 75f), 25f);
 }

@@ -86,7 +86,7 @@
 
         <div class="separator"/>
 
-        <div class="row"><span class="key">F1 / F2</span>      <span class="desc">Overworld / Teapot</span></div>
+        <div class="row"><span class="key">F1 / F2 / F3</span> <span class="desc">Overworld / Teapot / Rocks</span></div>
         <div class="row"><span class="key">- / =</span>        <span class="desc">Time of day</span></div>
 
         <div class="separator"/>
