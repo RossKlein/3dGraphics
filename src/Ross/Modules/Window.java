@@ -18,6 +18,9 @@ import static org.lwjgl.opengl.GL11.glViewport;
 
 public class Window {
 
+    /** The id of NVIDIA's "Pixel transfer is synchronized with 3D rendering". */
+    private static final int NVIDIA_PIXEL_TRANSFER_SYNCHRONISED = 0x20052;
+
     private final JobModule jobModule;
 
     private long windowId;
@@ -239,6 +242,9 @@ public class Window {
                 (int[]) null,
                 false // disabled
         );
+        // NVIDIA says so of every small texture upload between draws, such as a terrain tile or a line of text
+        KHRDebug.glDebugMessageControl(KHRDebug.GL_DEBUG_SOURCE_API, KHRDebug.GL_DEBUG_TYPE_PERFORMANCE, GL11.GL_DONT_CARE,
+                new int[] {NVIDIA_PIXEL_TRANSFER_SYNCHRONISED}, false);
 
         System.out.println("GL_RENDERER: " + GL11.glGetString(GL11.GL_RENDERER));
 

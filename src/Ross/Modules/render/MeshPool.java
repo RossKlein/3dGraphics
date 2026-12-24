@@ -83,8 +83,8 @@ public final class MeshPool {
 
         reserveVertices(vertexBytes + newVertexBytes);
         reserveIndices(indexBytes + newIndexBytes);
-        glNamedBufferSubData(vertexBuffer, vertexBytes, vertices);
-        glNamedBufferSubData(indexBuffer, indexBytes, indices);
+        send(vertices, vertexBuffer, vertexBytes);
+        send(indices, indexBuffer, indexBytes);
 
         Range range = new Range((int) (vertexBytes / stride), (int) (indexBytes / Short.BYTES),
                 newIndexBytes / Short.BYTES);
@@ -112,10 +112,21 @@ public final class MeshPool {
         return capacity;
     }
 
+    /** Storage that only the GPU writes, so that the driver keeps it in video memory, where drawing is fastest. */
     private static int createBuffer(long capacity) {
         int buffer = glCreateBuffers();
-        glNamedBufferStorage(buffer, capacity, GL_DYNAMIC_STORAGE_BIT);
+        glNamedBufferStorage(buffer, capacity, 0);
         return buffer;
+    }
+
+    /** Copies data in by way of a buffer of its own, which the driver keeps until the GPU has read it. */
+    private static void send(ByteBuffer data, int to, long offset) {
+        int bytes = data.remaining();
+        if (bytes == 0) return;
+        int staging = glCreateBuffers();
+        glNamedBufferStorage(staging, data, 0);
+        glCopyNamedBufferSubData(staging, to, 0, offset, bytes);
+        glDeleteBuffers(staging);
     }
 
     /** A larger buffer with the used part of {@code old}, which is deleted: storage cannot be resized. */
