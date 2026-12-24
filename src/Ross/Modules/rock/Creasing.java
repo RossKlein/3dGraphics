@@ -1,19 +1,15 @@
 package Ross.Modules.rock;
 
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
-import java.util.List;
-import java.util.PriorityQueue;
 
 /**
  * Decides where the edges of a mesh are lit as edges, once for the whole mesh: its triangles are split into patches of
- * nearly one direction, and an edge is sharp where two patches meet, all along it. A vertex on such an edge is repeated,
- * with the normal of each side. On broken rock a patch takes the light as one flat face; on rounded rock the patches are
- * wider, and their corners keep normals of their own.
+ * nearly one direction, and the border between two patches is sharp only where they are turned far from each other, as
+ * at the edge of a block or ledge. A vertex on a sharp border is repeated, with the normal of each side. Everywhere else
+ * the light runs smoothly across, as a face that is only gently bent has no edge in it.
  *
- * <p>Deciding at each vertex by itself would leave an edge sharp at one end and smooth at the other, which shows as a
- * wedge of light across a triangle.
+ * <p>Sharpness goes by whole patches: deciding at each vertex by itself would leave an edge sharp at one end and smooth
+ * at the other, which shows as a wedge of light across a triangle.
  */
 final class Creasing {
 
@@ -22,9 +18,7 @@ final class Creasing {
      * turned from each other for their border to be sharp, in degrees: for broken rock and for rounded.
      */
     private static final double GROW = 20, ROUNDED_GROW = 35;
-    private static final double SHARP = 12, ROUNDED_SHARP = 40;
-    /** Share of the normal of a corner of broken rock that is the patch's; the rest is the corner's own. */
-    private static final double FLATNESS = .85;
+    private static final double SHARP = 35, ROUNDED_SHARP = 40;
     /** A patch cannot grow round a bend: no triangle of it is turned farther than this from the first, per GROW. */
     private static final double SEED_PLAY = 1.7;
 
@@ -48,7 +42,7 @@ final class Creasing {
 
     /** Per triangle. */
     private final int[]    patch;
-    /** Per patch: the normals of its triangles, each as long as its area, added up; its area; its triangles. */
+    /** Per patch: the normals of its triangles, each as long as its area, added up; its area; how many they are. */
     private final double[] sum, size;
     private final int[]    members;
     private int            patches;
@@ -98,7 +92,7 @@ final class Creasing {
         creasing.absorb();
         creasing.straighten();
         creasing.absorb();
-        return creasing.split(mesh, cos(RockRelief.mix(SHARP, ROUNDED_SHARP, round)), FLATNESS * (1 - round));
+        return creasing.split(mesh, cos(RockRelief.mix(SHARP, ROUNDED_SHARP, round)));
     }
 
     private static double cos(double degrees) {
@@ -108,17 +102,20 @@ final class Creasing {
     /** Where more than two triangles share an edge, as after a pinch, they are paired off in order. */
     private int[] neighbours() {
         int corners = triangles * 3;
-        long[][] edges = new long[corners][];
+        long vertices = 0;
+        for (int v : indices) vertices = Math.max(vertices, v + 1);
+        // per corner, the edge that starts there and the corner itself, in one number that sorts by edge
+        long[] edges = new long[corners];
         for (int c = 0; c < corners; c++) {
             int a = indices[c], b = indices[c - c % 3 + (c + 1) % 3];
-            edges[c] = new long[] {(long) Math.min(a, b) << 32 | Math.max(a, b), c};
+            edges[c] = (Math.min(a, b) * vertices + Math.max(a, b)) * corners + c;
         }
-        Arrays.sort(edges, Comparator.<long[]>comparingLong(e -> e[0]).thenComparingLong(e -> e[1]));
+        Arrays.sort(edges);
         int[] found = new int[corners];
         Arrays.fill(found, -1);
         for (int i = 0; i + 1 < corners; i++) {
-            if (edges[i][0] != edges[i + 1][0]) continue;
-            int c = (int) edges[i][1], d = (int) edges[i + 1][1];
+            if (edges[i] / corners != edges[i + 1] / corners) continue;
+            int c = (int) (edges[i] % corners), d = (int) (edges[i + 1] % corners);
             found[c] = d / 3;
             found[d] = c / 3;
             i++;
@@ -130,28 +127,70 @@ final class Creasing {
 
     /** Starts a patch at the largest triangle left and takes in what lies beside it, the best aligned first. */
     private void grow(double nearMean, double nearSeed) {
-        Integer[] order = new Integer[triangles];
-        for (int t = 0; t < triangles; t++) order[t] = t;
-        Arrays.sort(order, Comparator.<Integer>comparingDouble(t -> -area[t]).thenComparingInt(t -> t));
+        long[] order = new long[triangles];
+        for (int t = 0; t < triangles; t++) order[t] = ranked(-area[t], t);
+        Arrays.sort(order);
         Arrays.fill(patch, -1);
 
-        PriorityQueue<double[]> frontier = new PriorityQueue<>(
-                Comparator.<double[]>comparingDouble(f -> -f[0]).thenComparingDouble(f -> f[1]));
-        for (int seed : order) {
+        // every triangle is put down at most once from each of its sides
+        Heap frontier = new Heap(triangles * 3 + 1);
+        for (long ranked : order) {
+            int seed = (int) ranked;
             if (patch[seed] >= 0) continue;
             int p = patches++;
-            frontier.clear();
-            frontier.add(new double[] {1, seed});
+            frontier.add(ranked(-1, seed));
             while (!frontier.isEmpty()) {
-                int t = (int) frontier.poll()[1];
+                int t = (int) frontier.poll();
                 // the mean has moved since the triangle was put down here
                 if (patch[t] >= 0 || t != seed && (turn(t, p) < nearMean || dot(t, seed) < nearSeed)) continue;
                 add(t, p);
                 for (int e = 0; e < 3; e++) {
                     int next = across[t * 3 + e];
-                    if (next >= 0 && patch[next] < 0) frontier.add(new double[] {turn(next, p), next});
+                    if (next >= 0 && patch[next] < 0) frontier.add(ranked(-turn(next, p), next));
                 }
             }
+        }
+    }
+
+    /** One number that sorts by the value and then by the index, which is in its low half. */
+    private static long ranked(double value, int index) {
+        int bits = Float.floatToIntBits((float) value + 0f);
+        // the bits of negative floats run the wrong way
+        bits ^= (bits >> 31) & 0x7FFFFFFF;
+        return (long) bits << 32 | index;
+    }
+
+    /** The smallest number first. */
+    private static final class Heap {
+
+        private final long[] items;
+        private int count;
+
+        Heap(int room) {
+            items = new long[room];
+        }
+
+        boolean isEmpty() {
+            return count == 0;
+        }
+
+        void add(long item) {
+            int i = count++;
+            for (; i > 0 && items[(i - 1) / 2] > item; i = (i - 1) / 2) items[i] = items[(i - 1) / 2];
+            items[i] = item;
+        }
+
+        long poll() {
+            long first = items[0], last = items[--count];
+            int i = 0;
+            for (int child = 1; child < count; child = 2 * i + 1) {
+                if (child + 1 < count && items[child + 1] < items[child]) child++;
+                if (items[child] >= last) break;
+                items[i] = items[child];
+                i = child;
+            }
+            items[i] = last;
+            return first;
         }
     }
 
@@ -194,32 +233,39 @@ final class Creasing {
         for (double a : area) whole += a;
         double apart = cos(APART), large = whole * LARGE;
 
+        // the triangles of each patch, as a chain through them
+        int[] first = new int[patches], last = new int[patches], next = new int[triangles];
+        long[] order = new long[patches];
+        double[] shared = new double[patches];
+        int[] beside = new int[patches];
         for (boolean changed = true; changed; ) {
             changed = false;
-            List<List<Integer>> of = new ArrayList<>(patches);
-            for (int p = 0; p < patches; p++) of.add(new ArrayList<>());
-            for (int t = 0; t < triangles; t++) of.get(patch[t]).add(t);
-            Integer[] order = new Integer[patches];
-            for (int p = 0; p < patches; p++) order[p] = p;
-            Arrays.sort(order, Comparator.<Integer>comparingDouble(p -> size[p]).thenComparingInt(p -> p));
+            Arrays.fill(first, -1);
+            for (int t = triangles - 1; t >= 0; t--) {
+                int p = patch[t];
+                if (first[p] < 0) last[p] = t;
+                next[t] = first[p];
+                first[p] = t;
+            }
+            for (int p = 0; p < patches; p++) order[p] = ranked(size[p], p);
+            Arrays.sort(order);
 
-            double[] shared = new double[patches];
-            List<Integer> beside = new ArrayList<>();
-            for (int p : order) {
-                if (of.get(p).isEmpty()) continue;
-                beside.clear();
-                for (int t : of.get(p)) {
+            for (long ranked : order) {
+                int p = (int) ranked, count = 0;
+                if (first[p] < 0) continue;
+                for (int t = first[p]; t >= 0; t = next[t]) {
                     for (int e = 0; e < 3; e++) {
-                        int next = across[t * 3 + e];
-                        if (next < 0 || patch[next] == p) continue;
-                        if (shared[patch[next]] == 0) beside.add(patch[next]);
-                        shared[patch[next]] += length[t * 3 + e] + 1e-9;
+                        int n = across[t * 3 + e];
+                        if (n < 0 || patch[n] == p) continue;
+                        if (shared[patch[n]] == 0) beside[count++] = patch[n];
+                        shared[patch[n]] += length[t * 3 + e] + 1e-9;
                     }
                 }
                 int best = -1;
                 double score = 0;
                 boolean lone = members[p] <= 2 && size[p] < large;
-                for (int q : beside) {
+                for (int i = 0; i < count; i++) {
+                    int q = beside[i];
                     double cos = between(p, q);
                     // a patch without area has no direction to be apart by
                     boolean fits = cos > apart || size[p] <= 0;
@@ -231,12 +277,13 @@ final class Creasing {
                     shared[q] = 0;
                 }
                 if (best < 0) continue;
-                for (int t : of.get(p)) {
+                for (int t = first[p]; t >= 0; t = next[t]) {
                     remove(t);
                     add(t, best);
-                    of.get(best).add(t);
                 }
-                of.get(p).clear();
+                next[last[best]] = first[p];
+                last[best] = last[p];
+                first[p] = -1;
                 changed = true;
             }
         }
@@ -276,14 +323,20 @@ final class Creasing {
     // ---------- vertices ----------
 
     /**
-     * One copy of each vertex for every group of patches around it that are smooth with each other: all of a group are
-     * turned less than the sharp angle from all others, so two patches farther apart never share a normal.
+     * One copy of each vertex for every run of the triangles around it: two that share an edge are in one run unless
+     * their patches are turned from each other by the sharp angle. Each copy has the mean normal of its run, larger
+     * triangles counting for more. A sharp border that leads into a gentle bend thus ends at a vertex, where the way
+     * round it joins its two sides again.
      */
-    private RockMesh split(RockMesh mesh, double smooth, double flatness) {
+    private RockMesh split(RockMesh mesh, double smooth) {
         int vertices = mesh.vertices(), corners = indices.length;
         int[] start = new int[vertices + 1];
         for (int v : indices) start[v + 1]++;
-        for (int v = 0; v < vertices; v++) start[v + 1] += start[v];
+        int most = 0;
+        for (int v = 0; v < vertices; v++) {
+            most = Math.max(most, start[v + 1]);
+            start[v + 1] += start[v];
+        }
         int[] around = new int[corners];
         int[] filled = new int[vertices];
         for (int c = 0; c < corners; c++) around[start[indices[c]] + filled[indices[c]]++] = c;
@@ -292,49 +345,42 @@ final class Creasing {
         int[] source = new int[corners];
         float[] normals = new float[corners * 3];
         int made = 0;
-        List<List<Integer>> groups = new ArrayList<>();
-        List<Integer> here = new ArrayList<>();
+        // of the corners at one vertex, counted from the first
+        int[] run = new int[most], copy = new int[most];
+        double[] total = new double[most * 3];
         for (int v = 0; v < vertices; v++) {
-            here.clear();
-            for (int i = start[v]; i < start[v + 1]; i++) {
-                if (!here.contains(patch[around[i] / 3])) here.add(patch[around[i] / 3]);
-            }
-            // the large patches first, so that the small ones are the ones to fit in
-            here.sort(Comparator.<Integer>comparingDouble(p -> -size[p]).thenComparingInt(p -> p));
-            groups.clear();
-            for (int p : here) {
-                List<Integer> home = null;
-                for (List<Integer> group : groups) {
-                    if (group.stream().allMatch(q -> between(p, q) > smooth)) {
-                        home = group;
-                        break;
+            int from = start[v], count = start[v + 1] - from;
+            for (int i = 0; i < count; i++) run[i] = i;
+            for (int i = 0; i < count; i++) {
+                int c = around[from + i], t = c / 3;
+                // the two edges of the triangle that end here
+                for (int e = 0; e < 3; e += 2) {
+                    int n = across[t * 3 + (c + e) % 3];
+                    if (n < 0 || patch[n] != patch[t] && between(patch[n], patch[t]) < smooth) continue;
+                    for (int j = 0; j < count; j++) {
+                        if (around[from + j] / 3 == n) run[find(run, i)] = find(run, j);
                     }
                 }
-                if (home == null) groups.add(home = new ArrayList<>());
-                home.add(p);
             }
-
-            for (List<Integer> group : groups) {
-                double[] faces = new double[3], own = new double[3];
-                for (int i = start[v]; i < start[v + 1]; i++) {
-                    int t = around[i] / 3, p = patch[t];
-                    if (!group.contains(p)) continue;
-                    double norm = Math.sqrt(sum[p * 3] * sum[p * 3] + sum[p * 3 + 1] * sum[p * 3 + 1]
-                            + sum[p * 3 + 2] * sum[p * 3 + 2]);
-                    for (int d = 0; d < 3; d++) {
-                        // the patch's direction counts by its whole area, so that a large face stays flat to its edge
-                        if (norm > 0) faces[d] += size[p] * area[t] * sum[p * 3 + d] / norm;
-                        own[d] += area[t] * unit[t * 3 + d];
-                    }
-                    result[around[i]] = made;
+            Arrays.fill(total, 0, count * 3, 0);
+            for (int i = 0; i < count; i++) {
+                int root = find(run, i), t = around[from + i] / 3;
+                for (int d = 0; d < 3; d++) total[root * 3 + d] += area[t] * unit[t * 3 + d];
+            }
+            Arrays.fill(copy, 0, count, -1);
+            for (int i = 0; i < count; i++) {
+                int root = find(run, i);
+                if (copy[root] < 0) {
+                    copy[root] = made;
+                    double x = total[root * 3], y = total[root * 3 + 1], z = total[root * 3 + 2];
+                    double norm = Math.sqrt(x * x + y * y + z * z);
+                    // a run without area still needs a unit normal
+                    normals[made * 3]     = norm == 0 ? 0 : (float) (x / norm);
+                    normals[made * 3 + 1] = norm == 0 ? 1 : (float) (y / norm);
+                    normals[made * 3 + 2] = norm == 0 ? 0 : (float) (z / norm);
+                    source[made++] = v;
                 }
-                unitise(faces);
-                unitise(own);
-                double[] normal = new double[3];
-                for (int d = 0; d < 3; d++) normal[d] = flatness * faces[d] + (1 - flatness) * own[d];
-                if (!unitise(normal)) normal[1] = 1;
-                for (int d = 0; d < 3; d++) normals[made * 3 + d] = (float) normal[d];
-                source[made++] = v;
+                result[around[from + i]] = copy[root];
             }
         }
 
@@ -343,11 +389,11 @@ final class Creasing {
         return new RockMesh(positions, Arrays.copyOf(normals, made * 3), new float[made], result, mesh.cell());
     }
 
-    /** Brings to length 1; false for a vector of no length, which is left as it is. */
-    private static boolean unitise(double[] v) {
-        double norm = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-        if (norm == 0) return false;
-        for (int d = 0; d < 3; d++) v[d] /= norm;
-        return true;
+    private static int find(int[] parent, int a) {
+        while (parent[a] != a) {
+            parent[a] = parent[parent[a]];
+            a = parent[a];
+        }
+        return a;
     }
 }

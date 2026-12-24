@@ -30,7 +30,7 @@ final class RockFile {
      * To be raised whenever the same settings would give other bytes: when the making of rocks or their packing
      * changes. The settings themselves are told apart without it.
      */
-    static final int VERSION = 3;
+    static final int VERSION = 4;
 
     private static final int MAGIC        = 0x524F434B;     // "ROCK"
     private static final int HEADER_BYTES = 4 + 4 + 8 + 4;
