@@ -1,8 +1,6 @@
 package Ross.Modules.stone;
 
 import Ross.Modules.texture.Canvas;
-import Ross.Modules.texture.Cracks;
-import Ross.Modules.texture.Faults;
 import Ross.Modules.texture.Fractal;
 import Ross.Modules.texture.Grain;
 import Ross.Modules.texture.Noise;
@@ -14,7 +12,7 @@ final class SlateRecipes {
 
     private SlateRecipes() { }
 
-    static final StoneRecipe BLUE = new StoneRecipe("Blue slate", false, true, true,
+    static final StoneRecipe BLUE = new StoneRecipe("16", "Blue slate", false, true, true,
             canvas -> {
                 Steps.scallops(canvas, .9f, .018f, -.02f);
                 Steps.scallops(canvas, .55f, .013f, .04f);
@@ -31,31 +29,7 @@ final class SlateRecipes {
                 Surfaces.clouds(canvas, .14f);
             });
 
-    static final StoneRecipe RIVEN = new StoneRecipe("Riven slate", false, true, true,
-            canvas -> {
-                Steps.laminae(canvas, 5, .12f, .4f, .007f, .002f);
-                Steps.scallops(canvas, .5f, .009f, .1f);
-                Cracks cracks = new Cracks(canvas);
-                cracks.branching(30, .12f, .0016f, .0016f, .35f, .12f);
-                cracks.apply(-.2f);
-                skin(canvas, .18f);
-                flecks(canvas, .2f);
-            },
-            canvas -> {
-                leaves(canvas, 21, .011f);
-                Faults.cut(canvas, 700, .08f, .015f, .03f, .004f);
-            },
-            canvas -> {
-                Surfaces.lumps(canvas, 3f, .14f);
-                Steps.laminae(canvas, 9, .24f, .45f, .045f, .012f);
-                Steps.laminae(canvas, 29, .24f, .45f, .015f, .004f);
-                Cracks cracks = new Cracks(canvas);
-                cracks.branching(40, 2f, .01f, .012f, .35f, .12f);
-                cracks.apply(-.12f);
-                Surfaces.clouds(canvas, .14f);
-            });
-
-    static final StoneRecipe PHYLLITE = new StoneRecipe("Wrinkled phyllite", true, true, true,
+    static final StoneRecipe PHYLLITE = new StoneRecipe("18", "Wrinkled phyllite", true, true, true,
             canvas -> wrinkled(canvas, 1f),
             canvas -> {
                 wrinkled(canvas, .5f);

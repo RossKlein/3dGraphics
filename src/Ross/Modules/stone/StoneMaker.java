@@ -14,7 +14,7 @@ public final class StoneMaker {
      * To be raised whenever any recipe, or what they are built on, would give other bytes: textures that are kept on
      * disk are told apart only by this, the stone's name, part, seed and size.
      */
-    public static final int VERSION = 1;
+    public static final int VERSION = 2;
 
     private StoneMaker() { }
 

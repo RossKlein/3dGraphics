@@ -2,7 +2,7 @@ package Ross.Modules.stone;
 
 import java.util.List;
 
-/** Every kind of stone there is, in the order of their numbers in the gallery. */
+/** Every kind of stone there is, in the order they stand in the gallery: the tries at one stone beside each other. */
 public final class StoneRecipes {
 
     private StoneRecipes() { }
@@ -12,8 +12,9 @@ public final class StoneRecipes {
             SandstoneRecipes.CROSS, SandstoneRecipes.SPALLED,
             LimestoneRecipes.CHALK, LimestoneRecipes.GULLIED, LimestoneRecipes.FLAKED,
             LimestoneRecipes.PITTED, LimestoneRecipes.RAINWORN,
-            MassiveRecipes.LUMPY, MassiveRecipes.CRAG, MassiveRecipes.FAULTED,
-            MassiveRecipes.CRAZED, MassiveRecipes.CONCHOID,
-            SlateRecipes.BLUE, SlateRecipes.RIVEN, SlateRecipes.PHYLLITE,
-            OtherRecipes.BASALT, OtherRecipes.GRANITE);
+            MassiveRecipes.CRAG,
+            MassiveRecipes.JOINTED, MassiveRecipes.STACKED, MassiveRecipes.SLABBED, MassiveRecipes.CRAZED,
+            MassiveRecipes.FLINT_BOLD, MassiveRecipes.FLINT_QUIET,
+            SlateRecipes.BLUE, SlateRecipes.PHYLLITE,
+            OtherRecipes.GRANITE);
 }

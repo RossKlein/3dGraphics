@@ -1,11 +1,11 @@
 package Ross.Modules.stone;
 
-import Ross.Modules.texture.Marks;
+import Ross.Modules.texture.Blocks;
 import Ross.Modules.texture.Canvas;
 import Ross.Modules.texture.Cells;
-import Ross.Modules.texture.Cracks;
-import Ross.Modules.texture.Faults;
+import Ross.Modules.texture.Conchoids;
 import Ross.Modules.texture.Fractal;
+import Ross.Modules.texture.Grain;
 import Ross.Modules.texture.Noise;
 import Ross.Modules.texture.Weathering;
 
@@ -14,28 +14,7 @@ final class MassiveRecipes {
 
     private MassiveRecipes() { }
 
-    static final StoneRecipe LUMPY = new StoneRecipe("Lumpy pale", true, false, false, canvas -> {
-        Fractal lumps = canvas.fractal(.18f, .55), wx = canvas.fractal(.2f, .55), wy = canvas.fractal(.2f, .55);
-        canvas.add((u, v) -> .03f * lumps.fbm(u + .02f * wx.fbm(u, v), v + .02f * wy.fbm(u, v)) * 2);
-        Cracks cracks = new Cracks(canvas);
-        cracks.branching(34, .18f, .0022f, .004f, 1.9f, .8f);
-        cracks.apply(.1f);
-        Surfaces.coarse(canvas, .6f);
-    }, null, canvas -> {
-        Fractal body = canvas.fractal(4f, .5), lumps = canvas.fractal(1.5f, .55);
-        Fractal wx = canvas.fractal(4f, .55), wy = canvas.fractal(4f, .55);
-        canvas.add((u, v) -> {
-            float x = u + .07f * wx.fbm(u, v), y = v + .07f * wy.fbm(u, v);
-            return .7f * body.fbm(x, y) + .16f * lumps.ridged(x, y);
-        });
-        Cracks cracks = new Cracks(canvas);
-        cracks.branching(8, 5f, .016f, .03f, 1.9f, .5f);
-        cracks.branching(24, 1.4f, .01f, .016f, .5f, 1.5f);
-        cracks.apply(.1f);
-        Surfaces.clouds(canvas, .14f);
-    });
-
-    static final StoneRecipe CRAG = new StoneRecipe("Ridged crag", true, false, false, canvas -> {
+    static final StoneRecipe CRAG = new StoneRecipe("12", "Ridged crag", true, false, false, canvas -> {
         Fractal ridges = canvas.fractal(.25f, .5), warp = canvas.fractal(.15f, .55);
         canvas.add((u, v) -> {
             float w = .03f * warp.fbm(u, v);
@@ -53,19 +32,85 @@ final class MassiveRecipes {
         Surfaces.clouds(canvas, .14f);
     });
 
-    static final StoneRecipe FAULTED = new StoneRecipe("Faulted block", true, false, false, canvas -> {
-        Surfaces.lumps(canvas, .2f, .004f);
-        Faults.cut(canvas, 800, .11f, .015f, .035f, .014f);
-        Weathering.crumble(canvas, 2.2f, 2);
-        Surfaces.coarse(canvas, .45f);
-    }, null, canvas -> {
-        Surfaces.lumps(canvas, 3f, .15f);
-        Faults.cut(canvas, 300, 4f, .4f, .03f, .06f);
-        Weathering.crumble(canvas, 2f, 4);
-        Surfaces.clouds(canvas, .12f);
-    });
+    static final StoneRecipe JOINTED = new StoneRecipe("13a", "Shifted blocks", true, false, false,
+            MassiveRecipes::blockGrain, null, canvas -> {
+                Surfaces.lumps(canvas, 3f, .12f);
+                Blocks.shift(canvas, 5, 5, .22f, .5f, .026f, .2f, .18f);
+                Surfaces.clouds(canvas, .12f);
+            });
 
-    static final StoneRecipe CRAZED = new StoneRecipe("Crazed rock", true, false, false,
+    static final StoneRecipe STACKED = new StoneRecipe("13b", "Stacked blocks", true, false, false,
+            MassiveRecipes::blockGrain, null, canvas -> {
+                Surfaces.lumps(canvas, 3f, .1f);
+                Blocks.shift(canvas, 3, 6, .28f, .4f, .03f, .55f, .36f);
+                Blocks.shift(canvas, 8, 8, .045f, .09f, 0, .06f, .08f);
+                Surfaces.clouds(canvas, .12f);
+            });
+
+    static final StoneRecipe SLABBED = new StoneRecipe("13c", "Leaning slabs", true, false, false,
+            MassiveRecipes::blockGrain, null, canvas -> {
+                Surfaces.lumps(canvas, 2f, .09f);
+                Blocks.shift(canvas, 3, 3, .35f, 1.3f, .045f, .9f, .5f);
+                Surfaces.clouds(canvas, .14f);
+            });
+
+    static final StoneRecipe FLINT_BOLD = new StoneRecipe("15a", "Shell: bold bowls", true, false, false,
+            MassiveRecipes::flintGrain, null, canvas -> {
+                Surfaces.lumps(canvas, 4f, .1f);
+                Conchoids bowls = new Conchoids(canvas, 2.2f, .42f);
+                bowls.field(85, 3.2f, 1.1f, .19f);
+                bowls.apply(.032f, .075f, .42f, .14f, .14f);
+                Surfaces.clouds(canvas, .1f);
+            });
+
+    static final StoneRecipe FLINT_QUIET = new StoneRecipe("15c", "Shell: quiet", true, false, false,
+            MassiveRecipes::flintGrain, null, canvas -> {
+                Surfaces.lumps(canvas, 3f, .16f);
+                Conchoids bowls = new Conchoids(canvas, 1.3f, .22f);
+                bowls.knots(12, 9, 1.3f, .24f, .19f);
+                bowls.apply(.025f, .06f, .4f, .14f, .14f);
+                loneCracks(canvas, .036f, .065f);
+                Surfaces.clouds(canvas, .1f);
+            });
+
+    /** The grain of the jointed stones, with nothing in it that could be known again. */
+    private static void blockGrain(Canvas canvas) {
+        Surfaces.lumps(canvas, .2f, .006f);
+        Surfaces.coarse(canvas, .45f);
+    }
+
+    /** A smooth, fine-grained face with small faint scars, all much alike so that none is known again. */
+    private static void flintGrain(Canvas canvas) {
+        Surfaces.lumps(canvas, .25f, .003f);
+        Conchoids chips = new Conchoids(canvas, .12f, .012f);
+        chips.field(420, .14f, .04f, .04f);
+        chips.apply(.0004f, .005f, .05f, 0, 0);
+        Grain.rough(canvas, .005f, .16f, .35f);
+        Grain.speckle(canvas, .006f, .2f);
+        Grain.stain(canvas, .2f, .1f);
+    }
+
+    /** One or two long cracks, of the shape of those of the crazed rock, with nothing branching from them. */
+    private static void loneCracks(Canvas canvas, float width, float depth) {
+        Cells   cells = new Cells(2, 2, canvas.next());
+        Fractal wx = canvas.fractal(2.5f, .62), wy = canvas.fractal(2.5f, .62), gaps = canvas.fractal(6f, .55);
+        float   block = canvas.metres / 2, stray = .5f / canvas.metres;
+        for (int y = 0, i = 0; y < canvas.texels; y++) {
+            float v = (y + .5f) / canvas.texels;
+            for (int x = 0; x < canvas.texels; x++, i++) {
+                float u = (x + .5f) / canvas.texels;
+                float here = Noise.smooth(.02f, .2f, gaps.fbm(u, v));
+                if (here <= 0) continue;
+                cells.at(u + stray * wx.fbm(u, v), v + stray * wy.fbm(u, v));
+                float near = 1 - cells.border * block / (width * (.4f + here));
+                if (near <= 0) continue;
+                canvas.height[i] -= depth * here * near;
+                canvas.tone[i] -= .08f * here * near;
+            }
+        }
+    }
+
+    static final StoneRecipe CRAZED = new StoneRecipe("14", "Crazed rock", true, false, false,
             canvas -> {
                 Surfaces.lumps(canvas, .2f, .007f);
                 crazed(canvas, .16f, .0025f, .005f);
@@ -76,35 +121,6 @@ final class MassiveRecipes {
                 crazed(canvas, 2.6f, .02f, .045f);
                 Surfaces.clouds(canvas, .12f);
             });
-
-    static final StoneRecipe CONCHOID = new StoneRecipe("Shell fracture", false, false, false, canvas -> {
-        facets(canvas, .6f, .075f, .16f, .014f);
-        Marks.spalls(canvas, 22, .2f, .014f, .12f);
-        Cracks cracks = new Cracks(canvas);
-        cracks.branching(9, .3f, .0024f, .006f, 1.3f, 1.2f);
-        cracks.crescents(10, .1f, .0026f, .006f, .002f);
-        cracks.apply(.08f);
-        Surfaces.coarse(canvas, .25f);
-    }, null, canvas -> {
-        facets(canvas, 3.5f, .4f, 1.2f, .1f);
-        Marks.spalls(canvas, 60, 1.1f, .09f, .15f);
-        Cracks cracks = new Cracks(canvas);
-        cracks.branching(9, 4f, .016f, .035f, 1.3f, .8f);
-        cracks.apply(.08f);
-        Surfaces.clouds(canvas, .12f);
-    });
-
-    /** Shell-shaped breaks at two sizes. */
-    private static void facets(Canvas canvas, float size, float high, float small, float smallHigh) {
-        Cells   large = new Cells(canvas.cells(size), canvas.cells(size), canvas.next());
-        Cells   fine  = new Cells(canvas.cells(small), canvas.cells(small), canvas.next());
-        Fractal warp  = canvas.fractal(size * .7f, .6), rough = canvas.fractal(small, .6);
-        canvas.add((u, v) -> {
-            float w = .7f * size / canvas.metres * warp.fbm(u, v), z = .7f * small / canvas.metres * rough.fbm(v, u);
-            return high * large.faces(u + w, v - w, .9f, 1f, .7f)
-                    + smallHigh * fine.faces(u + z, v + w, .8f, .8f, .6f);
-        });
-    }
 
     /**
      * Cracks along cell borders at three sizes, the smaller only near the larger ones.

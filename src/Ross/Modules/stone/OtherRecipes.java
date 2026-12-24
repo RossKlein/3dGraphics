@@ -2,25 +2,19 @@ package Ross.Modules.stone;
 
 import Ross.Modules.texture.Canvas;
 import Ross.Modules.texture.Cells;
+import Ross.Modules.texture.Conchoids;
 import Ross.Modules.texture.Cracks;
 import Ross.Modules.texture.Fractal;
 import Ross.Modules.texture.Grain;
 import Ross.Modules.texture.Marks;
 import Ross.Modules.texture.Noise;
 
-/** Stones that are none of the four: basalt and granite. */
+/** Stones that are none of the four: granite. */
 final class OtherRecipes {
 
     private OtherRecipes() { }
 
-    static final StoneRecipe BASALT = new StoneRecipe("Columnar basalt", false, true, true,
-            OtherRecipes::dense, null,
-            canvas -> {
-                columns(canvas);
-                Surfaces.clouds(canvas, .14f);
-            });
-
-    static final StoneRecipe GRANITE = new StoneRecipe("Weathered granite", false, false, false, canvas -> {
+    static final StoneRecipe GRANITE = new StoneRecipe("20", "Weathered granite", false, false, false, canvas -> {
         Surfaces.lumps(canvas, .18f, .006f);
         // crystals that weather at different rates: each stands or sinks, and leans its own way
         Cells   crystal = new Cells(canvas.cells(.014f), canvas.cells(.014f), canvas.next());
@@ -44,7 +38,9 @@ final class OtherRecipes {
         });
         for (int i = 0; i < mica.length; i++) canvas.tone[i] += mica[i];
         Marks.pits(canvas, 900, .006f, .014f, .7f);
-        Marks.spalls(canvas, 20, .25f, .018f, .2f);
+        Conchoids chips = new Conchoids(canvas, .1f, .016f);
+        chips.field(200, .12f, .03f, .09f);
+        chips.apply(.001f, .005f, .08f, 0, 0);
         Cracks cracks = new Cracks(canvas);
         cracks.branching(8, .4f, .003f, .008f, .4f, 1.4f);
         cracks.apply(.07f);
@@ -52,56 +48,14 @@ final class OtherRecipes {
         Grain.stain(canvas, .2f, .1f);
     }, null, canvas -> {
         Surfaces.lumps(canvas, 4f, .28f);
-        Marks.spalls(canvas, 35, 1.8f, .12f, .15f);
-        Marks.spalls(canvas, 90, .6f, .045f, .2f);
-        Marks.pits(canvas, 500, .03f, .12f, .6f);
+        Conchoids breaks = new Conchoids(canvas, 1.3f, .28f);
+        breaks.knots(15, 10, 1.8f, .2f, .14f);
+        breaks.apply(.025f, .06f, .35f, .08f, .14f);
+        Marks.pits(canvas, 160, .025f, .06f, .9f);
         Cracks cracks = new Cracks(canvas);
         cracks.branching(5, 6f, .018f, .035f, .15f, .25f);
         cracks.branching(5, 5f, .015f, .03f, 1.7f, .25f);
         cracks.apply(.08f);
         Surfaces.clouds(canvas, .16f);
     });
-
-    /** Basalt columns from the side: upright, parted by deep joints and broken here and there across. */
-    private static void columns(Canvas canvas) {
-        int     count = canvas.cells(1.1f), seed = canvas.next();
-        Fractal stray = canvas.fractal(2f, .6), body = canvas.fractal(1.5f, .55);
-        float   wide = canvas.metres / count;
-        canvas.add((u, v) -> {
-            // columns of unequal width
-            float x = count * u + 1.1f * stray.fbm(u, v) + .8f * Noise.gradient(u, .3f, count / 2, 1, seed);
-            int   i = Noise.floor(x), k = Math.floorMod(i, count);
-            float f = x - i;
-            // each column a flat or two, standing out its own way
-            float turn = Noise.unit(k, 1, seed) - .5f;
-            float z = wide * (.16f * Noise.unit(k, 2, seed) + .3f * turn * (f - .5f)
-                    + .1f * Math.min(1, Math.min(f * 3, (1 - f) * 3)));
-            float joint = Math.min(f, 1 - f) * wide;
-            z -= .08f * (1 - Noise.smooth(0, .05f, joint));
-            float s = 7 * v + Noise.unit(k, 3, seed) + .6f * stray.fbm(v, u);
-            int   j = Noise.floor(s);
-            float g = s - j;
-            int   broke = Noise.hash(k, Math.floorMod(j, 7), seed);
-            z += .24f * ((broke & 255) / 255f - .5f) * Noise.smooth(0, .006f, g) * Noise.smooth(0, .006f, 1 - g);
-            return z + .09f * body.fbm(u, v);
-        });
-        Marks.spalls(canvas, 60, .6f, .08f, .3f);
-        Cracks cracks = new Cracks(canvas);
-        cracks.branching(30, 1f, .012f, .025f, .1f, 1.6f);
-        cracks.apply(.08f);
-    }
-
-    /** The fine-grained, pocked surface of a lava. */
-    private static void dense(Canvas canvas) {
-        Fractal rough = canvas.fractal(.08f, .65);
-        canvas.add((u, v) -> .009f * rough.fbm(u, v));
-        Marks.spalls(canvas, 24, .2f, .016f, .2f);
-        Marks.pits(canvas, 500, .003f, .022f, .7f);
-        Cracks cracks = new Cracks(canvas);
-        cracks.branching(14, .3f, .0024f, .006f, 1.57f, .5f);
-        cracks.apply(.08f);
-        Grain.rough(canvas, .006f, .25f, .5f);
-        Grain.speckle(canvas, .006f, .2f);
-        Grain.stain(canvas, .2f, .14f);
-    }
 }

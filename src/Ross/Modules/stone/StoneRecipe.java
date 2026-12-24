@@ -6,6 +6,7 @@ import Ross.Modules.texture.Canvas;
  * One kind of stone. It is seen as two textures laid on each other: a fine one for the grain of the surface, even all
  * over so that its repeats are not noticed, and a large one for the breaks and beds.
  *
+ * @param number   that it is known by, a letter after it for another try at the same; it stays when others go
  * @param name     short, shown in the gallery
  * @param fractal  whether true fractal noise is what it is built on
  * @param dark     a slate, coloured as the stone of humid places
@@ -14,7 +15,7 @@ import Ross.Modules.texture.Canvas;
  * @param across   the fine face that cuts the beds, or null where stone looks the same both ways
  * @param large    the breaks and beds, without any grain
  */
-public record StoneRecipe(String name, boolean fractal, boolean dark, boolean directed,
+public record StoneRecipe(String number, String name, boolean fractal, boolean dark, boolean directed,
                           Surface detail, Surface across, Surface large) {
 
     /** Metres that the fine textures cover and that the large one does; neither a whole number of the other. */

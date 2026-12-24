@@ -1,23 +1,16 @@
 # Stone textures
 
 ## Your picks, and where they stand
-| Stones | State |
+**All 20 stones are final** (24 December 2026): 1 to 10, 12, 13a 13b 13c, 14, 15a 15c, 16, 18, 20. Removed: 11 17 19, 15b,
+old 13, old 15. All 45 textures are in `tools/locked-stones.sha256`.
+
+The code in `src` is ahead of `stones.patch` in three stones, so do not apply the patch again:
+
+| Stone | Now |
 |---|---|
-| 2 7 8 9 10 12 14 18, 13a 13b 13c, 15a 15c | **Locked.** All 28 textures checked: same bytes as you saw. 14 is the "11/10" |
-| 1 3 4 5 6 16 20 | Reworked, `pictures/stone_*.jpg`, old beside new. **You have not seen them yet** |
-| 11 17 19, 15b, old 13, old 15 | Removed |
-
-What you asked for, and what the lead sees in the pictures:
-
-| Stone | You asked | Now |
-|---|---|---|
-| 1, 3 | Uneven layers, thick and thin, fading | Done, fewer and more broken lines |
-| 4 | Not machine-chiselled, worn cross-beds of unequal size | Regular lines gone, but there is a dark knot in the middle and the beds hardly read as beds. **Needs another try** |
-| 5, 20 | Surface stays, ragged breaks for the circles | Done |
-| 6 | About a third of the lines, the rest thinner | Nearly all lines are gone, which is **more than asked** |
-| 16 | Calm faces, long torn steps in one direction | Done. Several steps lie close and parallel: check that it does not look too regular |
-
-The helper was stopped in the middle of this, right after a change to 1, 3, 4, 6 and 16.
+| 4 | The large texture of the patch over the fine one of before, on every face |
+| 6 | About a third of the lines of before, thinner |
+| 16 | As before the patch. Its name is part of its seed: renaming a stone changes it |
 
 ## What `stones.patch` holds
 `Modules/stone/` (recipes, `StoneMaker.VERSION` 2) and `Modules/texture/` (`Conchoids` for ragged breaks, `Blocks` for the

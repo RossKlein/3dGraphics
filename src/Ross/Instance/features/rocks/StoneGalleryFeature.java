@@ -59,7 +59,8 @@ public final class StoneGalleryFeature implements SceneFeature {
                 nearest = i;
             }
         }
-        return (nearest + 1) + " " + StoneRecipes.ALL.get(nearest).name();
+        StoneRecipe stone = StoneRecipes.ALL.get(nearest);
+        return stone.number() + " " + stone.name();
     }
 
     // ---- Loading (workers, then the GL thread) -----------------------------
@@ -98,7 +99,7 @@ public final class StoneGalleryFeature implements SceneFeature {
     private static TextureRecipe texture(int stone, StoneRecipe.Part part) {
         StoneRecipe recipe = StoneRecipes.ALL.get(stone);
         // Named by their values: the recipe itself holds functions, which spell out differently in every run.
-        return new TextureRecipe("stone", (stone + 1) + "-" + part.name().toLowerCase(Locale.ROOT),
+        return new TextureRecipe("stone", recipe.number() + "-" + part.name().toLowerCase(Locale.ROOT),
                 StoneMaker.VERSION, List.of(recipe.name(), part, STONE_SEED, StoneMaker.TEXELS),
                 // a worker cannot be stopped within one texture, which is a few seconds
                 cancelled -> cancelled.getAsBoolean() ? null

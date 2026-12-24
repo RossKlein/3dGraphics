@@ -11,30 +11,30 @@ final class LimestoneRecipes {
 
     private LimestoneRecipes() { }
 
-    static final StoneRecipe CHALK = new StoneRecipe("Chalk spall", false, false, false, canvas -> {
+    static final StoneRecipe CHALK = new StoneRecipe("6", "Chalk spall", false, false, false, canvas -> {
         Surfaces.lumps(canvas, .16f, .008f);
-        Marks.spalls(canvas, 30, .22f, .018f, .3f);
-        Marks.spalls(canvas, 200, .05f, .007f, .35f);
-        Steps.flakes(canvas, .35f, .008f, .12f);
+        Marks.spalls(canvas, 10, .22f, .012f, .4f);
+        Marks.spalls(canvas, 65, .05f, .005f, .4f);
+        Steps.flakes(canvas, .35f, .006f, .14f);
         Cracks cracks = new Cracks(canvas);
-        cracks.crescents(60, .035f, .003f, .006f, .003f);
-        cracks.branching(30, .1f, .0022f, .003f, 1.2f, 1.6f);
-        cracks.apply(.08f);
+        cracks.crescents(20, .035f, .002f, .005f, .0025f);
+        cracks.branching(12, .1f, .0018f, .003f, 1.2f, 1.6f);
+        cracks.apply(.06f);
         Marks.pits(canvas, 500, .003f, .012f, .6f);
         Surfaces.chalk(canvas, .6f);
     }, null, canvas -> {
         Surfaces.lumps(canvas, 2.5f, .2f);
-        Marks.spalls(canvas, 40, 1.8f, .14f, .3f);
-        Marks.spalls(canvas, 250, .45f, .045f, .35f);
-        Steps.flakes(canvas, 2f, .045f, .14f);
+        Marks.spalls(canvas, 14, 1.8f, .1f, .4f);
+        Marks.spalls(canvas, 85, .45f, .03f, .4f);
+        Steps.flakes(canvas, 2f, .035f, .14f);
         Cracks cracks = new Cracks(canvas);
-        cracks.crescents(60, .45f, .028f, .07f, .035f);
-        cracks.branching(12, 2f, .014f, .022f, 1.2f, 1.5f);
-        cracks.apply(.08f);
+        cracks.crescents(20, .45f, .018f, .05f, .025f);
+        cracks.branching(6, 2f, .012f, .02f, 1.2f, 1.5f);
+        cracks.apply(.06f);
         Surfaces.clouds(canvas, .14f);
     });
 
-    static final StoneRecipe GULLIED = new StoneRecipe("Gullied chalk", true, false, false, canvas -> {
+    static final StoneRecipe GULLIED = new StoneRecipe("7", "Gullied chalk", true, false, false, canvas -> {
         Fractal body = canvas.fractal(.25f, .55);
         canvas.add((u, v) -> .04f * body.damped(u, v, .35f));
         Cracks cracks = new Cracks(canvas);
@@ -51,7 +51,7 @@ final class LimestoneRecipes {
         Surfaces.clouds(canvas, .14f);
     });
 
-    static final StoneRecipe FLAKED = new StoneRecipe("Flaked limestone", true, false, false, canvas -> {
+    static final StoneRecipe FLAKED = new StoneRecipe("8", "Flaked limestone", true, false, false, canvas -> {
         Fractal body = canvas.fractal(.4f, .48);
         canvas.add((u, v) -> .018f * body.hybrid(u, v));
         Steps.flakes(canvas, .55f, .012f, .06f);
@@ -75,7 +75,7 @@ final class LimestoneRecipes {
         Surfaces.clouds(canvas, .14f);
     });
 
-    static final StoneRecipe PITTED = new StoneRecipe("Pitted limestone", true, false, false, canvas -> {
+    static final StoneRecipe PITTED = new StoneRecipe("9", "Pitted limestone", true, false, false, canvas -> {
         Fractal body = canvas.fractal(.3f, .55);
         canvas.add((u, v) -> .018f * body.hetero(u, v));
         Marks.pits(canvas, 2800, .003f, .016f, .7f);
@@ -89,7 +89,7 @@ final class LimestoneRecipes {
         Surfaces.clouds(canvas, .16f);
     });
 
-    static final StoneRecipe RAINWORN = new StoneRecipe("Rain-grooved", true, false, true, canvas -> {
+    static final StoneRecipe RAINWORN = new StoneRecipe("10", "Rain-grooved", true, false, true, canvas -> {
         Surfaces.lumps(canvas, .3f, .02f);
         Weathering.rain(canvas, 30000, .6f);
         Cracks cracks = new Cracks(canvas);
