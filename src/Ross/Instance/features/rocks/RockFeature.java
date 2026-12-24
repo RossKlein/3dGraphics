@@ -1,12 +1,15 @@
 package Ross.Instance.features.rocks;
 
 import Ross.Modules.made.MadeStore;
+import Ross.Modules.made.TextureRecipe;
 import Ross.Modules.render.DrawnGround;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.rock.RockCatalog;
 import Ross.Modules.rock.RockKind;
 import Ross.Modules.scene.FeatureLoader;
 import Ross.Modules.scene.SceneFeature;
+import Ross.Modules.stone.StoneFiles;
+import Ross.Modules.stone.StoneRecipe;
 import Ross.Modules.world.terrain.placement.RockTiles;
 
 import java.io.IOException;
@@ -17,9 +20,10 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.List;
 
 /**
- * The rocks that lie about a world. The meshes of its library are made on workers while the world loads, or read back
+ * The rocks that lie about a world, and the textures of its stones. The meshes of its library are made on workers while the world loads, or read back
  * from the world's {@link MadeStore} if it has been visited before; where the copies go is looked up every frame in
  * whatever {@link RockTiles} has finished.
  */
@@ -53,6 +57,18 @@ public final class RockFeature implements SceneFeature {
             loader.load("rocks:" + kind.id(),
                     cancelled -> store.get(new RockRecipe(kind), cancelled),
                     rock -> renderer.upload(kind, rock));
+        }
+
+        List<StoneRecipe> stones = catalog.character().stones();
+        for (int i = 0; i < stones.size(); i++) {
+            int slot = i;
+            for (StoneRecipe.Part part : StoneRecipe.Part.values()) {
+                if (part == StoneRecipe.Part.ACROSS && stones.get(i).across() == null) continue;
+                TextureRecipe texture = StoneFiles.texture(stones.get(i), part);
+                loader.load("stone:" + texture.id(),
+                        cancelled -> store.get(texture, cancelled),
+                        made -> renderer.upload(slot, part, made));
+            }
         }
     }
 

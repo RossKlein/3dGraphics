@@ -13,6 +13,9 @@ import static Ross.Modules.world.terrain.noise.Curves.smoothstep;
  */
 public final class LandRules {
 
+    /** Of the noise of mountains: from where the ground rises to one, and where it is a whole one. Raise for fewer. */
+    private static final double RISING = 0.43, SUMMIT = 0.86;
+
     /** Raw layers, for rules that belong to a single pass. */
     final HashNoise noise;
 
@@ -58,7 +61,7 @@ public final class LandRules {
                      + 0.2  * noise.at(NoiseLayer.ROCK, x, z)
                      + 0.1  * noise.at(NoiseLayer.MOUNTAIN_EDGE, x, z)
                      + 0.04 * noise.at(NoiseLayer.FINE, x, z);
-        return smoothstep(0.2, 0.68, peaks) * smoothstep(450, 1300, shoreIn);
+        return smoothstep(RISING, SUMMIT, peaks) * smoothstep(450, 1300, shoreIn);
     }
 
     /** Rough height above sea level in metres. {@code cliff} is the coastal cliff strength, without mountains. */

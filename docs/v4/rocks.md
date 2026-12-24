@@ -52,37 +52,58 @@ rule may also lay by cells of its own.
 
 | Rule | Puts |
 |---|---|
-| `SteepRule` | walls of upright rock on steep coasts, outcrops along gentler banks; not on mountains |
+| `SteepRule` | walls of upright rock on steep coasts, a `Formation` to each stretch of cliff; on mountains only in a `Crag` |
+| `FlatTopRule` | broad slabs with level tops let into coastal cliffs: the hill runs out onto them and their fronts jut out |
 | `MountainRule` | all rock of mountains |
-| `RimRule` | broken rims and outcrops set back behind them |
+| `RimRule` | broken rims and outcrops set back behind them, nothing huge |
 | `RubbleRule` | fallen rock below steep ground, and where a wall runs out |
 | `ShoreRule` | groups of boulders along the water |
 | `StackRule` | sea stacks off some headlands |
 | `FieldRule` | rare lone boulders and small groups on hills and meadows |
 
+Medium and small rocks lie on shallow slopes only (`Spot.shallow`), whichever rule wants them.
+
 On mountains:
-- **Plates** go on steep faces, one column to a cell of `COLUMN` (85 m), one plate for each `COURSE` (58 m) of height, each turned
-  to the plane of the ground under it and scaled 1.6 to 1.95. Where the ground is too rugged for that plane, a smaller one is tried.
+- **Plates** go on steep faces, one column to a cell of `COLUMN` (115 m), one plate for each `COURSE` (78 m) of height, each turned
+  to the plane of the ground under it and scaled 1.6 to 1.95. Where the ground is too rugged for that plane, each quarter gets a
+  smaller one. Steep ground that no course crosses, or that faces another way than its cell, gets smaller ones as well.
 - **Summits and sharp ridges** get broad rocks sunk into the crest.
 - **Fallen rock** (large to small) lies only low down, in groups.
+- **Crags** (`Crag`) are rare patches, about a fortieth of the steep faces, where rocks of the sea cliffs are added to all of
+  the above: the same formations and flat tops, with fewer large rocks between the huge ones.
+
+**Let down undersides** (`Dropped`). Patches of the sea cliffs are calmer than the rest: the undersides of huge and large rocks
+there sink by up to 6 and 3 m onto what is below, which closes the gaps. In crags all of them do, by 1.8 times as much. Tops and
+fronts stay where they are. The placement only says by how many metres; the vertex shader moves them.
 
 `Laying` is what the rules share: picking a kind (style changes over stretches of hundreds of metres), turning, seating and soil.
 
 ## Drawing
 
 `RockRenderer` draws everything in one indirect multi-draw. Each frame it looks up the squares within reach, culls every rock
-against the view, picks a level by how large its cell would be on screen, and dithers away the last 15% of the reach. An
-instance is 40 bytes; a negative size marks a plate.
+against the view and picks a level by how large its cell would be on screen. An instance is 44 bytes; a negative size marks a
+plate. A vertex is 20 bytes and has two normals: its own, and a broad one that is the same on both sides of a sharp edge.
+The broad one decides where soil lies and which vertices are an underside, so no crack opens along an edge.
+
+Rocks dissolve in an ordered dither of 8 × 8 pixels (`common/dither.glsl`), and all of it follows from the distance: it goes as
+fast as the camera flies and stands still with it. They thin out over the last 20% of the reach (`FADE_SHARE`). A coarser level
+takes over from the finer one over a stretch of 30% (`CHANGE_SHARE`), both drawn with the pixels divided between them. Only rocks
+whose square arrives late appear in time, within 0.7 s.
+
+A rock casts a shadow only while all of it is there, or the ground seen between its pixels would be dark. Between two levels the
+nearer one to being whole casts for both, a little further from the sun, so that neither lies in the shadow of the other.
 
 The rocks are bent and blended in the shaders, against the ground exactly as it is drawn (`DrawnGround`,
 `common/ground.glsl`), so rocks are drawn after the terrain.
 
 - **Ordinary rocks:** the foot flows out into the ground. Stones, and rocks on sand, shingle, water and beach cliff floors, keep
   their shape.
-- **Plates:** every vertex is laid onto the ground, keeping its distance out of the plate's plane. Where the ground is gentle the
-  front goes under it, so the clad area follows the shape of the mountain.
-- **Calm areas:** plates flatten most of their relief in wide patches of the world, and part of it far away, so that large faces
-  read as one piece.
+- **Plates:** every vertex is laid onto the ground, keeping its distance out of the plate's plane. Where the ground is gentle,
+  grown over or turned away from the plate, the front goes under it. That is settled once, when the plate is placed, from the
+  finest ground (`PlateLie`, a grid of 32 × 32 points for each plate), and every level of detail and the shadows use it: a plate
+  shows the same parts at any distance. Only its height follows the ground as drawn. It has to change slowly against the size of a
+  plate's triangles: where one corner stands out and the next is sunk, the rock is torn into shards.
+- **Calm areas:** plates flatten most of their relief in wide patches of the world, so that large faces read as one piece.
 - **Meeting the ground** (`rock/fragment.glsl`): ground material comes a ragged way up a rock, coloured and lit by the same code
   as the terrain (`common/landscape.glsl`); soil lies on ledges and tops; rock darkens near the ground.
 - **Chips** (`rockDetail` in `common/rock.glsl`, shared with bare ground): steep surfaces are broken into small flat faces, with
@@ -95,10 +116,9 @@ In `res/shaders/rock/instanced.glsl` (no rebuild of the meshes needed):
 | Constant | Now | Turns |
 |---|---|---|
 | `CALM` | 0.28 | share of its relief a plate keeps where calm; 1 is no calm areas |
-| `CALM_FAR` | 0.55 | share left far away |
+| `UNDERSIDE` | 0.15, 0.8 | how far down a surface has to face to be let down, not at all and fully |
+| `TUCKED` | 0.35 | metres that an underside goes inwards for each metre down |
 | `BAND` | 0.2 | how high ground flows up a rock, as a share of its size (at most `BAND_MOST`, 8 m) |
-| `CLAD_FROM` | 42 degrees | gentler than this a plate is out of sight |
-| `CLAD_WHOLE` | 52 degrees | from this steep it stands out fully |
 
 In the Java code:
 
@@ -106,6 +126,12 @@ In the Java code:
 |---|---|---|
 | `COLUMN`, `COURSE` | `MountainRule` | spacing of plates: smaller is denser and costs more |
 | `SMALLEST_PLATE`, `LARGEST_PLATE` | `MountainRule` | scale of a plate |
+| `PATCH`, `FROM`, `FULL` | `Dropped` | size and share of the calm patches of sea cliffs |
+| `HUGE`, `LARGE`, `CRAG` | `Dropped` | metres that undersides are let down, and the factor in crags |
+| `SIZE`, `FROM` | `Crag` | size and share of the crags; a higher `FROM` makes them fewer and smaller |
+| `BEFORE_PLATES`, `CRAG_LARGE` | `SteepRule` | how far crags stand out, and how many of the smaller rocks they have |
+| `SOIL_FROM`, `SOIL_WHOLE` | `PlateLie` | 44, 56 degrees: on soil, gentler than the first a plate is out of sight, from the second it stands out fully |
+| `ROCK_FROM`, `ROCK_WHOLE` | `PlateLie` | 26, 35 degrees: the same on bare rock |
 | `metres`, `spacing`, `reach` | `RockSize` | size of rocks, how close they lie, how far they show |
 
 Chips are `CHIP_*` and `SHEET_*` in `common/rock.glsl`.

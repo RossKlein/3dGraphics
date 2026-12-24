@@ -18,6 +18,7 @@ out vec3  vRelPos;      // camera-relative, world axes
 out vec3  vNormal;      // smooth
 out vec2  vCell;        // in the ring's cells
 flat out int vRing;
+flat out int vStone;    // which of the world's stones the rock is
 out float vRock;
 out float vDamp;
 out vec2  vWorldXZ;     // metres
@@ -42,6 +43,7 @@ void main() {
     vNormal  = ground.normal;
     vCell    = vec2(cell);
     vRing    = ring;
+    vStone   = stoneOf(ring, cell);
     vRock    = ground.colour.a;
     vDamp    = ground.damp;
     // From whole steps, so that a point has the same value however the ring has scrolled.

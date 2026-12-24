@@ -7,10 +7,12 @@ package Ross.Modules.world.terrain.surface;
 public final class SurfaceProbe {
 
     private final SurfacePoint point;
+    private final StoneMap stones;
     private final SurfaceLayer[] steps;
 
-    SurfaceProbe(SurfacePoint point, SurfaceLayer[] steps) {
+    SurfaceProbe(SurfacePoint point, StoneMap stones, SurfaceLayer[] steps) {
         this.point = point;
+        this.stones = stones;
         this.steps = steps;
     }
 
@@ -32,8 +34,14 @@ public final class SurfaceProbe {
     /** 0 to 1: how much of a coastal cliff's face or rim this is. */
     public double coastCliff() { return point.rock; }
 
+    /** 0 to 1: how much bare rock there is, of a cliff or a mountain. */
+    public double bare() { return Math.max(point.rock, point.mountainRock); }
+
     /** 0 to 1: how damp the climate is, which decides what stone the rock is. */
     public double damp() { return point.damp; }
+
+    /** Which of the world's stones the rock is, a slot of {@code WorldStones}. */
+    public int stone() { return stones.at(point); }
 
     /** 0 to 1: how much of a mountain this is. */
     public double mountain() { return point.mountain; }

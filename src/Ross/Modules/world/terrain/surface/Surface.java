@@ -17,10 +17,15 @@ public final class Surface {
     /** How far beyond the points asked for the surface looks, in metres. Regions must be present that far out. */
     public static final double MARGIN = 64;
 
+    private final StoneMap stones;
     private final List<SurfaceLayer> layers;
 
-    /** @param layers run on every point in this order */
-    public Surface(List<SurfaceLayer> layers) {
+    /**
+     * @param stones which stone the rock is of
+     * @param layers run on every point in this order
+     */
+    public Surface(StoneMap stones, List<SurfaceLayer> layers) {
+        this.stones = stones;
         this.layers = List.copyOf(layers);
     }
 
@@ -32,21 +37,23 @@ public final class Surface {
      * @param spacing metres between points
      * @param regions must have every region within {@link #MARGIN} of the area being filled
      * @param heights metres above sea level; the sea floor is negative
-     * @param colours {@code rock << 24 | type}, where type is the ordinal of the {@link GroundType}, which OpenGL reads
-     *                as the red and alpha of RGBA bytes. The terrain shader paints rock over the soil: where rock is 255 on all but nearly level ground, and
-     *                where it is 0 only on very steep ground
+     * @param colours {@code rock << 24 | seaward << 16 | stone << 8 | type}, which OpenGL reads as RGBA bytes: type is
+     *                the ordinal of the {@link GroundType}, stone a slot of {@code WorldStones}, and seaward the
+     *                direction of the water in 256ths of a turn from x to z. The terrain shader paints rock over the
+     *                soil: where rock is 255 on all but nearly level ground, and where it is 0 only on very steep ground
      */
     public void fill(double x, double z, double spacing, int size, Regions regions, float[] heights, int[] colours) {
-        fill(x, z, spacing, size, regions, heights, colours, null);
+        fill(x, z, spacing, size, regions, heights, colours, null, null);
     }
 
     /**
-     * As above, and also says how damp the climate is at each point.
+     * As above, and also says how damp the climate is at each point and how far it is from the water.
      *
-     * @param damp 0 to 255 read as unsigned, or null if not wanted
+     * @param damp  0 to 255 read as unsigned, or null if not wanted
+     * @param shore metres to the coastline read as unsigned, 0 in water and 255 for further, or null if not wanted
      */
     public void fill(double x, double z, double spacing, int size, Regions regions, float[] heights, int[] colours,
-                     byte[] damp) {
+                     byte[] damp, byte[] shore) {
         double far = (size - 1) * spacing;
         SurfacePoint point = point(spacing, regions, x, z, x + far, z + far);
         SurfaceLayer[] steps = layers.toArray(SurfaceLayer[]::new);
@@ -58,8 +65,10 @@ public final class Surface {
 
                 int index = j * size + i;
                 heights[index] = (float) point.height;
-                colours[index] = texel(point.type, Math.max(point.rock, point.mountainRock));
+                colours[index] = texel(point.type, stones.at(point), point.region.seaward(),
+                        Math.max(point.rock, point.mountainRock));
                 if (damp != null) damp[index] = (byte) Math.round(point.damp * 255);
+                if (shore != null) shore[index] = (byte) Math.round(Math.max(0, Math.min(255, point.shore)));
             }
         }
     }
@@ -71,7 +80,7 @@ public final class Surface {
      */
     public SurfaceProbe probe(Regions regions, double minX, double minZ, double maxX, double maxZ) {
         SurfacePoint point = point(1, regions, minX, minZ, maxX, maxZ);
-        return new SurfaceProbe(point, layers.toArray(SurfaceLayer[]::new));
+        return new SurfaceProbe(point, stones, layers.toArray(SurfaceLayer[]::new));
     }
 
     private static SurfacePoint point(double spacing, Regions regions, double minX, double minZ,
@@ -87,7 +96,7 @@ public final class Surface {
         for (SurfaceLayer layer : steps) layer.apply(point);
     }
 
-    private static int texel(GroundType type, double rock) {
-        return (int) Math.round(rock * 255) << 24 | type.ordinal();
+    private static int texel(GroundType type, int stone, int seaward, double rock) {
+        return (int) Math.round(rock * 255) << 24 | seaward << 16 | stone << 8 | type.ordinal();
     }
 }

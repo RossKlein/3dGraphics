@@ -46,11 +46,16 @@ public class StoneShader extends Shader {
     }
 
     private static ShaderDefines defines(RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        return new ShaderDefines()
+        return sizes(new ShaderDefines())
                 .putColor("ROCK_LIGHT", damp.light())
                 .putColor("ROCK_DARK",  damp.dark())
                 .putColor("DRY_LIGHT",  dry.light())
-                .putColor("DRY_DARK",   dry.dark())
+                .putColor("DRY_DARK",   dry.dark());
+    }
+
+    /** What {@code common/stone.glsl} needs to know of the textures. */
+    static ShaderDefines sizes(ShaderDefines defines) {
+        return defines
                 .put("DETAIL_METRES", StoneRecipe.DETAIL_METRES)
                 .put("LARGE_METRES",  StoneRecipe.LARGE_METRES)
                 .put("DETAIL_SLOPE",  StoneRecipe.DETAIL_SLOPE)

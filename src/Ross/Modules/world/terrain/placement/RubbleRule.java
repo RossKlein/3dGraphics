@@ -15,8 +15,6 @@ public final class RubbleRule implements RockRule {
 
     /** Metres from the steep ground over which the rubble thins out to nothing. */
     private static final double SPREAD = 25;
-    /** Degrees of slope that fallen rock no longer rests on. */
-    private static final double SLIDES = 40;
     /** Share of the spots that get a rock right at the foot: medium and small. */
     private static final double MEDIUM = 0.18, SMALL = 0.13;
     /** Metres of the patches the rubble is heaped in. */
@@ -27,7 +25,7 @@ public final class RubbleRule implements RockRule {
     private static final double HIDDEN_LEAST = 0.2, HIDDEN_MOST = 0.4;
 
     /** How much of a coastal cliff the ground must be for a trail, and its least slope in degrees. */
-    private static final double TRAIL_ROCK = 0.15, TRAIL_SLOPE = 20;
+    private static final double TRAIL_ROCK = 0.15, TRAIL_SLOPE = 12;
     /** Share of the spots in a patch of a trail that get a stone, medium and small, and the patches' size. */
     private static final double MEDIUM_TRAIL = 0.12, SMALL_TRAIL = 0.06, TRAIL_PATCH = 22;
 
@@ -36,7 +34,7 @@ public final class RubbleRule implements RockRule {
         if (spot.mountain > SteepRule.MOUNTAIN) return;
         trail(spot, out);
         double most = spot.size == RockSize.MEDIUM ? MEDIUM : spot.size == RockSize.SMALL ? SMALL : 0;
-        if (most == 0 || spot.slope > SLIDES || spot.height < -4 || spot.prominence > 0.5) return;
+        if (most == 0 || spot.height < -4 || spot.prominence > 0.5) return;
         if (spot.random(21) >= most) return;
         double distance = spot.footDistance();
         if (distance >= SPREAD) return;
@@ -54,8 +52,7 @@ public final class RubbleRule implements RockRule {
     /** Stones strewn over bare rock that is too gentle for walls, so that a wall does not end in a smooth ramp. */
     private void trail(Spot spot, List<PlacedRock> out) {
         double most = spot.size == RockSize.MEDIUM ? MEDIUM_TRAIL : spot.size == RockSize.SMALL ? SMALL_TRAIL : 0;
-        if (most == 0 || spot.coastCliff < TRAIL_ROCK || spot.slope < TRAIL_SLOPE || spot.slope > SLIDES
-                || spot.height < 0) {
+        if (most == 0 || spot.coastCliff < TRAIL_ROCK || spot.slope < TRAIL_SLOPE || spot.height < 0) {
             return;
         }
         double patch = smoothstep(0.4, 0.7, Hash.noise(spot.seed, 32, spot.x, spot.z, TRAIL_PATCH));

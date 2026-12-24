@@ -12,8 +12,10 @@ package Ross.Modules.world.terrain.placement;
  * @param radius per rock, metres from its middle that hold all of it, scaled
  * @param minY   lowest point of any rock, metres above sea level
  * @param maxY   highest point of any rock
+ * @param lies   {@link PlateLie#WORDS} for each plate; which of them is a plate's is the third word of its look
  */
-public record RockTile(RockKey key, short[] kind, float[] place, int[] look, float[] radius, float minY, float maxY) {
+public record RockTile(RockKey key, short[] kind, float[] place, int[] look, float[] radius, float minY, float maxY,
+                       int[] lies) {
 
     public static final int PLACE = 4;
     public static final int LOOK  = 6;

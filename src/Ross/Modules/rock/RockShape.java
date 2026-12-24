@@ -44,6 +44,25 @@ abstract class RockShape {
         };
     }
 
+    /**
+     * The flat face on top of a single boulder, slab or pillar: its unit normal, then the metres it is above the origin
+     * where the upright axis goes through it.
+     */
+    static double[] top(RockSettings settings) {
+        Chunk chunk = Boulder.of(settings).chunk;
+        double lowest = chunk.cap, x = 0, y = 1, z = 0;
+        for (int i = 0; i < chunk.faces.length; i += 4) {
+            double up = chunk.faces[i + 1];
+            if (up <= .1 || chunk.faces[i + 3] / up >= lowest) continue;
+            lowest = chunk.faces[i + 3] / up;
+            x = chunk.faces[i] / chunk.ax;
+            y = up / chunk.ay;
+            z = chunk.faces[i + 2] / chunk.az;
+        }
+        double length = Math.sqrt(x * x + y * y + z * z);
+        return new double[] {x / length, y / length, z / length, chunk.ay * (Boulder.RAISED + lowest)};
+    }
+
     /** Metres inside the shape at a point, negative outside. */
     abstract double inside(double x, double y, double z);
 
@@ -362,12 +381,15 @@ abstract class RockShape {
 
     private static final class Boulder extends RockShape {
 
+        /** Half heights that the middle is above the origin. */
+        static final double RAISED = .7;
+
         private final Chunk chunk;
 
         private Boulder(Chunk chunk, double margin) {
-            super(-chunk.cap * chunk.ax - margin, -chunk.ay * (chunk.cap - .7) - margin,
+            super(-chunk.cap * chunk.ax - margin, -chunk.ay * (chunk.cap - RAISED) - margin,
                     -chunk.cap * chunk.az - margin, chunk.cap * chunk.ax + margin,
-                    chunk.ay * (chunk.cap + .7) + margin, chunk.cap * chunk.az + margin);
+                    chunk.ay * (chunk.cap + RAISED) + margin, chunk.cap * chunk.az + margin);
             this.chunk = chunk;
         }
 
@@ -384,7 +406,7 @@ abstract class RockShape {
 
         @Override
         double inside(double x, double y, double z) {
-            return chunk.inside(x, y - chunk.ay * .7, z, -1e9);
+            return chunk.inside(x, y - chunk.ay * RAISED, z, -1e9);
         }
     }
 

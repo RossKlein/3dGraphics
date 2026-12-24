@@ -11,7 +11,8 @@
 // that they are a skin of it, and stand out of it only where it is steep.
 
 // Defines supplied by RockShader:
-//   LOD_COUNT, RING_VERTS, BEND_MOST
+//   LOD_COUNT, RING_VERTS, BEND_MOST, LIE_SIDE, LIE_WIDTH, LIE_HEIGHT
+//   and CASTING for the shadows of those that dissolve or change their level
 
 // ---- Strength --------------------------------------------------------
 
@@ -20,24 +21,25 @@ const float BAND_MOST = 8.0;    // metres
 const float SPREAD    = 0.4;    // of the band: how far out the foot of a face runs
 const float SETTLE    = 0.6;    // how far what hardly stands out is drawn down to the ground, 0 to 1
 
-// Of plates.  Slopes are in degrees from level, taken over some fifteen metres.
-const float CLAD_FROM   = 42.0;  // gentler than this a plate is all below ground
-const float CLAD_WHOLE  = 52.0;  // and from this steep it stands out as it was made
-const float CLAD_RAGGED = 8.0;   // by how much the edge of the clad ground strays, block by block
-const float CLAD_BLOCK  = 8.0;   // metres a side of those blocks; 4096 must hold a whole number
+// From and to which steepness an underside is let down, as how far its broad normal points down: less, and it is a front.
+const vec2  UNDERSIDE = vec2(0.15, 0.8);
+const float TUCKED    = 0.35;   // metres that it goes in towards the middle of the rock for each metre down
+
+// Of plates.
 const float SUNK        = -4.0;  // metres under the ground at which a plate is out of sight
-const float SLOPE_REACH = 9.0;   // metres from a point to where the ground is felt for its slope
 const float CALM        = 0.28;  // share of its relief that a plate keeps where the rock is calm
+const float BROKEN    = 0.6;    // share of it that it keeps where the rock is most broken
 const float CALM_CELL   = 128.0; // metres over which calm and broken rock take turns; 4096 must hold a whole number
-const float CALM_FAR    = 0.55;  // share of it that is left far away, where whole faces should be read
-const vec2  FAR         = vec2(400.0, 2000.0);  // metres from the camera over which it gets to that
 const float FACE        = 4.5;   // metres that the faces of a plate stand out on average, before scaling
 const float PLATE_BAND  = 4.0;   // metres above the ground that its material comes up a plate
+
+const float LEVELS_APART = 0.006;   // metres, for each metre from the camera, that two levels of detail differ by
 
 // ---- Inputs ----------------------------------------------------------
 
 layout(location = 0) in vec3 aPosition;   // metres from the mesh's origin
 layout(location = 1) in vec4 aPacked;     // normal and how broken, see common/unpack.glsl
+layout(location = 2) in vec4 aBroad;      // broad normal
 
 // One per copy; RockShader describes the words.
 struct Instance {
@@ -46,13 +48,19 @@ struct Instance {
     uint  turnXY;
     uint  turnZW;
     uint  soil;
-    float fade;
+    uint  share;        // from and to which threshold of the dither it has the pixels, 16 bits each
     float size;         // metres across; below zero for a plate
-    uint  dampBed;      // the climate's dampness in the low half; then x and z of the beds' normal in the mesh
+    uint  dampBed;      // the climate's dampness in twelve bits, which stone in four; then x and z of the beds' normal in the mesh
+    uint  lie;          // of a plate, which block of the lies is its; else metres that its undersides are let down, a float
 };
 
 layout(std430, binding = 0) readonly buffer Instances {
     Instance instances[];
+};
+
+// How the plates lie on the ground, LIE_SIDE by LIE_SIDE points for each; see PlateLie.
+layout(std430, binding = 1) readonly buffer Lies {
+    uvec2 lies[];
 };
 
 // ---- Uniforms --------------------------------------------------------
@@ -67,20 +75,22 @@ out vec3  vNormal;
 // The rock's own space, turned so that its beds are level, and before any bending: the sheets are fixed in it.
 out vec3  vBedPos;      // metres
 out vec3  vBedNormal;
-out float vBroken;      // 0 on a big flat face to 1 where the rock is broken
-out float vCalm;        // share of its relief that a plate keeps here, 1 for any other rock
 out vec3  vWorld;       // metres from the anchor
 out float vDepth;
 
 out float vAbove;       // metres over the ground, very many where there is none to be had
 out float vMoved;       // 0 to 1: how far the surface has left the shape that its normals are of
+out vec3  vBroad;       // normal without a jump at sharp edges, for what lies over them
 
 flat out mat3 vTurn;
 flat out float vSize;       // metres across, 0 for no ground
 flat out float vBand;       // metres above the ground in which rock and ground run into each other
 flat out vec4 vSoil;        // colour, amount
-flat out vec2 vFadeTint;
+flat out float vTint;
+flat out vec2 vShare;
 flat out float vDamp;
+flat out int  vStone;       // which of the world's stones it is of
+flat out int  vPlate;
 flat out int  vSeed;        // tells one rock from another, the same wherever the camera is
 
 // ---- Main ------------------------------------------------------------
@@ -147,79 +157,71 @@ vec3 flowed(vec3 rel, vec3 middle, float size, float band, float soil, inout flo
 
 // ---- Plates -----------------------------------------------------------
 
-// Camera-relative height of the drawn ground, or fallback beyond the last ring.
-float groundBelow(vec2 at, float fallback) {
-    Patch p = patchAt(at);
-    if (p.ring < 0) return fallback;
-    float steep;
-    return patchHeight(p, steep) - uCameraPos.y;
+// How a plate lies at one point of its grid: how far out the ground is, how much the plate stands out, and x and z of
+// the ground's normal.
+vec4 lieAt(uint block, ivec2 at) {
+    uvec2 word = lies[block * uint(LIE_SIDE * LIE_SIDE) + uint(at.y * LIE_SIDE + at.x)];
+    return vec4(unpackSnorm2x16(word.x).x * BEND_MOST, unpackUnorm2x16(word.x).y, unpackSnorm2x16(word.y));
 }
 
-// The point of the drawn ground that lies from base along out, which leans away from level as the plate does.  Two
-// secant steps find it.  What they miss it by slides the point along the ground, never off it.
-vec3 onGround(vec3 base, vec3 facing) {
-    float f0 = base.y - groundBelow(base.xz, base.y);
-    // Exact where the ground is level.
-    float t1 = clamp(-f0 * facing.y, -BEND_MOST, BEND_MOST);
-    vec2  at = base.xz + t1 * facing.xz;
-    float f1 = base.y + t1 * facing.y - groundBelow(at, base.y + t1 * facing.y);
-    // Metres that the line rises over the ground for each metre along it.  Where the line all but runs along the
-    // ground this is next to nothing, and the step would fly off.
-    float rate = abs(t1) > 0.01 ? (f1 - f0) / t1 : 1.0 / max(facing.y, 0.25);
-    float t2   = clamp(t1 - f1 / clamp(rate, 0.5, 4.0), -BEND_MOST, BEND_MOST);
-    at = base.xz + t2 * facing.xz;
-    return vec3(at.x, groundBelow(at, base.y + t2 * facing.y), at.y);
+// The same anywhere on it; at is in the metres of the mesh.
+vec4 lieOf(uint block, vec2 at) {
+    vec2  f = clamp((at / vec2(LIE_WIDTH, LIE_HEIGHT) * 0.5 + 0.5) * float(LIE_SIDE - 1), 0.0, float(LIE_SIDE - 1));
+    ivec2 c = min(ivec2(f), LIE_SIDE - 2);
+    f -= vec2(c);
+    return mix(mix(lieAt(block, c), lieAt(block, c + ivec2(1, 0)), f.x),
+               mix(lieAt(block, c + ivec2(0, 1)), lieAt(block, c + 1), f.x), f.y);
 }
 
-// The rise per metre of the ground around a point of it, from three points about it.
-vec2 slopeAround(vec3 p) {
-    float h0 = groundBelow(p.xz + vec2(0.0, SLOPE_REACH), p.y);
-    float h1 = groundBelow(p.xz + vec2(0.866, -0.5) * SLOPE_REACH, p.y);
-    float h2 = groundBelow(p.xz + vec2(-0.866, -0.5) * SLOPE_REACH, p.y);
-    return vec2((h1 - h2) / (1.732 * SLOPE_REACH), (h0 - 0.5 * (h1 + h2)) / (1.5 * SLOPE_REACH));
-}
-
-// How broken the rock is around a point, 0 to 1, in wide areas that belong to the world.
-float broken(vec3 rel) {
-    vec3  p = (cameraFromAnchor + rel) / CALM_CELL;
-    ivec3 c = ivec3(floor(p)) + anchor / int(CALM_CELL);
+// Smooth noise from 0 to 1 that belongs to the world, changing over cell metres.
+float worldNoise(vec3 rel, float cell) {
+    vec3  p = (cameraFromAnchor + rel) / cell;
+    ivec3 c = ivec3(floor(p)) + anchor / int(cell);
     vec3  t = smoothstep(0.0, 1.0, fract(p));
     vec4  low = vec4(rockHash(c), rockHash(c + ivec3(1, 0, 0)), rockHash(c + ivec3(0, 1, 0)), rockHash(c + ivec3(1, 1, 0)));
     c.z++;
     vec4  high = vec4(rockHash(c), rockHash(c + ivec3(1, 0, 0)), rockHash(c + ivec3(0, 1, 0)), rockHash(c + ivec3(1, 1, 0)));
     vec4  four = mix(low, high, t.z);
     vec2  two  = mix(four.xy, four.zw, t.y);
-    return smoothstep(0.4, 0.65, mix(two.x, two.y, t.x));
+    return mix(two.x, two.y, t.x);
+}
+
+// How broken the rock is around a point, 0 to 1, in wide areas.
+float broken(vec3 rel) {
+    return smoothstep(0.5, 0.8, worldNoise(rel, CALM_CELL));
 }
 
 // Lays a vertex of a plate onto the ground: it keeps its place on the plate's plane, and its distance out of that
-// plane counts from the ground instead.  All of it follows from where the vertex is, so no crack opens, and every
-// level of detail bends alike.
+// plane counts from the ground instead.  Where the ground lies, how it faces and what of the plate stands out was
+// settled when the plate was placed, so all levels of detail show the same rock at any distance.  Only the height is that
+// of the ground as it is drawn, or a plate would hang over or under what is seen there.
 //
-// plane is the point of the plane, facing the plane's normal and depth the distance out of it.  The normal is turned
+// plane is the point of the plane, facing the plane's normal and depth the distance out of it.  The normals are turned
 // with the ground.
-vec3 bent(vec3 plane, vec3 facing, float depth, inout vec3 normal, out float above, out float moved) {
-    vec3  foot  = onGround(plane, facing);
-    vec2  rise  = slopeAround(foot);
-    vec3  land  = normalize(vec3(-rise.x, 1.0, -rise.y));
-
-    // Where the ground is too gentle the outward part goes under it, block by block, so that the clad ground ends
-    // along the shape of the mountain.
-    vec3  world = cameraFromAnchor + foot;
-    float chance = rockHash(ivec3(floor(world / CLAD_BLOCK)) + anchor / int(CLAD_BLOCK));
-    float steep = degrees(atan(length(rise))) + (chance - 0.5) * CLAD_RAGGED;
-    float whole = smoothstep(CLAD_FROM + 2.0, CLAD_WHOLE - 2.0, steep);
-    float stand = depth > SUNK ? SUNK + (depth - SUNK) * whole : depth;
+vec3 bent(vec3 plane, vec3 facing, float depth, vec4 lie, inout vec3 normal, inout vec3 broad, out float above, out float moved) {
+    vec3  foot  = plane + facing * lie.x;
+    Patch under = patchAt(foot.xz);
+    float steep;
+    float whole = lie.y;
+    if (under.ring >= 0) {
+        float ground = patchHeight(under, steep) - uCameraPos.y;
+        // What is sunk may stay as deep as it is: it has no ground of its own, and would be stretched up a wall to it.
+        foot.y = mix(min(foot.y, ground), ground, smoothstep(0.0, 0.2, whole));
+    }
+    float stand = depth <= SUNK ? depth : SUNK + (depth - SUNK) * whole;
+    vec3  land  = normalize(vec3(lie.z, sqrt(max(1.0 - dot(lie.zw, lie.zw), 0.0)), lie.w));
 
     // the turn that takes the plate's normal to the ground's
     vec3  axis  = cross(facing, land);
     float c     = max(dot(facing, land), -0.9);
     normal = normal * c + cross(axis, normal) + axis * (dot(axis, normal) / (1.0 + c));
+    broad  = broad * c + cross(axis, broad) + axis * (dot(axis, broad) / (1.0 + c));
 
     above = stand * max(dot(facing, land), 0.0) / max(land.y, 0.2);
     // Faces between a block that stands and one that is sunk have no normals of their own.
-    moved = depth > SUNK ? 4.0 * whole * (1.0 - whole) : 0.0;
-    return foot + facing * stand;
+    moved = 4.0 * whole * (1.0 - whole);
+    // What is sunk goes straight into the ground.  Along the plate's normal it might only slide over it.
+    return foot + normalize(mix(land, facing, whole)) * stand;
 }
 
 void main() {
@@ -232,7 +234,7 @@ void main() {
     float size   = abs(it.size);
     vec3  meshNormal = unpackNormal(aPacked);
     vec3  normal = turn * meshNormal;
-    float calm   = 1.0;
+    vec3  broad  = turn * unpackNormal(aBroad);
     float band;
     float above  = 1e9;
     float moved;
@@ -240,18 +242,33 @@ void main() {
     if (it.size < 0.0) {
         band = PLATE_BAND;
         vec3  plane  = origin + turn * vec3(local.xy, 0.0);
-        float relief = mix(CALM, 1.0, broken(plane)) * mix(1.0, CALM_FAR, smoothstep(FAR.x, FAR.y, length(plane)));
+        float relief = mix(CALM, BROKEN, broken(plane));
         // Its edges stay as deep in the ground as they are.
         relief = mix(1.0, relief, smoothstep(-1.0, 1.0, aPosition.z));
-        calm   = relief;
         normal = turn * normalize(meshNormal * vec3(relief, relief, 1.0));
-        rel  = bent(plane, turn[2], it.scale * mix(FACE, aPosition.z, relief), normal, above, moved);
+        broad  = turn * normalize(unpackNormal(aBroad) * vec3(relief, relief, 1.0));
+        rel  = bent(plane, turn[2], it.scale * mix(FACE, aPosition.z, relief), lieOf(it.lie, aPosition.xy),
+                    normal, broad, above, moved);
     } else {
         band = min(BAND * size, BAND_MOST);
-        rel  = flowed(origin + turn * local, origin + turn * vec3(0.0, 0.4 * size, 0.0),
+        // The undersides sink onto the rocks below and close the gaps there.  By the broad normal, which the copies of
+        // a vertex along a crease share, so that no crack opens.  The stone is not stretched but runs on.
+        float under = smoothstep(UNDERSIDE.x, UNDERSIDE.y, -broad.y);
+        vec3  middle = turn * vec3(0.0, 0.4 * size, 0.0);
+        vec2  inward = middle.xz - (turn * local).xz;
+        inward *= TUCKED / max(length(inward), 0.25 * size);
+        local += (uintBitsToFloat(it.lie) * under * vec3(inward.x, -1.0, inward.y)) * turn;
+        rel  = flowed(origin + turn * local, origin + middle,
                       size, band, soil.a, above, moved);
+        // The normals of what was drawn out are those of the shape before.
+        moved = max(moved, under * smoothstep(0.0, 1.0, uintBitsToFloat(it.lie)));
     }
 
+#ifdef CASTING
+    // Between two levels one of those on the screen is not the one that casts.  They differ by a few pixels at most, so by
+    // less the nearer they are.
+    rel -= uSunDir * (unpackUnorm2x16(it.share).x * LEVELS_APART * length(rel));
+#endif
     vec4 viewPos = uView * vec4(rel, 1.0);
     gl_Position  = uProjection * viewPos;
 
@@ -262,19 +279,24 @@ void main() {
     mat3 beds = bedSpace(vec3(lean.x, sqrt(max(1.0 - dot(lean, lean), 0.0)), lean.y));
     vBedPos    = beds * local;
     vBedNormal = beds * meshNormal;
-    vBroken    = unpackBroken(aPacked);
-    vCalm      = calm;
     vWorld   = cameraFromAnchor + rel;
     vDepth   = length(viewPos.xyz);
 
     vAbove    = above;
     vMoved    = moved;
+    vBroad    = broad;
     vTurn     = turn;
     vSize     = size;
     vBand     = band;
     vSoil     = soil;
-    vFadeTint = vec2(it.fade, 0.0);
-    vDamp     = float(it.dampBed & 0xFFFFu) / 65535.0;
+    vTint     = 0.0;
+    vShare    = unpackUnorm2x16(it.share);
+#ifdef CASTING
+    vShare.x  = 0.0;
+#endif
+    vDamp     = float(it.dampBed & 0xFFFu) / 4095.0;
+    vStone    = int(it.dampBed >> 12u & 0xFu);
+    vPlate    = it.size < 0.0 ? 1 : 0;
     // Of what is stored of the rock, not of where the camera has it.
     uint own  = it.turnXY * 1597334677u ^ it.turnZW * 3812015801u ^ floatBitsToUint(it.scale) * 2798796415u;
     vSeed     = int((own ^ (own >> 15u)) * 2246822519u >> 8u);

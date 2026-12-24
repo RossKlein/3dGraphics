@@ -1,5 +1,6 @@
 // The packed word of a rock vertex, attribute 1: x and y are the normal in signed octahedral coordinates, z is how
 // broken the surface is there, 0 to 1. Packed by RockVertices.
+// Attribute 2 is the broad normal, the same way: the mean of all faces that meet at the vertex.
 
 vec3 unpackNormal(vec4 word) {
     vec2 e = word.xy;

@@ -8,6 +8,7 @@
 struct Soil {
     vec3 colour;    // gamma-encoded, as it is in the light
     vec3 normal;
+    vec3 blade;     // what a single blade of it is coloured, if it grows
 };
 
 // A point of the drawn ground.
@@ -16,27 +17,54 @@ struct SoilPlace {
     vec2  cell;     // in the ring's cells, fractions and all
     ivec2 anchor;   // whole stretches of 4096 m
     vec2  local;    // metres from the anchor, small enough to be exact
+    float height;   // metres above sea level
+    vec2  dx, dy;   // metres to the next pixel across and up
 };
 
-SoilPlace soilPlace(int ring, vec2 cell) {
+SoilPlace soilPlace(int ring, vec2 cell, float height, vec2 dx, vec2 dy) {
     int   spacing = int(uRings[ring].z);
     ivec2 origin  = uRingOrigins[ring].xy * spacing;
     ivec2 anchor  = origin >> 12;
-    return SoilPlace(ring, cell, anchor, vec2(origin - (anchor << 12)) + cell * float(spacing));
+    return SoilPlace(ring, cell, anchor, vec2(origin - (anchor << 12)) + cell * float(spacing), height, dx, dy);
 }
 
 // ---- Strength --------------------------------------------------------
 
-const vec2  WARP        = vec2(3.4, 2.4);        // metres that borders between kinds wander, broad and fine
-const float BORDER      = 3.0;               // how much noise counts against the nearness of a kind
 const vec2  FAR         = vec2(0.35, 1.2);   // metres to a pixel over which borders turn into blended mean colours
+const int   FADE_RING   = 2;                 // the finest ring whose points set the borders: kinds fade over two cells of it
+// Loose ground, as pebbles on sand
+const vec3  LOOSE_CLUMPS = vec3(1.6, 0.55, 0.14); // metres across: clumps, the clusters in them, and their frayed edges
+const float LOOSE_CLUMPY = 1.9;              // how strongly it gathers in them
+const vec2  BLADES_END  = vec2(0.5, 1.4);    // widths of a blade to a pixel over which blades turn into an even fade
+const vec2  STONES_END  = vec2(0.4, 1.0);    // the same for scattered pebbles
+const float GROWN_TIGHT = 1.5;               // how many times shorter the fade of something that grows is, which has no specks
+const int   GROWN_WIDER = 2;                 // rings coarser from which two that grow take their shares: twice as far for each
 const float PATCHES     = 0.6;               // of a kind's share: how much more or less of it a patch has
 const float BARE        = 0.3;               // of a kind's share: taken by patches that are all but the second colour
 const float BARE_SHARE  = 0.9;               // of the second colour in those
-const float SAND_PATCH  = 0.18;              // of the second colour: how much broad patches of sand differ
 const float BLADES      = 0.13;              // how much lighter and darker one blade or leaf is than the next
-const vec3  SHELL       = vec3(0.98, 0.95, 0.86);
-const float SHELL_SHARE = 0.02;
+// Sand, all of which goes by the height above the water
+const vec2  SOAKED      = vec2(0.05, 0.35);  // metres up over which sand stops being soaked
+const vec2  DAMP_SAND   = vec2(0.35, 0.65);  // and over which it is dry
+const vec2  SUNKEN      = vec2(-1.8, -0.5);  // metres below which it is as pale as dry sand, seen through the water
+const vec3  DAMP_TONE   = vec3(0.91, 0.89, 0.86);
+const vec3  SOAKED_TONE = vec3(0.88, 0.87, 0.87);    // on top of that
+const float TIDE_MARK   = 1.1;               // metres up: a faint line that a higher tide has left
+const vec2  RIPPLED     = vec2(0.6, 1.4);    // metres up over which the ripples lie less and less thick
+const vec2  RIPPLES_END = vec2(12.0, 30.0);  // metres from the water over which they fade into plain sand
+const vec2  WASHED_SAND = vec2(0.2, 0.5);    // metres up over which washed sand ends
+const float WASHED_MOST = 0.6;               // share of the sand below that is washed
+const vec2  SHELLS_FROM = vec2(0.15, 0.4);   // metres up over which sand with shells begins
+const vec2  SHELLS_END  = vec2(12.0, 40.0);  // metres from the water over which most of it ends
+const vec2  SHELLS_MOST = vec2(0.5, 0.1);    // its share close to the water, and inland
+const float SAND_OVER   = 0.6;               // how much of these is seen, over the loose sand and its ripples
+const vec2  SHELL_TELLS = vec2(0.12, 0.25);  // how far the colour of a shell is from that of sand: those are whole
+const float SAND_PATCH  = 9.0;               // metres across the patches of these
+const vec2  SAND_FAR    = vec2(0.05, 0.15);  // metres to a pixel over which sand turns into its mean colour
+const int   SAND_WAYS   = 32;                // directions that ripples can run in
+const float DUST_TONE   = 0.22;              // the same for blades scattered over other ground, at most
+const vec2  DUST_CLUMPS = vec2(0.45, 1.7);   // metres over which those lie closer and further apart
+const float DUST_UNEVEN = 1.3;               // how much
 const float PEBBLE_TONE  = 0.07;              // how much one stone is lighter or darker than the next
 
 // ---- Noise ------------------------------------------------------------
@@ -76,11 +104,42 @@ vec3 soilNoise(SoilPlace at, vec2 warp, float size, int salt) {
                 du * vec2(b - a + k * u.y, c - a + k * u.x));
 }
 
+// The same on a grid that is turned against the axes.  The turn is by whole numbers, so that it runs on across anchors.
+vec3 soilTurned(SoilPlace at, float size, int salt) {
+    const float SCALE = 2.2360680;     // of the turn below
+    int   cells = soilCells(size * SCALE);
+    vec2  p     = at.local * (float(cells) / 4096.0);
+    vec2  q     = vec2(2.0 * p.x + p.y, 2.0 * p.y - p.x);
+    vec2  low   = floor(q);
+    vec2  f     = q - low;
+    ivec2 i     = ivec2(low) + ivec2(2 * at.anchor.x + at.anchor.y, 2 * at.anchor.y - at.anchor.x) * cells;
+    vec4  four  = textureGather(soilLattice, vec2(((i + salt * ivec2(37, 91)) & 255) + 1) / 256.0, 0);
+    float a     = four.w, b = four.z, c = four.x, d = four.y;
+    vec2  u     = f * f * (3.0 - 2.0 * f);
+    vec2  du    = 6.0 * f * (1.0 - f);
+    float k     = a - b - c + d;
+    vec2  rise  = du * vec2(b - a + k * u.y, c - a + k * u.x);
+    return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y,
+                vec2(2.0 * rise.x - rise.y, rise.x + 2.0 * rise.y) / SCALE);
+}
+
 // Four noises at once, for where the smoothness of the filter is good enough.
 vec4 soilFour(SoilPlace at, float size, int salt) {
     vec2  f;
     ivec2 i = soilCell(at, vec2(0.0), size, 0.0, f);
     vec2  u = f * f * (3.0 - 2.0 * f);
+    return textureLod(soilLattice, (vec2((i + salt * ivec2(37, 91)) & 255) + 0.5 + u) / 256.0, 0.0);
+}
+
+// The same on a turned grid, see soilTurned.
+vec4 soilFourTurned(SoilPlace at, float size, int salt) {
+    int   cells = soilCells(size * 2.2360680);
+    vec2  p     = at.local * (float(cells) / 4096.0);
+    vec2  q     = vec2(2.0 * p.x + p.y, 2.0 * p.y - p.x);
+    vec2  low   = floor(q);
+    vec2  f     = q - low;
+    ivec2 i     = ivec2(low) + ivec2(2 * at.anchor.x + at.anchor.y, 2 * at.anchor.y - at.anchor.x) * cells;
+    vec2  u     = f * f * (3.0 - 2.0 * f);
     return textureLod(soilLattice, (vec2((i + salt * ivec2(37, 91)) & 255) + 0.5 + u) / 256.0, 0.0);
 }
 
@@ -131,7 +190,9 @@ float soilMask(SoilPlace at, float size, float share, float footprint, out vec2 
     float seen = 1.0 - smoothstep(0.5 * size, 1.5 * size, footprint);
     if (seen <= 0.0) return share;
 
-    vec3  n     = soilNoise(at, vec2(0.0), size, 40);
+    // Two grids that lie askew, or the patches would have the straight sides and square corners of one
+    vec3  n     = 0.5 + 0.7071 * (soilNoise(at, vec2(0.0), size, 40) + soilTurned(at, 0.83 * size, 44) - vec3(1.0, 0.0, 0.0));
+    n.yz -= 0.5;
     float value = 0.5 + 2.0 * (n.x - 0.5);
     float edge  = 0.25 * footprint / size + 0.01;
     float cut   = soilCut(share);
@@ -166,11 +227,50 @@ vec3 soilStrokes(SoilPlace at, float size, float share, vec3 first, vec3 second,
     return found;
 }
 
+// How much of the blades of one grass a pixel can see.
+float soilBladesSeen(float size, float footprint) {
+    float stroke = 0.2 * size;
+    return 1.0 - smoothstep(BLADES_END.x * stroke, BLADES_END.y * stroke, footprint);
+}
+
+// Single blades of a grass, scattered over other ground where it gives way to that.  Each is there or not, as a half
+// transparent one would look out of focus, and is of the one colour of its own grass.  Lays them over colour.
+//
+// size is that of the flecks of the grass, share how much of the ground is of it, strength 0 to 1 how much they show.
+void soilDust(SoilPlace at, float size, vec3 blade, float share, float strength, int salt, float footprint,
+              inout vec3 colour) {
+    if (share <= 0.0 || strength <= 0.0) return;
+    // Closer here and further apart there
+    float uneven = 0.5 * (soilFour(at, DUST_CLUMPS.x, salt + 2).r + soilFour(at, DUST_CLUMPS.y, salt + 3).r) - 0.5;
+    share = clamp(share + DUST_UNEVEN * 4.0 * share * (1.0 - share) * uneven, 0.0, 1.0);
+    // Two sizes, whose grids do not line up
+    for (int layer = 0; layer < 2; layer++) {
+        float stroke = 0.2 * size * (layer == 0 ? 1.45 : 0.9);
+        vec2  f;
+        ivec2 i    = soilCell(at, vec2(0.0), stroke, layer == 0 ? 0.21 : 0.5, f);
+        float edge = 3.0 * footprint / stroke;
+        for (int k = 0; k < 4; k++) {
+            ivec2 o = ivec2(k & 1, k >> 1);
+            vec4  r = soilRandom(i + o, salt + layer);
+            if (r.z > share) continue;
+            vec4  r2   = fract(r.wzyx * 7.31 + 0.37 * r.yxwz);
+            vec2  way  = normalize(r2.xy - 0.5 + 0.001);
+            vec2  d    = f - vec2(o) - 0.6 * (r.xy - 0.5);
+            vec2  half_ = vec2(mix(0.3, 0.72, r2.z), mix(0.09, 0.22, r2.w));
+            // bent a little, one way or the other
+            float along = dot(d, way);
+            float side  = dot(d, vec2(-way.y, way.x)) + (r2.w - 0.5) * 0.5 * along * along / half_.x;
+            float in_   = 1.0 - smoothstep(1.0 - edge, 1.0 + edge, length(vec2(along, side) / half_));
+            colour = mix(colour, blade * (1.0 + DUST_TONE * (2.0 * r.w - 1.0)), in_ * strength);
+        }
+    }
+}
+
 // Growth: patches of two colours, with blades and leaves of both lying on them close by.
 vec3 soilGrown(SoilPlace at, float size, float share, vec3 first, vec3 second, float footprint, out vec2 slope) {
     vec3  colour = mix(first, second, soilMask(at, 0.4 * size, share, footprint, slope));
     float stroke = 0.2 * size;
-    float seen   = 1.0 - smoothstep(0.25 * stroke, 0.7 * stroke, footprint);
+    float seen   = soilBladesSeen(size, footprint);
     if (seen > 0.0) {
         vec3 blades = soilStrokes(at, stroke, share, first, second, colour, 42, 0.5, footprint);
         colour      = mix(colour, blades, seen);
@@ -231,30 +331,131 @@ vec3 soilPebbles(SoilPlace at, float size, float share, vec3 first, vec3 second,
     return mix(mean, colour, seen);
 }
 
-// Ripples in sand, grains of its second colour, and bits of shell.
-vec3 soilRipples(SoilPlace at, float size, float share, vec3 first, vec3 second, float footprint, out vec2 slope) {
-    vec2  grain;
-    float mask   = soilMask(at, 0.2 * size, share, footprint, grain);
-    vec3  colour = mix(first, second, mask);
-    float shells = soilVisible(0.05, footprint);
-    if (shells > 0.0) {
-        float bit = smoothstep(0.84, 0.87, soilNoise(at, vec2(0.0), 0.05, 61).x);
-        colour = mix(colour, SHELL, shells * (bit - SHELL_SHARE));
-    }
+// How far up the beach a place is, in metres: its height, swaying so that what goes by it does not follow a contour.
+float soilBeach(SoilPlace at, float footprint) {
+    vec2 seen = vec2(soilVisible(9.0, footprint), soilVisible(2.3, footprint));
+    float sway = 0.0;
+    if (seen.x > 0.0) sway  = 0.2 * seen.x * (soilFourTurned(at, 9.0, 60).r - 0.5);
+    if (seen.y > 0.0) sway += 0.08 * seen.y * (soilFour(at, 2.3, 61).r - 0.5);
+    return at.height + sway;
+}
+
+// Sand, wet by the water and dry further up.  colour is that of dry sand.
+vec3 soilWet(vec3 colour, float beach) {
+    float shown  = smoothstep(SUNKEN.x, SUNKEN.y, beach);
+    float damp   = 1.0 - smoothstep(DAMP_SAND.x, DAMP_SAND.y, beach);
+    float soaked = 1.0 - smoothstep(SOAKED.x, SOAKED.y, beach);
+    float mark   = 0.25 * (1.0 - smoothstep(0.0, 0.12, abs(beach - TIDE_MARK)));
+    return colour * mix(vec3(1.0), DAMP_TONE, max(damp, mark) * shown) * mix(vec3(1.0), SOAKED_TONE, soaked * shown);
+}
+
+// Which way the water lies, in xy, and how many metres off it is, from the four points around a place.
+vec3 soilSeaward(SoilPlace at) {
+    vec2  low  = floor(at.cell), f = at.cell - low;
+    ivec2 step = (uRingOrigins[at.ring].xy + ivec2(low)) & (NV - 1);
+    vec3  here = vec3(vec2(step + 1) / float(NV), at.ring);
+    vec4  turn = 6.2831853 * 255.0 / 256.0 * textureGather(groundColour, here, 2);
+    vec4  w    = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
+    return vec3(dot(cos(turn), w), dot(sin(turn), w), dot(textureGather(groundHeight, here, 2), w));
+}
+
+// The slope of ripples that run in one of the directions there are.
+vec2 soilWaves(SoilPlace at, int way, float size, float bend) {
+    float turn  = 6.2831853 * float(way) / float(SAND_WAYS);
+    // Whole waves in 4096 m each way, so that they run on across anchors
+    vec2  waves = round(vec2(cos(turn), sin(turn)) * (4096.0 / size));
+    float phase = fract(dot(at.local, waves / 4096.0) + bend);
+    // A long gentle side and a short steep one
+    float rise  = smoothstep(0.0, 0.15, phase) - smoothstep(0.62, 0.77, phase);
+    return normalize(waves) * (2.2 * rise - 1.3);
+}
+
+// The textures of the sands, of SAND_METRES a side: two layers to each, see uSands.
+layout(binding = 4) uniform sampler2DArray soilSands;
+
+const int WASHED = 0, SHELLS = 1, LOOSE = 2;    // as in Sand
+
+// Reads one of the sands with its upward side in one of SAND_WAYS directions.  slope is that of the height over xz.
+vec3 soilSand(SoilPlace at, int sand, int way, out vec2 slope) {
+    float turn = 6.2831853 * float(way) / float(SAND_WAYS);
+    // Whole repeats in 4096 m each way, so that they run on across anchors
+    vec2  up    = round(vec2(cos(turn), sin(turn)) * (4096.0 / SAND_METRES));
+    mat2  m     = transpose(mat2(vec2(up.y, -up.x), up)) / 4096.0;
+    vec2  uv    = m * at.local, dx = m * at.dx, dy = m * at.dy;
+    vec2  tilt  = (textureGrad(soilSands, vec3(uv, uSands[sand].y), dx, dy).rg * 255.0 - 128.0) / 127.5 * SAND_SLOPE;
+    slope = (vec2(up.y, -up.x) * tilt.x + up * tilt.y) / length(up);
+    return textureGrad(soilSands, vec3(uv, uSands[sand].x), dx, dy).rgb;
+}
+
+// How much of a place is in patches that take up this share of the ground, with frayed edges.
+float soilPatches(SoilPlace at, float share, int salt, float footprint) {
+    if (share <= 0.0) return 0.0;
+    float n = 0.45 * soilFourTurned(at, SAND_PATCH, salt).r + 0.3 * soilFour(at, 0.6 * SAND_PATCH, salt + 1).g
+            + 0.25 * soilFourTurned(at, 0.27 * SAND_PATCH, salt + 1).b;
+    float seen = soilVisible(0.35, footprint);
+    if (seen > 0.0) n += 0.16 * seen * (soilFour(at, 0.35, salt + 2).r - 0.5);
+    // The spread of the sum is less than half of what soilCut goes by
+    float cut = 0.5 + 0.42 * (soilCut(share) - 0.5);
+    return smoothstep(cut - 0.07, cut + 0.07, n);
+}
+
+// Sand: washed smooth in the shallows, with shells above that in places, and else dry and loose.  It is darker where it is
+// wet, and has ripples that run along the water.  relief is that of the ripples.
+vec3 soilRipples(SoilPlace at, float size, vec3 mean, float relief, float footprint, out vec2 slope) {
     slope = vec2(0.0);
-    float seen = soilVisible(0.5 * size, footprint);
-    if (seen > 0.0) {
-        // Whole waves in 4096 m each way, so that they run on across anchors
-        vec2  waves = round(vec2(0.92, 0.39) * (4096.0 / size));
-        float bend  = soilNoise(at, vec2(0.0), 1.9, 62).x;
-        float phase = fract(dot(at.local, waves / 4096.0) + 1.6 * bend);
-        // A long gentle side and a short steep one
-        float rise  = smoothstep(0.0, 0.15, phase) - smoothstep(0.62, 0.77, phase);
-        // Here and there only: all over, they look like corrugated iron
-        float some  = smoothstep(0.4, 0.7, soilNoise(at, vec2(0.0), 6.0, 63).x);
-        slope = normalize(waves) * (2.2 * rise - 1.3) * some * seen;
+    float beach = soilBeach(at, footprint);
+    float close = 1.0 - smoothstep(SAND_FAR.x, SAND_FAR.y, footprint);
+    if (close <= 0.0) return soilWet(mean, beach);
+
+    vec3  sea   = soilSeaward(at);
+    float land  = sea.z + 14.0 * (soilFour(at, 13.0, 66).r - 0.5);    // uneven, or all would end in lines along the coast
+
+    // ---- Which way: in the nearest of some directions, forking where that changes, as what turned with the coast would tear
+    float turn = atan(sea.y, sea.x) / 6.2831853 + 0.07 * (soilFour(at, 17.0, 65).r - 0.5);
+    float way  = turn * float(SAND_WAYS);
+    int   low  = int(floor(way));
+    float next = smoothstep(0.35, 0.65, way - float(low));
+
+    // ---- Which sand
+    float washed = soilPatches(at, WASHED_MOST * (1.0 - smoothstep(WASHED_SAND.x, WASHED_SAND.y, beach)), 67, footprint);
+    float shelly = soilPatches(at, mix(SHELLS_MOST.x, SHELLS_MOST.y, smoothstep(SHELLS_END.x, SHELLS_END.y, land))
+                                   * smoothstep(SHELLS_FROM.x, SHELLS_FROM.y, beach), 70, footprint);
+    shelly *= 1.0 - washed;
+    float weight[2] = float[2](washed, shelly);
+    float left   = 1.0;      // for the loose sand under the others
+    vec3  colour = vec3(0.0);
+    vec2  tilt;
+    for (int sand = 0; sand < LOOSE; sand++) {
+        if (weight[sand] <= 0.0 || uSands[sand].x < 0) continue;
+        for (int k = 0; k < 2; k++) {
+            float part = weight[sand] * (k == 0 ? 1.0 - next : next);
+            if (part <= 0.0) continue;
+            vec3 one = soilSand(at, sand, low + k, tilt);
+            part   *= mix(SAND_OVER, 1.0, smoothstep(SHELL_TELLS.x, SHELL_TELLS.y, distance(one, mean)));
+            colour += part * one;
+            slope  += part * tilt;
+            left   -= part;
+        }
     }
-    return colour;
+    // It has no direction
+    tilt = vec2(0.0);
+    colour += left * (uSands[LOOSE].x < 0 ? mean : soilSand(at, LOOSE, 3, tilt));
+    slope  += left * tilt;
+    colour = mix(mean, colour, close);
+    slope *= close;
+
+    // ---- Ripples: close to the water in most places, and fainter and only here and there further up
+    float dry  = smoothstep(RIPPLED.x, RIPPLED.y, beach);
+    float some = soilFourTurned(at, 11.0, 63).r;
+    some = mix(0.7 * smoothstep(0.25, 0.6, some), 0.45 * smoothstep(0.5, 0.75, some), dry);
+    // Under the other sands as much as is seen of the loose one
+    some *= soilVisible(0.5 * size, footprint) * left * (1.0 - smoothstep(RIPPLES_END.x, RIPPLES_END.y, land));
+    if (some > 0.0) {
+        float bend = 1.1 * soilNoise(at, vec2(0.0), 2.6, 62).x;
+        if (next < 1.0) slope += relief * some * (1.0 - next) * soilWaves(at, low, size, bend);
+        if (next > 0.0) slope += relief * some * next * soilWaves(at, low + 1, size, bend);
+    }
+    return soilWet(colour, beach);
 }
 
 // ---- The look of a kind -------------------------------------------------
@@ -282,8 +483,8 @@ vec3 soilLook(SoilPlace at, int kind, float damp, Growth growth, float footprint
     if (look.w > 1.5) {
         colour = soilPebbles(at, look.y, left, first, other, footprint, slope);
     } else if (look.w > 0.5) {
-        colour = soilRipples(at, look.y, clamp(share + SAND_PATCH * growth.rich, 0.0, 1.0), first, other,
-                             footprint, slope);
+        colour = soilRipples(at, look.y, mix(first, other, look.x), look.z, footprint, slope);
+        return colour;     // its slope is whole already
     } else {
         colour = soilGrown(at, look.y, left, first, other, footprint, slope);
     }
@@ -293,132 +494,248 @@ vec3 soilLook(SoilPlace at, int kind, float damp, Growth growth, float footprint
 
 // ---- Which kind -------------------------------------------------------
 
-// The kinds at the four points of a ring around a place, in one fetch, and the weight of each.
-void soilAround(int ring, vec2 cell, out ivec4 kinds, out vec4 weights) {
-    vec2  low  = clamp(floor(cell), vec2(0.0), vec2(NQ - 1));
-    vec2  f    = clamp(cell - low, 0.0, 1.0);
-    ivec2 step = (uRingOrigins[ring].xy + ivec2(low)) & (NV - 1);
-    kinds   = ivec4(textureGather(groundColour, vec3(vec2(step + 1) / float(NV), ring), 0) * 255.0 + 0.5);
-    weights = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
+// How much of the ground around a place is of each kind, which comes to 1 in all.
+struct Kinds {
+    float share[GROUND_TYPES];
+    int   first;        // one that is there
+    bool  mixed;        // whether there are others
+};
+
+// Adds what a ring has around a place: its sixteen nearest points, weighted by a cubic B-spline, which leaves neither
+// corners nor lines where one cell ends.
+void soilAround(inout Kinds kinds, int ring, vec2 cell, float weight) {
+    vec2 low = clamp(floor(cell), vec2(1.0), vec2(NQ - 2));
+    vec2 f   = clamp(cell - low, 0.0, 1.0), g = 1.0 - f;
+    vec2 w[4] = vec2[4](g * g * g / 6.0, (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0,
+                        (4.0 - 6.0 * g * g + 3.0 * g * g * g) / 6.0, f * f * f / 6.0);
+    for (int k = 0; k < 4; k++) {
+        ivec2 o    = 2 * ivec2(k & 1, k >> 1);
+        ivec2 step = (uRingOrigins[ring].xy + ivec2(low) + o - 1) & (NV - 1);
+        ivec4 four = ivec4(textureGather(groundColour, vec3(vec2(step + 1) / float(NV), ring), 0) * 255.0 + 0.5);
+        if (kinds.first < 0) kinds.first = four.x;
+        kinds.mixed = kinds.mixed || four != ivec4(kinds.first);
+        vec4  part = weight * vec4(w[o.x].x * w[o.y + 1].y, w[o.x + 1].x * w[o.y + 1].y,
+                                   w[o.x + 1].x * w[o.y].y, w[o.x].x * w[o.y].y);
+        for (int i = 0; i < 4; i++) kinds.share[four[i]] += part[i];
+    }
+}
+
+// Shares out what of a place grows among the kinds that do as it is over a wider stretch around, so that they run
+// into each other over a longer way than into bare ground.  ring and cell are those of the kinds, morph how far that
+// ring has turned into the next.
+void soilWiden(inout Kinds kinds, int ring, vec2 cell, float morph) {
+    float grown = 0.0;
+    for (int i = 0; i < GROUND_TYPES; i++) if (uLooks[i].y < 0.5) grown += kinds.share[i];
+    if (grown <= 0.0) return;
+
+    int wide = min(ring + GROWN_WIDER, LOD_COUNT - 1);
+    for (int finer = ring; finer < wide; finer++) {
+        cell = (vec2(uRingOrigins[finer].xy - 2 * uRingOrigins[finer + 1].xy) + cell) * 0.5;
+    }
+    Kinds around;
+    for (int i = 0; i < GROUND_TYPES; i++) around.share[i] = 0.0;
+    around.first = -1;
+    around.mixed = false;
+    if (wide + 1 >= LOD_COUNT) morph = 0.0;
+    if (morph < 1.0) soilAround(around, wide, cell, 1.0 - morph);
+    if (morph > 0.0) {
+        soilAround(around, wide + 1, (vec2(uRingOrigins[wide].xy - 2 * uRingOrigins[wide + 1].xy) + cell) * 0.5, morph);
+    }
+    if (!kinds.mixed && !around.mixed && kinds.first == around.first) return;
+
+    // A little of what is here, for where nothing around grows
+    float sum = 0.0;
+    for (int i = 0; i < GROUND_TYPES; i++) {
+        if (uLooks[i].y >= 0.5) continue;
+        around.share[i] += 0.05 * kinds.share[i];
+        sum += around.share[i];
+    }
+    for (int i = 0; i < GROUND_TYPES; i++) if (uLooks[i].y < 0.5) kinds.share[i] = grown * around.share[i] / sum;
+    kinds.mixed = true;
+}
+
+// Loose ground that lies on other loose ground: in clumps, and pebbles one by one beyond them.  share is that of the
+// kind over, whose look is in colour and slope to begin with; what comes out there is both.
+void soilScattered(SoilPlace at, int over, float damp, float share, float footprint, vec3 below, vec2 belowSlope,
+                   inout vec3 colour, inout vec2 slope) {
+    vec3 seen = vec3(soilVisible(LOOSE_CLUMPS.x, footprint), soilVisible(LOOSE_CLUMPS.y, footprint),
+                     soilVisible(LOOSE_CLUMPS.z, footprint));
+    float clump = 0.5 * seen.x * (soilFourTurned(at, LOOSE_CLUMPS.x, 150).r - 0.5)
+                + 0.35 * seen.y * (soilFour(at, LOOSE_CLUMPS.y, 151).r + soilFourTurned(at, 0.7 * LOOSE_CLUMPS.y, 152).r - 1.0);
+    float frayed = 0.15 * seen.z * (soilFour(at, LOOSE_CLUMPS.z, 153).r + soilFourTurned(at, 0.7 * LOOSE_CLUMPS.z, 154).r - 1.0);
+    float sway   = LOOSE_CLUMPY * 4.0 * share * (1.0 - share);
+    float here   = share + sway * clump;
+    float whole  = smoothstep(0.42, 0.78, here + 1.6 * sway * frayed);
+    colour = mix(below, colour, whole);
+    slope  = mix(belowSlope, slope, whole);
+
+    // The pebbles of the bed go on where the grit between them has ended
+    float size  = uSeconds[over].w;
+    float loose = smoothstep(0.02, 0.45, share + 0.6 * sway * clump) * (1.0 - whole);
+    if (uLooks[over].y < 1.5 || loose <= 0.0 || footprint > STONES_END.y * size) return;
+    vec3 first, second;
+    groundColours(over, damp, first, second);
+    vec3 stones = colour;
+    vec2 domed  = slope;
+    soilStones(at, 0.7 * size, vec2(0.2, 0.6), 0.75 * loose, first, second, 52, footprint, stones, domed);
+    soilStones(at, 2.1 * size, vec2(0.2, 0.33), 0.3 * loose, first, second, 53, footprint, stones, domed);
+    float shown = 1.0 - smoothstep(STONES_END.x * size, STONES_END.y * size, footprint);
+    colour = mix(colour, stones, shown);
+    slope  = mix(slope, domed, shown);
 }
 
 // The colour of a kind from too far off to tell its pieces apart.
-vec3 soilMean(int type, float damp, Growth growth) {
+vec3 soilMean(SoilPlace at, int type, float damp, Growth growth, float footprint) {
     vec3 first, second;
     groundColours(type, damp, first, second);
-    float share = soilShare(uColours[type].w, growth);
-    if (uLooks[type].y == 1.0) share += SAND_PATCH * growth.rich;
-    return mix(first, second, share);
+    float share = uColours[type].w;
+    if (uLooks[type].y == 1.0) return soilWet(mix(first, second, share), soilBeach(at, footprint));
+    return mix(first, second, soilShare(share, growth));
 }
 
-// The two kinds that count most at a pixel so far.
-struct Contest {
-    int   winner, runner;
-    float best, second;
-};
+// How two kinds of ground run into each other: the one place that says which pair does it how.  a is the one there is more
+// of, share that of b.  The same comes out with the two the other way round.
+vec3 soilMeeting(SoilPlace at, int a, int b, float damp, float share, float footprint, vec3 lookA, vec2 slopeA,
+                 vec3 lookB, vec2 slopeB, out vec2 slope) {
+    float styleA = uLooks[a].y, styleB = uLooks[b].y;
+    bool  growsA = styleA < 0.5, growsB = styleB < 0.5;
 
-// Each kind has its own mix of the four noises, so that one look-up serves them all.
-void soilContend(inout Contest c, int type, float weight, vec4 clumps) {
-    vec4  signs = 1.0 - 2.0 * vec4(type & 1, type >> 1 & 1, type >> 2 & 1, type >> 3 & 1);
-    float score = weight * exp(BORDER * dot(clumps, signs));
-    if (score > c.best) {
-        c.second = c.best;
-        c.runner = c.winner;
-        c.best   = score;
-        c.winner = type;
-    } else if (score > c.second) {
-        c.second = score;
-        c.runner = type;
+    // Sand of the sea bed and of the beach are one
+    if (styleA == 1.0 && styleB == 1.0) {
+        slope = mix(slopeA, slopeB, share);
+        return mix(lookA, lookB, share);
     }
+
+    if (!growsA && !growsB) {
+        // Loose ground: clumps of one on the other
+        bool over = styleA > styleB || (styleA == styleB && a < b);
+        vec3 colour = over ? lookA : lookB;
+        slope       = over ? slopeA : slopeB;
+        soilScattered(at, over ? a : b, damp, over ? 1.0 - share : share, footprint,
+                      over ? lookB : lookA, over ? slopeB : slopeA, colour, slope);
+        return colour;
+    }
+
+    // Something that grows: single blades, and an even fade from where they cannot be seen
+    share = clamp(0.5 + (share - 0.5) * GROWN_TIGHT, 0.0, 1.0);
+    slope = mix(slopeA, slopeB, share);
+    vec3  even = mix(lookA, lookB, share);
+    float seen = soilBladesSeen(min(growsA ? uSeconds[a].w : 1e9, growsB ? uSeconds[b].w : 1e9), footprint);
+    if (seen <= 0.0) return even;
+
+    // The ground under them changes over a short way, and they lie far out over the other
+    vec2 turn = growsA && growsB ? vec2(0.35, 0.65) : growsA ? vec2(0.05, 0.4) : vec2(0.6, 0.95);
+    vec3 dust = mix(lookA, lookB, smoothstep(turn.x, turn.y, share));
+    vec3 bladeA, bladeB, rest;
+    groundColours(a, damp, bladeA, rest);
+    groundColours(b, damp, bladeB, rest);
+    // Salted by their kinds and laid in the order of those, so that nothing changes where the two change places
+    float strongA = smoothstep(0.1, 0.4, share), strongB = 1.0 - smoothstep(0.6, 0.9, share);
+    int   saltA = 130 + 4 * a, saltB = 130 + 4 * b;
+    if (growsA && a > b) soilDust(at, uSeconds[a].w, bladeA, 1.0 - share, strongA, saltA, footprint, dust);
+    if (growsB)          soilDust(at, uSeconds[b].w, bladeB, share, strongB, saltB, footprint, dust);
+    if (growsA && a < b) soilDust(at, uSeconds[a].w, bladeA, 1.0 - share, strongA, saltA, footprint, dust);
+    return mix(even, dust, seen);
 }
 
 // The soil at a place of the drawn ground.  n is the smooth normal there, footprint the metres of map that one pixel
 // covers, which the caller takes where all pixels of a block still do the same.
 Soil soilAt(SoilPlace at, vec3 n, float damp, float footprint) {
-    // ---- the kinds around, looked up a little to the side so that borders wander and break into specks
-    vec2  warp  = vec2(0.0);
-    float broad = soilVisible(3.2, footprint), fine = soilVisible(0.8, footprint);
-    if (broad > 0.0) warp  = WARP.x * broad * (soilFour(at, 3.2, 1).rg - 0.5);
-    if (fine > 0.0)  warp += WARP.y * fine * (soilFour(at, 0.6, 3).rg - 0.5);
-    float spacing = uRings[at.ring].z;
-    vec2  cell    = at.cell + warp / spacing;
+    // ---- the kinds around, close by from a coarser ring than is drawn, whose points lie far enough apart for a fade
+    int  ring = max(at.ring, FADE_RING);
+    vec2 cell = at.cell;
+    for (int finer = at.ring; finer < ring; finer++) {
+        cell = (vec2(uRingOrigins[finer].xy - 2 * uRingOrigins[finer + 1].xy) + cell) * 0.5;
+    }
 
     // Over its outer part a ring turns into the next coarser one, the colour as the shape does
     float morph = 0.0;
-    if (at.ring + 1 < LOD_COUNT) {
-        vec2 off = abs(uRings[at.ring].xy + (at.cell - float(NV / 2)) * spacing);
-        morph = smoothstep(MORPH_START, MORPH_END, max(off.x, off.y) / spacing);
+    if (at.ring == ring && ring + 1 < LOD_COUNT) {
+        vec2 off = abs(uRings[ring].xy / uRings[ring].z + cell - float(NV / 2));
+        morph = smoothstep(MORPH_START, MORPH_END, max(off.x, off.y));
     }
-    ivec4 kinds, coarseKinds;
-    vec4  weights, coarseWeights = vec4(0.0);
-    soilAround(at.ring, cell, kinds, weights);
-    coarseKinds = kinds;
+    Kinds kinds;
+    for (int i = 0; i < GROUND_TYPES; i++) kinds.share[i] = 0.0;
+    kinds.first = -1;
+    kinds.mixed = false;
+    if (morph < 1.0) soilAround(kinds, ring, cell, 1.0 - morph);
     if (morph > 0.0) {
-        vec2 coarse = (vec2(uRingOrigins[at.ring].xy - 2 * uRingOrigins[at.ring + 1].xy) + cell) * 0.5;
-        soilAround(at.ring + 1, coarse, coarseKinds, coarseWeights);
-        weights       *= 1.0 - morph;
-        coarseWeights *= morph;
+        soilAround(kinds, ring + 1, (vec2(uRingOrigins[ring].xy - 2 * uRingOrigins[ring + 1].xy) + cell) * 0.5, morph);
     }
 
-    // ---- the mean colour of what is around, and the kind that wins the pixel
+    soilWiden(kinds, ring, cell, morph);
+
+    // ---- the mean colour of what is around, and the kinds there is most of
     Growth growth = soilGrowth(at, footprint);
     float far     = smoothstep(FAR.x, FAR.y, footprint);
-    int   winner = kinds.x, runner = kinds.x;
-    float best   = 1.0, second = 0.0;
+    int   winner = kinds.first, runner = kinds.first, last = kinds.first;
+    float best   = 1.0, second = 0.0, third = 0.0, fourth = 0.0;
     vec3  mean   = vec3(0.0);
-    // Nearly everywhere there is but one kind around, and nothing to settle
-    if (morph <= 0.0 && kinds == ivec4(kinds.x)) {
-        mean = soilMean(winner, damp, growth);
+    // Nearly everywhere there is but one kind around
+    if (!kinds.mixed) {
+        mean = soilMean(at, winner, damp, growth, footprint);
     } else {
-        // Where two kinds are near each other, noise settles which of them a pixel is
-        vec4 clumps = vec4(0.0);
-        if (far < 1.0) {
-            float large = soilVisible(0.7, footprint), small = soilVisible(0.14, footprint);
-            if (large > 0.0) clumps  = 0.65 * large * (soilFour(at, 0.7, 100) - 0.5);
-            if (small > 0.0) clumps += 0.45 * small * (soilFour(at, 0.14, 120) - 0.5);
-        }
-        Contest contest = Contest(kinds.x, kinds.x, 0.0, 0.0);
-        for (int k = 0; k < 4; k++) {
-            // each kind once, with the weight of all the points that are of it
-            int   type  = kinds[k];
-            bvec4 same  = equal(kinds, ivec4(type));
-            if (k > 0 && (same.x || (k > 1 && same.y) || (k > 2 && same.z))) continue;
-            float total = dot(weights, vec4(same)) + dot(coarseWeights, vec4(equal(coarseKinds, ivec4(type))));
-            if (total <= 0.0) continue;
-            mean += total * soilMean(type, damp, growth);
-            soilContend(contest, type, total, clumps);
-        }
-        if (morph > 0.0) {
-            // and those that only the coarser ring has
-            for (int k = 0; k < 4; k++) {
-                int   type = coarseKinds[k];
-                bvec4 same = equal(coarseKinds, ivec4(type));
-                if (any(equal(kinds, ivec4(type))) || (k > 0 && (same.x || (k > 1 && same.y) || (k > 2 && same.z)))) continue;
-                float total = dot(coarseWeights, vec4(same));
-                if (total <= 0.0) continue;
-                mean += total * soilMean(type, damp, growth);
-                soilContend(contest, type, total, clumps);
+        best = 0.0;
+        for (int type = 0; type < GROUND_TYPES; type++) {
+            float share = kinds.share[type];
+            if (share <= 0.0) continue;
+            mean += share * soilMean(at, type, damp, growth, footprint);
+            if (share > best) {
+                fourth = third;
+                third  = second;
+                last   = runner;
+                second = best;
+                runner = winner;
+                best   = share;
+                winner = type;
+            } else if (share > second) {
+                fourth = third;
+                third  = second;
+                last   = runner;
+                second = share;
+                runner = type;
+            } else if (share > third) {
+                fourth = third;
+                third  = share;
+                last   = type;
+            } else {
+                fourth = max(fourth, share);
             }
         }
-        winner = contest.winner;
-        runner = contest.runner;
-        best   = contest.best;
-        second = contest.second;
     }
 
     vec3 colour = mean;
     vec2 slope  = vec2(0.0);
     if (far < 1.0) {
         vec3 near = soilLook(at, winner, damp, growth, footprint, slope);
+        // Counted from the fourth, so that it can take the place of the third without a jump
+        float other = second - fourth;
+        if (other > 0.004) {
+            float share = other / (best + second - 2.0 * fourth);
+            vec2  under;
+            vec3  beside = soilLook(at, runner, damp, growth, footprint, under);
+            float rest   = max(third - fourth, 0.0);
 
-        if (second > 0.0) {
-            // Where two kinds meet, an edge a pixel wide
-            float margin = (best - second) / (best + second);
-            float soft   = clamp(3.0 * footprint, 0.02, 1.0);
-            near = mix(soilMean(runner, damp, growth), near, 0.5 + 0.5 * clamp(margin / soft, 0.0, 1.0));
+            // The two there is most of, each running into the other in its own way
+            vec2 pairSlope;
+            vec3 pair = soilMeeting(at, winner, runner, damp, share, footprint, near, slope, beside, under, pairSlope);
+            // Where a third is about to take the place of the second, an even mix of all: the pairs would not agree
+            if (rest > 0.004) {
+                vec2  thirdSlope;
+                vec3  thirdLook = soilLook(at, last, damp, growth, footprint, thirdSlope);
+                float sum  = best + second + third - 3.0 * fourth;
+                vec3  part = vec3(best - fourth, other, rest) / sum;
+                float even = smoothstep(0.0, 1.0, rest / other);
+                pair      = mix(mix(pair, thirdLook, part.z), near * part.x + beside * part.y + thirdLook * part.z, even);
+                pairSlope = slope * part.x + under * part.y + thirdSlope * part.z;
+            }
+            near  = pair;
+            slope = pairSlope;
         }
         colour = mix(near, mean, far);
         slope *= 1.0 - far;
     }
-    return Soil(colour, normalize(n - vec3(slope.x, 0.0, slope.y)));
+    vec3 blade, rest;
+    groundColours(winner, damp, blade, rest);
+    return Soil(colour, normalize(n - vec3(slope.x, 0.0, slope.y)), blade);
 }

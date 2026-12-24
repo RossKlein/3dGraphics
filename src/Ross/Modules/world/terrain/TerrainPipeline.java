@@ -49,7 +49,7 @@ public final class TerrainPipeline {
                 new BiomePass(),
                 new DepthPass()));
 
-        surface = new Surface(List.of(
+        surface = new Surface(new StoneMap(seed), List.of(
                 new HillLayer(land, rock),
                 new MountainLayer(rules, rock),
                 new SeaFloorLayer(rock),
@@ -59,6 +59,7 @@ public final class TerrainPipeline {
         rocks = new RockCatalog(seed);
         placer = new RockPlacer(seed, surface, rocks, List.of(
                 new SteepRule(),
+                new FlatTopRule(),
                 new MountainRule(),
                 new RimRule(),
                 new RubbleRule(),
@@ -86,10 +87,11 @@ public final class TerrainPipeline {
         float[] heights = new float[TileKey.SAMPLES * TileKey.SAMPLES];
         int[]   colours = new int[TileKey.SAMPLES * TileKey.SAMPLES];
         byte[]  damp    = new byte[heights.length];
+        byte[]  shore   = new byte[heights.length];
         double  spacing = which.spacing();
         surface.fill(which.firstStepX() * spacing, which.firstStepZ() * spacing, spacing, TileKey.SAMPLES, near,
-                     heights, colours, damp);
-        return new TerrainTile(which, heights, colours, damp);
+                     heights, colours, damp, shore);
+        return new TerrainTile(which, heights, colours, damp, shore);
     }
 
     /**

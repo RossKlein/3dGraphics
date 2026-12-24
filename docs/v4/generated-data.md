@@ -1,7 +1,7 @@
 # v4 Generated data: from the CPU to the disk and the GPU
 
 **Status: a plan. Built so far:** steps 1 and 2. `TexturePool`, used by the stone gallery (F5), and `MadeStore`, which keeps
-the rocks of every world and the stone textures of the gallery.
+the rocks and stones of every world, the sands that all worlds share and the stone textures of the gallery.
 
 Worlds are made from a seed, and more and more is made that way: rock meshes today, stone and ground textures next, plants
 later. All of it takes the same three steps: *make it on a worker, keep it with the world, bring it to the GPU*. The first
@@ -33,6 +33,7 @@ worlds/<seed>/
     rocks/<id>.bin
     stone/<number>-<part>.bin
 worlds/gallery/made/    the same for the galleries (F3, F5), which share their rocks
+worlds/shared/made/     what is the same in every world: the sands
 ```
 
 The two are kept apart on purpose. A new version of the game throws `made/` away and makes it again, and must never touch
@@ -67,6 +68,7 @@ A file is read into one direct buffer, and what goes to the GPU are slices of it
 | Recipe | For | Version is raised in |
 |---|---|---|
 | `RockRecipe` | the packed levels of one rock | `RockRecipe.VERSION` |
+| `SandRecipe` | colours and slopes of one sand | `SandRecipe.version()` |
 | `TextureRecipe` | any `Texture`, whatever the bytes to a texel | by who builds it; `StoneMaker.VERSION` for stones |
 
 **Left-overs.** At the first tick of a world, `*.bin` and `*.tmp` files more than a day old in the folders that were asked for,

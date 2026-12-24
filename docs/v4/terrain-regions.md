@@ -13,7 +13,7 @@ One world unit is one metre.
 | Stage | Question it answers | Makes | Runs | Per LOD level? |
 |---|---|---|---|---|
 | 1. Region | *What* is here? Coast, cliffs, biomes, depth | `Region` | worker, about 240 ms | no, shared by all |
-| 2. Surface | What *shape and colour* is it exactly? | height, kind of ground, rock and dampness at a point | inside stages 3 and 4 | yes |
+| 2. Surface | What *shape and colour* is it exactly? | height, kind of ground, rock, dampness and distance to the water at a point | inside stages 3 and 4 | yes |
 | 3. Tile | Which points do we need? | `TerrainTile` | worker, up to 8 ms | yes |
 | 4. Rocks | What *lies on* the ground? | `RockTile` | worker | no, one per size |
 | 5. Stream | What is needed *now*? | jobs, and the `TerrainStore` | update thread | all levels |
@@ -116,6 +116,11 @@ to a greatest steepness. A second lattice, 46 m apart, breaks up the steep faces
 close enough to show it. No mountain stands within 450 m of the coast. Rock is bare from about 34 to 39 degrees of face slope,
 and on gentler slopes high up.
 
+**Character of mountains** (`MountainFeatures`), cut into the faces afterwards, each where its own noise has it, and only from
+45 m above the foot: nearly level shelves, ledges that climb across a face, clefts along lines of a noise, and perches (small flat
+tops over a sheer drop, at most one to a cell of 150 m). Soil lies on the flat parts. Edges are rounder the further apart the
+points are.
+
 **Cliffs** (`CliffLayer`) are a line, not a height to blend: 16 m cells would turn them into a ramp. Each point gets its
 distance behind the foot of the cliff. In front of it nothing is raised; behind it rises an S-shaped bank with a rounded
 foot and rim.
@@ -135,6 +140,26 @@ foot and rim.
 To tune cliffs, change the numbers in `CliffLayer`: each idea is one short method. The kinds of ground, with their colours and pieces, are in `GroundType`; `common/soil.glsl` draws them per pixel. The two
 stones of a world are in `RockCharacter`, and `res/shaders/common/rock.glsl` mixes them by dampness.
 
+## Soil
+
+`common/soil.glsl` draws the ground per pixel, for the terrain and for the soil on rocks alike.
+
+**Where two kinds meet.** `soilMeeting` is the one place that says how:
+
+| Pair | Near | Far |
+|---|---|---|
+| sand and sand | an even fade | the same |
+| sand, gravel, shingle | the stones lie scattered in clumps | an even fade |
+| anything that grows | single blades in the colour of their own grass, on an even fade | an even fade |
+| soil and stone | the soil fades out over the stone, whose own edge stays | the same |
+
+There is no noise on a border seen from far: it made the land look blotched.
+
+**Sand** follows the water. A tile says how far each point is from the coast (`TerrainTile.shore`, to 255 m), and a region which
+way the water is. Sand is dark and wet at the water, then has ripples parallel to it that fade out inland. Three made textures
+(`Modules/soil`: washed, shells, loose) of 8 x 8 m lie over it in patches at 60%, so that the ripples show through; washed ones
+near the water, shells further up. They are the same in all worlds and kept once, in `worlds/shared/made/`.
+
 ## Rocks
 
 Stage 4 has its own page: [rocks.md](rocks.md). `TerrainStreamer` asks for the squares within each size's reach.
@@ -148,6 +173,8 @@ terrain fragment shader draws it with the same code the rocks blend into (`commo
 java Ross.tools.RegionMap <seed> <km> <out.png> [centreKmX centreKmZ]
 ```
 
+In the game, M changes the size of the same map (`MinimapFeature`); both take their colours from `MapPainter`.
+
 Draws a map, and compares its averages with the spec's. Use 20 km or more; smaller maps vary too much.
 
 ## Where the spec left room
@@ -157,6 +184,9 @@ Draws a map, and compares its averages with the spec's. Use 20 km or more; small
 | Where is the shelf width worked out? | At the nearest land cell, noise and nearby water included |
 | Which coastal cells count as cliff top, and so are not sand? | Sea cliff cells. Beach cliffs only exist where the coast is green already |
 | Distance over land | Steps of 10 straight and 14 diagonal, at most 8% off |
+
+**Mountains:** half as much land as the spec has, by choice: about 6% instead of 12%, so 15% of the land has any cliff strength and
+not 20%. `RISING` and `SUMMIT` in `LandRules` set it. Coasts and the height of the highest summits are as the spec has them.
 
 **Land share:** the spec lists 52% from four maps. Its coastline formula averages 55.6% over 400 maps of 20 km, and one map varies by 3%.
 

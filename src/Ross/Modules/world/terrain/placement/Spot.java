@@ -35,6 +35,8 @@ public final class Spot {
     boolean sandy;
     /** 0 to 1: how damp the climate is. */
     double damp;
+    /** Which of the world's stones the rock here is. */
+    int stone;
 
     /** Degrees from level. */
     double slope;
@@ -43,6 +45,12 @@ public final class Spot {
     long seed;
     RockCatalog catalog;
     Ground ground;
+
+    /**
+     * Degrees of slope up to which small rocks lie on the ground, and the most that it may have over a few metres to
+     * either side, so that none lies on a step in a steep bank.
+     */
+    private static final double SHALLOW = 24, SHALLOW_AROUND = 33, AROUND = 5;
 
     private double foot, brink;
 
@@ -80,6 +88,15 @@ public final class Spot {
         soil = ground.probe.soil();
         sandy = ground.probe.sandy();
         damp = ground.probe.damp();
+        stone = ground.probe.stone();
+    }
+
+    /** Whether the ground is gentle enough for small rocks to lie on it. */
+    boolean shallow() {
+        if (slope > SHALLOW) return false;
+        double dx = ground.height(x + AROUND, z) - ground.height(x - AROUND, z);
+        double dz = ground.height(x, z + AROUND) - ground.height(x, z - AROUND);
+        return Math.hypot(dx, dz) <= 2 * AROUND * Math.tan(Math.toRadians(SHALLOW_AROUND));
     }
 
     /** Metres to the nearest steep ground that rises from here, or infinity if none is within {@link #FOOT_REACH}. */

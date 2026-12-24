@@ -2,6 +2,7 @@ package Ross.Instance.features.rocks;
 
 import Ross.Modules.math.Mat4f;
 import Ross.Modules.math.Vec3f;
+import Ross.Modules.render.BlockPool;
 import Ross.Modules.render.DrawnGround;
 import Ross.Modules.render.GpuScope;
 import Ross.Modules.render.InstanceBuffer;
@@ -16,8 +17,12 @@ import Ross.Modules.rock.RockKind;
 import Ross.Modules.rock.RockMesh;
 import Ross.Modules.rock.RockSize;
 import Ross.Modules.shaders.RockShader;
+import Ross.Modules.stone.StoneRecipe;
+import Ross.Modules.texture.Texture;
 import Ross.Modules.view.FrameSnapshot;
+import Ross.Modules.world.terrain.placement.PlateLie;
 import Ross.Modules.world.terrain.placement.RockKey;
+import Ross.Modules.world.terrain.placement.RockPacking;
 import Ross.Modules.world.terrain.placement.RockTile;
 import Ross.Modules.world.terrain.placement.RockTiles;
 import org.lwjgl.system.MemoryUtil;
@@ -34,9 +39,15 @@ import static org.lwjgl.opengl.GL33.glBindVertexArray;
  *
  * <p>Each frame the squares within reach of each size are looked up, and every rock of those in view is tested by
  * itself, given a level of detail and counted in the bucket of its mesh. The instance records are then written bucket
- * by bucket, one draw command to a bucket, nearest first within each so that they hide what is behind them. The rocks
- * that are dissolving have buckets of their own, after all the others, and are drawn by a second program. Everything is
- * kept in flat arrays that are reused, so a frame allocates nothing.
+ * by bucket, one draw command to a bucket, nearest first within each so that they hide what is behind them. Everything
+ * is kept in flat arrays that are reused, so a frame allocates next to nothing.
+ *
+ * <p>Nothing appears, goes or changes its shape at once: it dissolves, pixel by pixel in an ordered dither. All of it
+ * follows from the distance alone, so that it goes as fast as the camera flies and stands still with it. Over the last
+ * {@link #FADE_SHARE} of its reach a rock thins out; over a stretch of {@link #CHANGE_SHARE} one level of detail gives
+ * way to the next, both drawn and the pixels divided between them. Only squares that are late appear in time. Such rocks
+ * have buckets of their own, after all the others, and are drawn by a second program. A rock casts a shadow only while all of
+ * it is there, or the ground seen through it would be dark.
  *
  * <p>For each layer of the shadow map the same is done over again with the layer's box in place of the view, since what
  * is behind the camera casts shadows too. Levels of detail are still those of the camera, or rocks would shade
@@ -109,7 +120,20 @@ public final class RockRenderer implements RenderFeature {
     private static final double MAX_ERROR_PIXELS = 2.5;
 
     /** The last share of a size's reach over which its rocks dissolve. */
-    private static final float FADE_SHARE = 0.15f;
+    private static final float FADE_SHARE = 0.2f;
+    /** A coarser level takes over while the rock gets further off by this share of where it may first be used. */
+    private static final float CHANGE_SHARE = 0.3f;
+    /** Of the way through such a change, at both ends, over which its shadow is moved out of the way and back. */
+    private static final float APART_SHARE = 0.15f;
+    /** Seconds that the rocks of a square take to appear if it is late, and then their shadows. */
+    private static final float APPEAR_SECONDS = 0.7f, SHADE_SECONDS = 0.3f;
+    /** Share of the length over which a rock dissolves, before it, over which its shadow does. */
+    private static final float SHADE_AHEAD = 0.35f;
+    /** The longest step between frames that counts, in seconds. */
+    private static final float LONGEST_STEP = 0.1f;
+
+    /** Every pixel, as {@link #share} has it. */
+    private static final int WHOLE = 0xFFFF << 16;
 
     /** Metres; see {@link RockShader#loadCamera}. */
     private static final double ANCHOR_STEP = 4096;
@@ -119,6 +143,7 @@ public final class RockRenderer implements RenderFeature {
 
     private static final int INITIAL_INSTANCES = 1 << 14;
     private static final int INITIAL_COMMANDS  = 1 << 9;
+    private static final int INITIAL_PLATES    = 1 << 10;
 
     private final RockTiles     tiles;
     private final RockCatalog   catalog;
@@ -129,6 +154,7 @@ public final class RockRenderer implements RenderFeature {
     private RockShader     shader;
     private RockShader     dissolving;
     private RockShader     depth;
+    private RockShader     dissolvingDepth;
     private MeshPool       pool;
     private InstanceBuffer instances;
     /** Written for one layer of the shadow map after another, apart from the screen's so that neither waits. */
@@ -139,8 +165,20 @@ public final class RockRenderer implements RenderFeature {
     private final RockKey[][] keys   = new RockKey[SIZES.length][];
     private final int[]       window = new int[SIZES.length];
 
-    // The rocks in view this frame, in the order they were found.
+    /** Seconds for which each square of {@link #keys} has been there, if it was late; else {@link #EVER}. */
+    private final float[][] since = new float[SIZES.length][];
+    private static final float EVER = Float.MAX_VALUE;
+
+    /** How the plates lie, and for each square of {@link #keys} the tile whose plates are in it, and their blocks. */
+    private BlockPool lies;
+    private final RockTile[][] laid   = new RockTile[SIZES.length][];
+    private final int[][][]    blocks = new int[SIZES.length][][];
+    private long  frameTime;
+    private float step;     // seconds since the last frame of the screen
+
+    // The rocks in view this frame, in the order they were found. One between two levels is there twice.
     private RockTile[] seenTiles = new RockTile[64];
+    private int[][]    seenBlocks = new int[64][];
     private int        seenTileCount;
     private int[]      seenTile   = new int[INITIAL_INSTANCES];
     private int[]      seenRock   = new int[INITIAL_INSTANCES];
@@ -148,7 +186,7 @@ public final class RockRenderer implements RenderFeature {
     private float[]    seenX      = new float[INITIAL_INSTANCES];
     private float[]    seenY      = new float[INITIAL_INSTANCES];
     private float[]    seenZ      = new float[INITIAL_INSTANCES];
-    private float[]    seenFade   = new float[INITIAL_INSTANCES];
+    private int[]      seenShare  = new int[INITIAL_INSTANCES];
     private int[]      seenBand   = new int[INITIAL_INSTANCES];
     private int        seen;
 
@@ -181,6 +219,9 @@ public final class RockRenderer implements RenderFeature {
         for (int i = 0; i < SIZES.length; i++) {
             window[i] = 2 * (SIZES[i].reach / SIZES[i].tile) + 4;
             keys[i]   = new RockKey[window[i] * window[i]];
+            since[i]  = new float[window[i] * window[i]];
+            laid[i]   = new RockTile[window[i] * window[i]];
+            blocks[i] = new int[window[i] * window[i]][];
         }
     }
 
@@ -191,12 +232,15 @@ public final class RockRenderer implements RenderFeature {
     @Override
     public void init(GpuScope gpu) {
         RockCharacter character = catalog.character();
+        ground.use(character.stones());
         shader = gpu.own(RockShader.instanced(character.dry(), character.damp()), RockShader::exit);
         dissolving = gpu.own(RockShader.dissolving(character.dry(), character.damp()), RockShader::exit);
         pool   = gpu.own(new MeshPool(RockVertices.STRIDE, RockVertices.LAYOUT), MeshPool::dispose);
+        lies   = gpu.own(new BlockPool(PlateLie.WORDS, INITIAL_PLATES), BlockPool::dispose);
         instances = gpu.own(new InstanceBuffer(RockShader.INSTANCE_BYTES, INITIAL_INSTANCES, INITIAL_COMMANDS),
                 InstanceBuffer::dispose);
         depth   = gpu.own(RockShader.shadow(character.dry(), character.damp()), RockShader::exit);
+        dissolvingDepth = gpu.own(RockShader.dissolvingShadow(character.dry(), character.damp()), RockShader::exit);
         casters = gpu.own(new InstanceBuffer(RockShader.INSTANCE_BYTES, INITIAL_INSTANCES, INITIAL_COMMANDS),
                 InstanceBuffer::dispose);
     }
@@ -214,6 +258,10 @@ public final class RockRenderer implements RenderFeature {
         kinds[kind.id()] = new Kind(levels, cells, c[0], c[1], c[2], rock.radius(), (float) kind.size().metres,
                 kind.form() == RockKind.Form.PLATE, packBed(kind.bed()));
         levelCount = Math.max(levelCount, levels.length);
+    }
+
+    void upload(int slot, StoneRecipe.Part part, Texture texture) {
+        if (texture != null) ground.upload(slot, part, texture);
     }
 
     // ---- Draw (GL thread) -------------------------------------------------
@@ -234,6 +282,9 @@ public final class RockRenderer implements RenderFeature {
         sides(view.view(), view.projection());
         casting = false;
         smallestRadius = 0;
+        long now = System.nanoTime();
+        step = Math.min(LONGEST_STEP, (now - frameTime) * 1e-9f);
+        frameTime = now;
         return gatherAll(instances);
     }
 
@@ -277,8 +328,9 @@ public final class RockRenderer implements RenderFeature {
         ground.bind();
         pool.bind();
         long offset = written.bind(RockShader.INSTANCES);
+        lies.bind(RockShader.LIES);
         draw(casting ? depth : shader, anchorX, anchorZ, offset, solidCommands);
-        draw(dissolving, anchorX, anchorZ, offset + (long) solidCommands * InstanceBuffer.COMMAND_BYTES,
+        draw(casting ? dissolvingDepth : dissolving, anchorX, anchorZ, offset + (long) solidCommands * InstanceBuffer.COMMAND_BYTES,
                 commands - solidCommands);
         written.end(RockShader.INSTANCES);
         glBindVertexArray(0);
@@ -346,6 +398,7 @@ public final class RockRenderer implements RenderFeature {
         double   slack = 2 * size.metres;      // how far a rock may stick out of its square, before it is looked up
         int      wide  = window[sizeIndex];
         RockKey[] known = keys[sizeIndex];
+        float[]   there = since[sizeIndex];
 
         int x0 = (int) Math.floor((cameraX - reach - slack) / tile);
         int x1 = (int) Math.floor((cameraX + reach + slack) / tile);
@@ -360,15 +413,42 @@ public final class RockRenderer implements RenderFeature {
 
                 int     slot = Math.floorMod(z, wide) * wide + Math.floorMod(x, wide);
                 RockKey key  = known[slot];
-                if (key == null || key.x() != x || key.z() != z) known[slot] = key = new RockKey(size, x, z);
+                if (key == null || key.x() != x || key.z() != z) {
+                    known[slot] = key = new RockKey(size, x, z);
+                    there[slot] = EVER;
+                }
                 RockTile found = tiles.rocks(key);
-                if (found != null && found.count() > 0) look(found, size);
+                if (found == null) there[slot] = 0;
+                if (laid[sizeIndex][slot] != found) lay(found, sizeIndex, slot);
+                if (found == null || found.count() == 0) continue;
+                if (!casting && there[slot] < EVER) {
+                    there[slot] = there[slot] < APPEAR_SECONDS + SHADE_SECONDS ? there[slot] + step : EVER;
+                }
+                look(found, size, blocks[sizeIndex][slot], there[slot]);
             }
         }
     }
 
-    /** Tests every rock of one square and notes those in view. */
-    private void look(RockTile tile, RockSize size) {
+    /** Brings the lies of a square's plates to the GPU in place of those of the square before it; null for none. */
+    private void lay(RockTile tile, int sizeIndex, int slot) {
+        int[] old = blocks[sizeIndex][slot];
+        if (old != null) for (int block : old) lies.free(block);
+        int[] now = null;
+        if (tile != null && tile.lies().length > 0) {
+            now = new int[tile.lies().length / PlateLie.WORDS];
+            for (int i = 0; i < now.length; i++) now[i] = lies.add(tile.lies(), i * PlateLie.WORDS);
+        }
+        blocks[sizeIndex][slot] = now;
+        laid[sizeIndex][slot] = tile;
+    }
+
+    /**
+     * Tests every rock of one square and notes those in view.
+     *
+     * @param plates the blocks of its plates in {@link #lies}, or null if it has none
+     * @param since  seconds for which the square has been there
+     */
+    private void look(RockTile tile, RockSize size, int[] plates, float since) {
         float[] radii   = tile.radius();
         float   largest = 0;
         for (float r : radii) largest = Math.max(largest, r);
@@ -386,9 +466,13 @@ public final class RockRenderer implements RenderFeature {
         }
 
         int count = tile.count();
-        reserve(seen + count);
-        if (seenTileCount == seenTiles.length) seenTiles = Arrays.copyOf(seenTiles, 2 * seenTileCount);
+        reserve(seen + 2 * count);
+        if (seenTileCount == seenTiles.length) {
+            seenTiles  = Arrays.copyOf(seenTiles, 2 * seenTileCount);
+            seenBlocks = Arrays.copyOf(seenBlocks, 2 * seenTileCount);
+        }
         int tileIndex = seenTileCount;
+        seenBlocks[seenTileCount]  = plates;
         seenTiles[seenTileCount++] = tile;
 
         short[] kind  = tile.kind();
@@ -411,7 +495,7 @@ public final class RockRenderer implements RenderFeature {
             float radius = k.radius * scale;
             if (radius < smallestRadius) continue;
 
-            float bound = radius + k.bend();
+            float bound = radius + k.bend() + RockPacking.dropped(look[i * RockTile.LOOK + 5]);
 
             // Cheaply first: most of what is too far is so wherever the rock's middle is turned to.
             float roughly = reach + bound + (Math.abs(k.x) + Math.abs(k.y) + Math.abs(k.z)) * scale;
@@ -438,22 +522,51 @@ public final class RockRenderer implements RenderFeature {
             int   level   = k.cells.length - 1;
             while (level > 0 && k.cells[level] * perCell >= nearest) level--;
 
-            float fade   = casting ? 1 : Math.min(1f, (reach - distance) / fadeLength);
-            int   bucket = level * kinds.length + (kind[i] & 0xFFFF) + (fade < 1 ? levelCount * kinds.length : 0);
-            buckets[bucket]++;
+            float inside  = (reach - distance) / fadeLength;
+            float there   = Math.min(Math.min(1f, inside), since / APPEAR_SECONDS);
+            float shade   = Math.min(Math.min(1f, (inside - 1) / SHADE_AHEAD), (since - APPEAR_SECONDS) / SHADE_SECONDS);
+            if ((casting ? shade : there) <= 0) continue;
+
+            // How far this level has taken over from the one before.
+            float from    = k.cells[level] * perCell;
+            float changed = level == 0 ? 1 : Math.min(1f, (nearest - from) / (CHANGE_SHARE * from));
+
             // The exponent and two more bits of the squared distance: a logarithm for next to nothing.
             int band = Math.max(0, Math.min(BANDS - 1, (Float.floatToRawIntBits(squared) >>> 21) - (127 << 2)));
-            bands[band]++;
-            seenBand[seen]   = band;
-            seenTile[seen]   = tileIndex;
-            seenRock[seen]   = i;
-            seenBucket[seen] = bucket;
-            seenX[seen]      = x;
-            seenY[seen]      = y;
-            seenZ[seen]      = z;
-            seenFade[seen]   = fade;
-            seen++;
+            int id   = kind[i] & 0xFFFF;
+            if (casting) {
+                // One level casts for both, moved away from the sun so that neither lies in the shadow of the other.
+                float apart = Math.min(1f, Math.min(changed, 1 - changed) / APART_SHARE);
+                see(tileIndex, i, changed < 0.5f ? level - 1 : level, id, x, y, z, share(apart, shade), band);
+                continue;
+            }
+            float parted = there * changed;
+            if (parted > 0) see(tileIndex, i, level, id, x, y, z, share(0, parted), band);
+            if (parted < there) see(tileIndex, i, level - 1, id, x, y, z, share(parted, there), band);
         }
+    }
+
+    /**
+     * The pixels whose threshold is between the two, as a record has them. For the shadow map the first is instead how far
+     * the rock is moved from the sun.
+     */
+    private static int share(float from, float to) {
+        return Math.round(from * 0xFFFF) | Math.round(to * 0xFFFF) << 16;
+    }
+
+    private void see(int tile, int rock, int level, int kind, float x, float y, float z, int share, int band) {
+        int bucket = level * kinds.length + kind + (share == WHOLE ? 0 : levelCount * kinds.length);
+        buckets[bucket]++;
+        bands[band]++;
+        seenBand[seen]   = band;
+        seenTile[seen]   = tile;
+        seenRock[seen]   = rock;
+        seenBucket[seen] = bucket;
+        seenX[seen]      = x;
+        seenY[seen]      = y;
+        seenZ[seen]      = z;
+        seenShare[seen]  = share;
+        seen++;
     }
 
     /** The size of a record: its sign tells the shader whether it is a plate. */
@@ -475,7 +588,7 @@ public final class RockRenderer implements RenderFeature {
         seenX      = Arrays.copyOf(seenX, length);
         seenY      = Arrays.copyOf(seenY, length);
         seenZ      = Arrays.copyOf(seenZ, length);
-        seenFade   = Arrays.copyOf(seenFade, length);
+        seenShare  = Arrays.copyOf(seenShare, length);
         seenBand   = Arrays.copyOf(seenBand, length);
         order      = new int[length];
     }
@@ -527,10 +640,12 @@ public final class RockRenderer implements RenderFeature {
             MemoryUtil.memPutInt(to + 16, look[at]);
             MemoryUtil.memPutInt(to + 20, look[at + 1]);
             MemoryUtil.memPutInt(to + 24, look[at + 4]);
-            MemoryUtil.memPutFloat(to + 28, seenFade[i]);
+            MemoryUtil.memPutInt(to + 28, seenShare[i]);
             MemoryUtil.memPutFloat(to + 32, size(kinds[tile.kind()[rock] & 0xFFFF], scale));
-            int   dampness = Math.round(Math.max(0, Math.min(1, Float.intBitsToFloat(look[at + 5]))) * 65535);
-            MemoryUtil.memPutInt(to + 36, dampness | kinds[tile.kind()[rock] & 0xFFFF].bed);
+            Kind kind = kinds[tile.kind()[rock] & 0xFFFF];
+            MemoryUtil.memPutInt(to + 36, look[at + 5] & 0xFFFF | kind.bed);
+            MemoryUtil.memPutInt(to + 40, kind.plate ? seenBlocks[seenTile[i]][look[at + 2]]
+                    : Float.floatToRawIntBits(RockPacking.dropped(look[at + 5])));
         }
     }
 

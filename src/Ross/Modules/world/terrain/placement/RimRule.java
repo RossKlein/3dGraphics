@@ -8,8 +8,8 @@ import java.util.List;
 import static Ross.Modules.world.terrain.noise.Curves.smoothstep;
 
 /**
- * Breaks the line of cliff rims against the sky. On a rim slabs lie on top and lean out, broken blocks stand up, and
- * behind them outcrops show here and there.
+ * The smaller rock of cliff rims, around the flat tops of {@link FlatTopRule}: low slabs and broken blocks on the rim,
+ * and behind it outcrops here and there.
  */
 public final class RimRule implements RockRule {
 
@@ -19,12 +19,12 @@ public final class RimRule implements RockRule {
     private static final double ROCKY = 0.15;
     /** Degrees of slope beyond which it is face and not rim. */
     private static final double FACE = 50;
-    /** Share of the spots that get a rock: huge, large, medium. */
-    private static final double HUGE_COVER = 0.25, LARGE_COVER = 0.2, MEDIUM_COVER = 0.05;
+    /** Share of the spots that get a rock: large, medium. */
+    private static final double LARGE_COVER = 0.12, MEDIUM_COVER = 0.05;
     /** Boulder, slab, tall, broken, cluster, face. */
-    private static final double[] WEIGHTS = {0.3, 3, 1.5, 3, 0.7, 0};
+    private static final double[] WEIGHTS = {0, 3, 0, 1.5, 0, 0};
     private static final double SMALLEST = 0.6, LARGEST = 1.2;
-    private static final double HIDDEN_LEAST = 0.3, HIDDEN_MOST = 0.45;
+    private static final double HIDDEN_LEAST = 0.45, HIDDEN_MOST = 0.6;
 
     /** Metres behind the brink over which outcrops thin out, and of the patches that they come in. */
     private static final double SET_BACK = 30, PATCH = 24;
@@ -56,7 +56,6 @@ public final class RimRule implements RockRule {
         double stretch = smoothstep(0.3, 0.65,
                 Hash.noise(spot.seed, 21 + spot.size.ordinal(), spot.x, spot.z, 4 * spot.size.metres));
         double share = switch (spot.size) {
-            case HUGE   -> HUGE_COVER;
             case LARGE  -> LARGE_COVER;
             case MEDIUM -> MEDIUM_COVER;
             default     -> 0;

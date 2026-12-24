@@ -13,6 +13,14 @@ public record RockKind(int id, RockSize size, Style style, Form form, RockSettin
         return settings.bed();
     }
 
+    /**
+     * The flat face on top of it, before relief: its unit normal in mesh coordinates, then the metres it is above the
+     * mesh's origin. Not for a cluster, face or plate.
+     */
+    public double[] top() {
+        return RockShape.top(settings);
+    }
+
     public enum Style { LAYERED, WORN, COLUMNS }
 
     public enum Form {

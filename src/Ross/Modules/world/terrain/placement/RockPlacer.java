@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /**
  * Decides where the rocks of a world lie. Goes over a grid of candidate spots, moved off it at random, and asks every
@@ -18,7 +19,7 @@ import java.util.function.BooleanSupplier;
  * the grid gets more spots, one above the other.
  *
  * <p>A rock belongs to the square its middle lies in and is decided from its own spot alone, so squares can be made in
- * any order. Holds nothing that changes, so any number of threads may use one at once.
+ * any order. The two smallest sizes only lie on shallow slopes. Holds nothing that changes, so any number of threads may use one at once.
  */
 public final class RockPlacer {
 
@@ -28,7 +29,7 @@ public final class RockPlacer {
     /** How far beyond a square points are asked about: the rest of {@link #MARGIN} is what the surface looks at. */
     private static final double SAMPLED = MARGIN - 48;
     /** Metres that bending onto the ground may take a plate beyond its own size. */
-    private static final float BENT = 75;
+    private static final float BENT = PlateLie.FURTHEST + 5;
     /** Cells outside a square whose rocks can reach into it. */
     private static final int CELLS_OUT = 1;
     /** Metres between the points of the ground at most: wider, and the reach around a spot would leave what is sampled. */
@@ -69,9 +70,11 @@ public final class RockPlacer {
         double quiet = 0;
         for (RockRule rule : rules) quiet = Math.max(quiet, rule.quiet(size));
 
-        Packer packer = new Packer(which);
+        Packer packer = new Packer(which, seed,
+                () -> new Ground(probe, PlateLie.GROUND, minX - SAMPLED, minZ - SAMPLED, span));
         List<PlacedRock> found = new ArrayList<>(2);
         double spacing = size.spacing;
+        boolean small = size == RockSize.MEDIUM || size == RockSize.SMALL;
         // a spot lies less than one spacing from the middle of its cell
         long fromX = (long) Math.floor(minX / spacing) - 1, toX = (long) Math.floor(maxX / spacing) + 1;
         long fromZ = (long) Math.floor(minZ / spacing) - 1, toZ = (long) Math.floor(maxZ / spacing) + 1;
@@ -110,6 +113,8 @@ public final class RockPlacer {
                     if (x < minX || x >= maxX || z < minZ || z >= maxZ) continue;
 
                     spot.moveTo(x, z);
+                    // whatever the rule: scattered over a face, small rocks only make it restless
+                    if (small && !spot.shallow()) continue;
                     for (RockRule rule : rules) rule.place(spot, found);
                     for (PlacedRock rock : found) packer.add(rock, spot);
                     found.clear();
@@ -224,7 +229,18 @@ public final class RockPlacer {
         private int     count;
         private float   minY = Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
 
-        Packer(RockKey key) { this.key = key; }
+        private final long seed;
+        private final Supplier<Ground> fine;
+        private Ground finest;      // made for the first plate
+        private int[]  lies = {};
+        private int    plates;
+
+        /** @param fine makes the ground that plates are laid by */
+        Packer(RockKey key, long seed, Supplier<Ground> fine) {
+            this.key  = key;
+            this.seed = seed;
+            this.fine = fine;
+        }
 
         /** @param spot where it was laid, whose ground it rests on */
         void add(PlacedRock rock, Spot spot) {
@@ -240,6 +256,8 @@ public final class RockPlacer {
             float reach = (float) (1.2 * rock.scale()
                     * Math.sqrt(half[0] * half[0] + half[1] * half[1] + half[2] * half[2]));
             if (rock.kind().form() == RockKind.Form.PLATE) reach += BENT;
+            double dropped = Dropped.metres(rock, spot);
+            reach += (float) dropped;
             double middleY = rock.y() + Laying.rotate(rock.turn(), 0, Laying.rise(rock.kind()) * rock.scale(), 0)[1];
 
             kind[count] = (short) rock.kind().id();
@@ -261,7 +279,16 @@ public final class RockPlacer {
                     : spot.height - (spot.nx * (rock.x() - spot.x) + spot.nz * (rock.z() - spot.z)) / spot.ny;
             look[to + 3] = Float.floatToIntBits((float) ground);
             look[to + 4] = rock.soil();
-            look[to + 5] = Float.floatToIntBits((float) spot.damp);
+            look[to + 5] = RockPacking.stone(spot.damp, spot.stone, dropped);
+
+            if (rock.kind().form() == RockKind.Form.PLATE) {
+                if (finest == null) finest = fine.get();
+                if ((plates + 1) * PlateLie.WORDS > lies.length) {
+                    lies = Arrays.copyOf(lies, Math.max(8, 2 * plates) * PlateLie.WORDS);
+                }
+                PlateLie.write(rock, finest, seed, lies, plates * PlateLie.WORDS);
+                look[to + 2] = plates++;
+            }
 
             radius[count] = reach;
             minY = Math.min(minY, (float) middleY - reach);
@@ -272,7 +299,8 @@ public final class RockPlacer {
         RockTile tile() {
             if (count == 0) minY = maxY = 0;
             return new RockTile(key, Arrays.copyOf(kind, count), Arrays.copyOf(place, count * RockTile.PLACE),
-                    Arrays.copyOf(look, count * RockTile.LOOK), Arrays.copyOf(radius, count), minY, maxY);
+                    Arrays.copyOf(look, count * RockTile.LOOK), Arrays.copyOf(radius, count), minY, maxY,
+                    Arrays.copyOf(lies, plates * PlateLie.WORDS));
         }
     }
 }

@@ -9,8 +9,14 @@ import Ross.Modules.render.RenderStage;
 import Ross.Modules.render.ShadowFrame;
 import Ross.Modules.rock.RockCharacter;
 import Ross.Modules.shaders.TerrainShader;
+import Ross.Modules.soil.Sand;
+import Ross.Modules.soil.SandTextures;
+import Ross.Modules.stone.StoneRecipe;
+import Ross.Modules.texture.Texture;
 import Ross.Modules.world.World;
 import Ross.Modules.world.terrain.stream.TerrainStore;
+
+import java.util.List;
 
 /**
  * Geometry clipmap terrain renderer.
@@ -68,6 +74,9 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
         }
     }
 
+    /** Gives the ground the look of one of its sands, which has to come before it is first drawn. */
+    public void upload(Sand sand, SandTextures textures) { ground.upload(sand, textures); }
+
     // ---- Draw (GL thread) -------------------------------------------------
 
     @Override
@@ -119,4 +128,9 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
     @Override public void bind() { ground.bind(); }
 
     @Override public void unbind() { ground.unbind(); }
+
+    @Override public void use(List<StoneRecipe> stones) { ground.use(stones); }
+
+    @Override
+    public void upload(int slot, StoneRecipe.Part part, Texture texture) { ground.upload(slot, part, texture); }
 }

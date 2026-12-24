@@ -9,12 +9,11 @@ import Ross.Modules.rock.RockKind;
 import Ross.Modules.rock.RockSize;
 import Ross.Modules.scene.FeatureLoader;
 import Ross.Modules.scene.SceneFeature;
-import Ross.Modules.stone.StoneMaker;
+import Ross.Modules.stone.StoneFiles;
 import Ross.Modules.stone.StoneRecipe;
 import Ross.Modules.stone.StoneRecipes;
 
 import java.util.List;
-import java.util.Locale;
 
 /**
  * Every stone there is on the same pieces of rock, to choose between: two rows of ten, each stone with a wall behind and
@@ -22,8 +21,6 @@ import java.util.Locale;
  */
 public final class StoneGalleryFeature implements SceneFeature {
 
-    /** Another seed gives other pieces of the same stones. */
-    private static final int STONE_SEED = 12;
     /** Which of this world's rocks stand in the gallery. */
     private static final long MESH_SEED = 12345;
 
@@ -76,7 +73,7 @@ public final class StoneGalleryFeature implements SceneFeature {
             StoneRecipe recipe = StoneRecipes.ALL.get(i);
             for (StoneRecipe.Part part : StoneRecipe.Part.values()) {
                 if (part == StoneRecipe.Part.ACROSS && recipe.across() == null) continue;
-                TextureRecipe texture = texture(index, part);
+                TextureRecipe texture = StoneFiles.texture(recipe, part);
                 loader.load("stone:" + texture.id(),
                         cancelled -> store.get(texture, cancelled),
                         made -> renderer.uploadTexture(index, part, made));
@@ -94,16 +91,6 @@ public final class StoneGalleryFeature implements SceneFeature {
         return catalog.kinds(size, RockKind.Style.LAYERED).stream()
                 .filter(kind -> kind.form() == form)
                 .findFirst().orElseThrow();
-    }
-
-    private static TextureRecipe texture(int stone, StoneRecipe.Part part) {
-        StoneRecipe recipe = StoneRecipes.ALL.get(stone);
-        // Named by their values: the recipe itself holds functions, which spell out differently in every run.
-        return new TextureRecipe("stone", recipe.number() + "-" + part.name().toLowerCase(Locale.ROOT),
-                StoneMaker.VERSION, List.of(recipe.name(), part, STONE_SEED, StoneMaker.TEXELS),
-                // a worker cannot be stopped within one texture, which is a few seconds
-                cancelled -> cancelled.getAsBoolean() ? null
-                        : StoneMaker.make(recipe, part, STONE_SEED, StoneMaker.TEXELS));
     }
 
     /** The rock as this gallery takes it, or null if there is none. */

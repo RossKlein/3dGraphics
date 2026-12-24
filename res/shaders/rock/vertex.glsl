@@ -27,8 +27,6 @@ out vec3  vRelPos;      // camera-relative, world axes
 out vec3  vNormal;
 out vec3  vBedPos;      // metres in the mesh's own space, so that detail stays on the rock; beds taken as level here
 out vec3  vBedNormal;
-out float vBroken;      // 0 on a big flat face to 1 where the rock is broken
-out float vCalm;        // share of its relief that a plate keeps here
 out vec3  vWorld;       // metres from the anchor, which is the origin here; y above sea level
 out float vDepth;
 
@@ -39,7 +37,7 @@ flat out mat3 vTurn;
 flat out float vSize;       // metres across, 0 for no ground
 flat out float vBand;       // metres above the ground in which rock and ground run into each other
 flat out vec4 vSoil;        // colour, amount
-flat out vec2 vFadeTint;
+flat out float vTint;
 flat out float vDamp;
 flat out int  vSeed;        // tells one rock from another
 
@@ -57,8 +55,6 @@ void main() {
     vNormal    = rockTurn * normal;
     vBedPos    = local;
     vBedNormal = normal;
-    vBroken    = unpackBroken(aPacked);
-    vCalm      = 1.0;
     vWorld   = uCameraPos + rel + vec3(0.0, ABOVE_SEA, 0.0);
     vDepth   = length(viewPos.xyz);
 
@@ -68,7 +64,7 @@ void main() {
     vSize     = 0.0;
     vBand     = 0.0;
     vSoil     = vec4(0.0);
-    vFadeTint = vec2(1.0, flatTint);
+    vTint     = flatTint;
     // Rocks on show left of the middle are of the dry stone, the others of the humid one.
     vDamp     = step(0.0, uCameraPos.x + rockOffset.x);
     // From where it stands, off the round numbers that rows are laid out on.

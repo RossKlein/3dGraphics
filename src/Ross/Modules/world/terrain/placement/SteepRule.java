@@ -9,10 +9,10 @@ import static Ross.Modules.world.terrain.noise.Curves.smoothstep;
 
 /**
  * Covers the steep ground of coasts and hills with rocks that become the face of it. Mountains are
- * {@link MountainRule}'s.
+ * {@link MountainRule}'s, but where one has a {@link Crag} the wall of a coast is added to what lies there.
  *
  * <ul>
- * <li>On a steep coastal bank the large ones stand upright, course upon course, and make a sheer wall of it.
+ * <li>On a steep coastal bank the large ones stand upright, in the {@link Formation} of their stretch, and make a sheer wall of it.
  * <li>A gentler bank has outcrops where it is steeper or bulges: few, broad, low rocks that lie along the slope,
  *     mostly inside it, with soil over their backs.
  * </ul>
@@ -29,17 +29,14 @@ public final class SteepRule implements RockRule {
     /** How much of each form is wanted: boulder, slab, tall, broken, cluster, face. */
     private static final double[] ON_GENTLE  = {1.2, 2, 0.5, 3, 1.5, 0.4};
     private static final double[] ON_SHEER   = {0.2, 0.8, 1.5, 2, 2.5, 4};
-    private static final double[] IN_WALL    = {0.1, 0.1, 2, 0.6, 3, 5};
     private static final double[] IN_OUTCROP = {0, 3, 0, 1.5, 0, 2};
 
     /** Degrees from which a coastal bank is walled, and how much of a coastal cliff the ground must be for it. */
     private static final double WALL = 44, COASTAL = 0.2;
     /** Metres from the coastline beyond which a hill is inland. */
     private static final double INLAND = 150;
-    /** Share of the spots that get a rock on complete cover: huge, large, medium. Few small, so the large ones read. */
-    private static final double HUGE_COVER = 0.6, LARGE_COVER = 0.5, MEDIUM_COVER = 0.1;
-    /** The same in the courses of a wall: huge and large. */
-    private static final double HUGE_WALL = 0.9, LARGE_WALL = 0.65;
+    /** Share of the spots that get a rock on complete cover: huge and large. */
+    private static final double HUGE_COVER = 0.6, LARGE_COVER = 0.5;
     /** Scales of the copies. */
     private static final double SMALLEST = 0.8, LARGEST = 1.5;
     /** Share of a rock below the ground, and of those that stand further out. */
@@ -52,19 +49,44 @@ public final class SteepRule implements RockRule {
     private static final double OUTCROPS = 0.5, BROADER = 1.2;
     /** Share of the way from upright to the ground's normal that an outcrop leans. */
     private static final double ALONG_SLOPE = 0.6;
-    /** How far the top of a rock in a wall is above its spot, in half heights. */
-    private static final double RAISED_LEAST = 0.8, RAISED_MOST = 1.5;
     /** Radians that the front strays from downhill. */
-    private static final double FACE_YAW = Math.toRadians(14), YAW = Math.toRadians(55), WALL_YAW = Math.toRadians(28),
+    private static final double FACE_YAW = Math.toRadians(14), YAW = Math.toRadians(55),
             ALONG_YAW = Math.toRadians(12);
 
-    /** How much of a mountain the ground must be for {@link MountainRule} to have it, and no other rule. */
+    /**
+     * Metres that the rocks of a {@link Crag} stand out further than those of a coastal bank: so few that the plates close
+     * the gaps between them.
+     */
+    private static final double BEFORE_PLATES = 1;
+    /** Share of the large rocks of a coastal bank that it has: many small ones make it restless. */
+    private static final double CRAG_LARGE = 0.3;
+    /** Degrees of slope from which they do: on less, among grass, they would look strewn. */
+    private static final double CRUMBLES = 43;
+
+    /** How much of a mountain the ground must be for {@link MountainRule} to have it, and of these only crags. */
     static final double MOUNTAIN = 0.1;
 
     @Override
     public void place(Spot spot, List<PlacedRock> out) {
-        if (spot.slope <= SPARSE || spot.height < -5 || spot.mountain > MOUNTAIN) return;
+        if (spot.slope <= SPARSE || spot.height < -5) return;
+        if (spot.mountain > MOUNTAIN) {
+            if (Crag.at(spot)) crag(spot, smoothstep(SPARSE, COMPLETE, spot.slope), out);
+            return;
+        }
         coast(spot, smoothstep(SPARSE, COMPLETE, spot.slope), out);
+    }
+
+    /** The wall of a coastal bank, moved out as the plates of the mountain would hide it. */
+    private static void crag(Spot spot, double steep, List<PlacedRock> out) {
+        if (spot.size != RockSize.HUGE && spot.size != RockSize.LARGE || spot.slope < CRUMBLES) return;
+        if (spot.size == RockSize.LARGE && spot.random(9) >= CRAG_LARGE) return;
+        int first = out.size();
+        Formation.at(spot).place(spot, steep, out);
+        double level = Math.hypot(spot.nx, spot.nz), dx = spot.nx / level * BEFORE_PLATES, dz = spot.nz / level * BEFORE_PLATES;
+        for (int i = first; i < out.size(); i++) {
+            PlacedRock r = out.get(i);
+            out.set(i, new PlacedRock(r.kind(), r.x() + dx, r.y(), r.z() + dz, r.turn(), r.scale(), r.soil()));
+        }
     }
 
     private void coast(Spot spot, double steep, List<PlacedRock> out) {
@@ -72,22 +94,20 @@ public final class SteepRule implements RockRule {
         boolean wall = large && spot.coastCliff > COASTAL && spot.slope > WALL;
         // inland, away from any cliff of the coast, a large rock on a gentle hill looks dropped there
         if (large && spot.coastCliff <= 0 && spot.shore > INLAND && spot.slope < OUTCROP) return;
+        if (wall) {
+            Formation.at(spot).place(spot, steep, out);
+            return;
+        }
         double share = switch (spot.size) {
-            case HUGE   -> wall ? HUGE_WALL : HUGE_COVER;
-            case LARGE  -> wall ? LARGE_WALL : LARGE_COVER;
-            case MEDIUM -> MEDIUM_COVER;
+            case HUGE   -> HUGE_COVER;
+            case LARGE  -> LARGE_COVER;
             default     -> 0;
         };
         double cover = share * steep * steep;
         if (spot.random(1) >= cover) return;
 
         double scale = SMALLEST + (LARGEST - SMALLEST) * spot.random(5);
-        if (wall) {
-            RockKind kind = Laying.pick(spot, IN_WALL, 2);
-            double[] turn = Laying.bedded(spot, yaw(kind, WALL_YAW), 0, 0, 7);
-            Laying.stand(spot, kind, turn, scale,
-                    RAISED_LEAST + (RAISED_MOST - RAISED_LEAST) * spot.random(4), out);
-        } else if (spot.slope < OUTCROP) {
+        if (spot.slope < OUTCROP) {
             // on even ground a rock that the soil does not reach looks set down
             if (spot.slope < CROPS && spot.prominence <= 0 || spot.random(8) >= OUTCROPS) return;
             RockKind kind = Laying.pick(spot, IN_OUTCROP, 2);

@@ -6,6 +6,7 @@ import Ross.Modules.world.terrain.TerrainPipeline;
 import Ross.Modules.world.terrain.region.Region;
 import Ross.Modules.world.terrain.region.RegionCoord;
 import Ross.Modules.world.terrain.region.Regions;
+import Ross.Modules.world.terrain.surface.SurfaceProbe;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -15,7 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The promise of the rocks: a square's rocks follow from the world alone, whatever was made before it and on whichever
- * thread, and every rock belongs to the square that its middle lies in.
+ * thread, every rock belongs to the square that its middle lies in, and no small rock lies on a steep slope.
  */
 public final class RockPlacerTest {
 
@@ -47,8 +48,9 @@ public final class RockPlacerTest {
             first.add(tile);
             rocks += tile.count();
             checkMiddles(pipeline, tile);
+            if (key.size() == RockSize.MEDIUM || key.size() == RockSize.SMALL) checkSlopes(pipeline, regions, tile);
         }
-        that(rocks > 500, "a cliff coast has only " + rocks + " rocks");
+        that(rocks > 250, "a cliff coast has only " + rocks + " rocks");
 
         // again, by another pipeline, backwards and all at once
         TerrainPipeline other = new TerrainPipeline(SEED);
@@ -73,6 +75,25 @@ public final class RockPlacerTest {
 
     private static void that(boolean condition, String message) {
         if (!condition) throw new AssertionError(message);
+    }
+
+    /** Measured on the surface itself and not on the coarser grid that rocks are placed by, hence the leeway. */
+    private static void checkSlopes(TerrainPipeline pipeline, Regions regions, RockTile tile) {
+        RockKey key = tile.key();
+        double minX = key.minX(), minZ = key.minZ(), side = key.size().tile;
+        SurfaceProbe probe = pipeline.surface.probe(regions, minX - 20, minZ - 20, minX + side + 20, minZ + side + 20);
+        for (int i = 0; i < tile.count(); i++) {
+            double x = minX + tile.place()[i * RockTile.PLACE], z = minZ + tile.place()[i * RockTile.PLACE + 2];
+            double dx = height(probe, x + 4, z) - height(probe, x - 4, z);
+            double dz = height(probe, x, z + 4) - height(probe, x, z - 4);
+            double slope = Math.toDegrees(Math.atan(Math.hypot(dx, dz) / 8));
+            that(slope < 40, "a small rock on a slope of " + slope + " degrees at " + x + ", " + z);
+        }
+    }
+
+    private static double height(SurfaceProbe probe, double x, double z) {
+        probe.moveTo(x, z);
+        return probe.height();
     }
 
     /** The middle of a rock is half its height up its own upright axis from the origin of its mesh; a plate's is its origin. */

@@ -4,6 +4,7 @@
 #include "common/light.glsl"
 #include "common/shadow.glsl"
 #include "common/rock.glsl"
+#include "common/stone.glsl"
 #include "common/landscape.glsl"
 #include "common/ground.glsl"
 #include "common/soil.glsl"
@@ -17,6 +18,7 @@ in vec3  vRelPos;       // camera-relative, world axes
 in vec3  vNormal;       // smooth
 in vec2  vCell;         // in the ring's cells
 flat in int vRing;
+flat in int vStone;
 in float vRock;
 in float vDamp;         // of the climate, 0 to 1
 in vec2  vWorldXZ;      // metres
@@ -32,14 +34,13 @@ void main() {
 
     // Metres of ground that one pixel covers: noise finer than a few pixels would only sparkle.
     float pixel = length(fwidth(vWorldXZ));
-    // Of the surface itself, which on a steep slope is far more than its shadow on the map.
-    float reach = max(length(dFdx(vRelPos)), length(dFdy(vRelPos)));
     vec3 facet = normalize(cross(dFdx(vRelPos), dFdy(vRelPos)));
     sunReach = sunShadow(vRelPos, dot(facet, vRelPos) > 0.0 ? -facet : facet);
     float footprint = max(length(dFdx(vRelPos.xz)), length(dFdy(vRelPos.xz)));
-    Soil  soil = soilAt(soilPlace(vRing, vCell), n, vDamp, footprint);
+    Soil  soil = soilAt(soilPlace(vRing, vCell, vHeight, dFdx(vRelPos.xz), dFdy(vRelPos.xz)), n, vDamp, footprint);
     vec3 lit   = landscape(vec3(vWorldXZ.x, vHeight, vWorldXZ.y), n, dot(facet, n) < 0.0 ? -facet : facet,
-                           soil.colour, soil.normal, vRock, vDamp, pixel, reach);
+                           soil.colour, soil.normal, vRock, vDamp, pixel,
+                           vStone, vRelPos, dFdx(vRelPos), dFdy(vRelPos));
 
     // ---- Atmospheric haze -----------------------------------------------
     float haze   = 1.0 - exp(-max(0.0, vDepth - uHazeStart) * uHazeDensity);

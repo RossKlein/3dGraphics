@@ -21,7 +21,7 @@ record RockRecipe(RockKind kind) implements Recipe<RockRenderer.Rock> {
      * To be raised whenever the same settings would give other bytes: when the making of rocks or their packing
      * changes. The settings themselves are told apart without it.
      */
-    static final int VERSION = 4;
+    static final int VERSION = 5;
 
     @Override public String folder()   { return "rocks"; }
     @Override public String id()       { return Integer.toString(kind.id()); }

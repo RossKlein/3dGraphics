@@ -2,15 +2,19 @@ package Ross.Instance.features.terrain;
 
 import Ross.Modules.Job;
 import Ross.Modules.config.SceneConfig;
+import Ross.Modules.made.MadeStore;
 import Ross.Modules.math.Vec3f;
 import Ross.Modules.render.DrawnGround;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.rock.RockCatalog;
 import Ross.Modules.scene.FeatureLoader;
 import Ross.Modules.scene.SceneFeature;
+import Ross.Modules.soil.Sand;
+import Ross.Modules.soil.SandRecipe;
 import Ross.Modules.view.Tick;
 import Ross.Modules.world.terrain.TerrainPipeline;
 import Ross.Modules.world.terrain.placement.RockTiles;
+import Ross.Modules.world.terrain.region.Regions;
 import Ross.Modules.world.terrain.stream.TerrainStore;
 import Ross.Modules.world.terrain.stream.TerrainStreamer;
 
@@ -24,16 +28,19 @@ import java.util.List;
  */
 public final class TerrainFeature implements SceneFeature {
 
+    private final MadeStore       shared;
     private final SceneConfig     config;
     private final TerrainStreamer streamer;
     private final TerrainRenderer renderer;
     private final TerrainStore    store;
     private final RockCatalog     rocks;
 
-    public TerrainFeature(SceneConfig config) {
+    /** @param shared by all worlds, which keeps the textures of the sands: they are the same in each */
+    public TerrainFeature(MadeStore shared, SceneConfig config) {
         TerrainPipeline pipeline = new TerrainPipeline(config.seed());
         this.store    = new TerrainStore();
         this.rocks    = pipeline.rocks;
+        this.shared   = shared;
         this.config   = config;
         this.streamer = new TerrainStreamer(pipeline, store);
         // The ground between the rocks is the same stone as they are.
@@ -46,6 +53,9 @@ public final class TerrainFeature implements SceneFeature {
     /** Where they lie, as far as it is worked out. */
     public RockTiles rockTiles() { return store; }
 
+    /** What the land is around the camera, as far as it is worked out. */
+    public Regions regions() { return store; }
+
     /** The ground as it is drawn, for them to run into. */
     public DrawnGround drawnGround() { return renderer; }
 
@@ -55,6 +65,12 @@ public final class TerrainFeature implements SceneFeature {
     public void load(FeatureLoader loader) {
         Vec3f start = config.startPosition();
         loader.require(streamer.start(start.x(), start.z()));
+        for (Sand sand : Sand.values()) {
+            SandRecipe recipe = new SandRecipe(sand);
+            loader.load("sand:" + recipe.id(),
+                    cancelled -> shared.get(recipe, cancelled),
+                    textures -> renderer.upload(sand, textures));
+        }
     }
 
     @Override

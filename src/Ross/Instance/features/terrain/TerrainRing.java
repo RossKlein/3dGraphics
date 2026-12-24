@@ -134,7 +134,7 @@ final class TerrainRing {
 
         GL30.glBindVertexArray(0);
 
-        heightBuf = MemoryUtil.memAllocFloat(2 * TileKey.SAMPLES * TileKey.SAMPLES);
+        heightBuf = MemoryUtil.memAllocFloat(3 * TileKey.SAMPLES * TileKey.SAMPLES);
         colourBuf = MemoryUtil.memAllocInt(TileKey.SAMPLES * TileKey.SAMPLES);
     }
 
@@ -232,14 +232,16 @@ final class TerrainRing {
                 float height = 0f;
                 int   colour = 0;
                 float damp   = 0f;
+                float shore  = 0f;
                 if (source != null) {
                     int i = ((sz >> coarser) - source.key().firstStepZ()) * TileKey.SAMPLES
                             + (sx >> coarser) - source.key().firstStepX();
                     height = source.heights()[i];
                     colour = source.colours()[i];
                     damp   = (source.damp()[i] & 0xFF) / 255f;
+                    shore  = source.shore()[i] & 0xFF;
                 }
-                heightBuf.put(height).put(damp);
+                heightBuf.put(height).put(damp).put(shore);
                 colourBuf.put(colour);
             }
         }
@@ -250,7 +252,7 @@ final class TerrainRing {
         int tz = z0 & (NV - 1);
         GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, ground.heightTex());
         GL12.glTexSubImage3D(GL30.GL_TEXTURE_2D_ARRAY, 0, tx, tz, lod, x1 - x0, z1 - z0, 1,
-                GL30.GL_RG, GL11.GL_FLOAT, heightBuf);
+                GL11.GL_RGB, GL11.GL_FLOAT, heightBuf);
         GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, ground.colourTex());
         GL12.glTexSubImage3D(GL30.GL_TEXTURE_2D_ARRAY, 0, tx, tz, lod, x1 - x0, z1 - z0, 1,
                 GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, colourBuf);

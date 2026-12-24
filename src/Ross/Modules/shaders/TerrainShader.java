@@ -1,5 +1,6 @@
 package Ross.Modules.shaders;
 
+import Ross.Modules.soil.SandRecipe;
 import Ross.Modules.rock.RockCharacter;
 import Ross.Modules.world.World;
 
@@ -39,8 +40,10 @@ public class TerrainShader extends Shader {
     }
 
     private static ShaderDefines defines(RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        return new ShaderDefines()
+        return StoneShader.sizes(new ShaderDefines())
                 .put("RING_VERTS",       World.RING_VERTS)
+                .put("SAND_METRES", SandRecipe.METRES)
+                .put("SAND_SLOPE", SandRecipe.MAX_SLOPE)
                 .put("LOD_COUNT",        World.LOD_COUNT)
                 .putColor("ROCK_LIGHT",  damp.light())
                 .putColor("ROCK_DARK",   damp.dark())

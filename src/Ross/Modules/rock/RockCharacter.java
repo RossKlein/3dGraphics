@@ -1,5 +1,9 @@
 package Ross.Modules.rock;
 
+import Ross.Modules.stone.StoneRecipe;
+import Ross.Modules.stone.WorldStones;
+
+import java.util.List;
 import java.util.SplittableRandom;
 
 /**
@@ -7,10 +11,11 @@ import java.util.SplittableRandom;
  * ranges that look right.
  *
  * @param lead the style most of its cliffs have
- * @param dry  the stone of arid places, a pale grey
- * @param damp the stone of humid places, a slate
+ * @param dry    the colours of stone in arid places, a pale grey
+ * @param damp   those in humid places, a slate
+ * @param stones what its surface is like from close by, by slot of {@link WorldStones}
  */
-public record RockCharacter(RockKind.Style lead, Stone dry, Stone damp) {
+public record RockCharacter(RockKind.Style lead, Stone dry, Stone damp, List<StoneRecipe> stones) {
 
     /** One kind of stone: the colours of its hard and its soft layers, 0xRRGGBB. */
     public record Stone(int light, int dark) { }
@@ -39,7 +44,7 @@ public record RockCharacter(RockKind.Style lead, Stone dry, Stone damp) {
         int draw = random.nextInt(20);
         RockKind.Style lead = draw < 15 ? RockKind.Style.LAYERED
                 : draw < 18 ? RockKind.Style.COLUMNS : RockKind.Style.WORN;
-        return new RockCharacter(lead, drawn(DRY, random), drawn(DAMP, random));
+        return new RockCharacter(lead, drawn(DRY, random), drawn(DAMP, random), WorldStones.of(seed));
     }
 
     /** One of the kinds, a little lighter or darker and off in hue: the same for both colours, so it stays one stone. */

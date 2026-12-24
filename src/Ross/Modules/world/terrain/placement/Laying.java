@@ -33,6 +33,8 @@ final class Laying {
     /** The most pushes, and the metres of a seated rock's top that must be left above the ground. */
     private static final int ROUNDS = 8;
     private static final double LEAST_SHOWN = 4;
+    /** Half heights that the top of a rock standing in a cliff is below the rim at least. */
+    private static final double BELOW_RIM = 0.1;
     /** Metres across from which a rock is too broad for soil to be painted up to a plane. */
     private static final double BROAD = 60;
     /** How much soil lies on an outcrop. */
@@ -123,6 +125,18 @@ final class Laying {
         aw /= norm;
         double by = Math.sin(heading / 2), bw = Math.cos(heading / 2);
         return new double[] {ax * bw - az * by, aw * by, ax * by + az * bw, aw * bw};
+    }
+
+    /**
+     * A turn that brings the flat face on top of a rock level, for the forms that {@link RockKind#top} is for.
+     *
+     * @param offX rise per metre that it is off level, as is {@code offZ}
+     */
+    static double[] level(RockKind kind, double heading, double offX, double offZ) {
+        double[] face = kind.top();
+        // tipped against the way that the face leans in the mesh
+        double s = Math.sin(heading), c = Math.cos(heading);
+        return turn(heading, offX - (face[0] * c + face[2] * s) / face[1], offZ - (face[2] * c - face[0] * s) / face[1]);
     }
 
     /** {@code turn} after a turn of {@code roll} radians about the mesh's own z axis. */
@@ -231,9 +245,9 @@ final class Laying {
     static void stand(Spot spot, RockKind kind, double[] turn, double scale, double raised, List<PlacedRock> out) {
         double[] half = half(kind);
         double hy = half[1] * scale;
-        // no higher than the rim behind it, or the cliff would grow a parapet
+        // below the rim behind it, or the cliff would grow a parapet and hide the flat tops there
         double rim = spot.heightUphill(Math.min(Spot.FOOT_REACH, 2 * half[2] * scale + 4));
-        double top = Math.min(spot.height + raised * hy, rim + 0.2 * hy);
+        double top = Math.min(spot.height + raised * hy, rim - BELOW_RIM * hy);
         set(spot, kind, turn, scale, top - hy, soil(spot), out);
     }
 

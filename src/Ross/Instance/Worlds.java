@@ -1,5 +1,6 @@
 package Ross.Instance;
 
+import Ross.Instance.features.minimap.MinimapFeature;
 import Ross.Instance.features.rocks.RockFeature;
 import Ross.Instance.features.rocks.RockGalleryFeature;
 import Ross.Instance.features.rocks.StoneGalleryFeature;
@@ -71,13 +72,14 @@ public final class Worlds {
 
     /** New each time. The rocks lie where the ground's streaming has them placed, so they share its store. */
     private static List<SceneFeature> overworldFeatures(SceneConfig config) {
-        TerrainFeature terrain = new TerrainFeature(config);
         MadeStore      made    = MadeStore.of(Long.toHexString(config.seed()));
+        TerrainFeature terrain = new TerrainFeature(MadeStore.of("shared"), config);
         return List.of(
                 SceneFeature.drawing(new SkyRenderer()),
                 terrain,
                 new RockFeature(made, terrain.rocks(), terrain.rockTiles(), terrain.drawnGround()),
                 SceneFeature.drawing(new SeaRenderer()),
+                new MinimapFeature(terrain.regions()),
                 clearingOut(made));
     }
 

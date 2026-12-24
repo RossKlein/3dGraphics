@@ -1,7 +1,9 @@
 package Ross.Modules.shaders;
 
+import Ross.Modules.soil.SandRecipe;
 import Ross.Modules.rock.RockCharacter;
 import Ross.Modules.world.World;
+import Ross.Modules.world.terrain.placement.PlateLie;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 
@@ -28,10 +30,13 @@ import org.lwjgl.opengl.GL30;
  * <li>x, y, z: camera-relative position of the mesh's origin, floats; 3: its scale
  * <li value="4">turn, as in {@code RockPacking}
  * <li value="6">soil, as in {@code RockPacking}
- * <li>how much of the rock is there, 0 to 1, for dissolving at the edge of sight
+ * <li>which pixels it has, for dissolving: from and to which threshold of {@code common/dither.glsl}, 0 to 1 in
+ *     65535ths, the first in the low half
  * <li>metres across, a float, negative for a plate, which is bent to the ground
- * <li>in the low half the dampness of the climate, 0 to 1 in 65535ths, which decides the stone; then a signed byte
- *     each for x and z of the unit normal of the rock's beds in its mesh, in 127ths
+ * <li>in the low twelve bits the dampness of the climate, 0 to 1 in 4095ths, which decides the colour of the stone, in
+ *     the next four which of the world's stones it is; then a signed byte each for x and z of the unit normal of the rock's beds in its mesh, in 127ths
+ * <li>for a plate the number of its block in the storage block at {@link #LIES}, see {@code PlateLie}; for any other rock
+ *     the metres that its undersides are let down, a float
  * </ol>
  *
  * <p>It finds the ground that the rocks stand in through {@code common/ground.glsl}, see {@code DrawnGround}.
@@ -45,11 +50,13 @@ public class RockShader extends Shader {
     public static final float TEAL_TINT = 2f;
 
     /** Metres that a plate is at most bent from its plane to meet the ground. */
-    public static final float BEND = 70f;
+    public static final float BEND = PlateLie.FURTHEST;
 
     /** Binding point of the instance records. */
     public static final int INSTANCES      = 0;
-    public static final int INSTANCE_BYTES = 40;
+    public static final int INSTANCE_BYTES = 44;
+    /** Binding point of how the plates lie. */
+    public static final int LIES           = 1;
 
     private static final String VERT      = "/shaders/rock/vertex.glsl";
     private static final String INSTANCED = "/shaders/rock/instanced.glsl";
@@ -95,17 +102,31 @@ public class RockShader extends Shader {
         return new RockShader(inGround(dry, damp).put("FADING", 1));
     }
 
-    /** As {@link #instanced}, but depth alone, for the shadow map. Every copy is wholly there in it. */
+    /**
+     * As {@link #dissolving}, but depth alone, for the shadow map. It is also for copies between two levels of
+     * detail: it draws them a little further from the sun, so that neither level is in the shadow of the other. The first
+     * threshold of a record is here how far, 0 to 1, and all pixels count from 0.
+     */
+    public static RockShader dissolvingShadow(RockCharacter.Stone dry, RockCharacter.Stone damp) {
+        return new RockShader(DEPTH, inGround(dry, damp).put("FADING", 1).put("CASTING", 1));
+    }
+
+    /** As {@link #instanced}, but depth alone, for the shadow map. */
     public static RockShader shadow(RockCharacter.Stone dry, RockCharacter.Stone damp) {
         return new RockShader(DEPTH, inGround(dry, damp));
     }
 
     private static ShaderDefines inGround(RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        return defines(dry, damp)
+        return StoneShader.sizes(defines(dry, damp))
                 .put("GROUND",     1)
                 .put("LOD_COUNT",  World.LOD_COUNT)
                 .put("RING_VERTS", World.RING_VERTS)
-                .put("BEND_MOST",  BEND);
+                .put("SAND_METRES", SandRecipe.METRES)
+                .put("SAND_SLOPE", SandRecipe.MAX_SLOPE)
+                .put("BEND_MOST",  BEND)
+                .put("LIE_SIDE",   PlateLie.SIDE)
+                .put("LIE_WIDTH",  PlateLie.HALF_WIDTH)
+                .put("LIE_HEIGHT", PlateLie.HALF_HEIGHT);
     }
 
     private static ShaderDefines defines(RockCharacter.Stone dry, RockCharacter.Stone damp) {

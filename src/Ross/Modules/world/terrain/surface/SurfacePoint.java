@@ -32,6 +32,8 @@ public final class SurfacePoint {
     double mountain;
     /** 0 to 1: how bare the rock of a mountain is. Kept apart from {@link #rock}, which is that of coastal cliffs. */
     double mountainRock;
+    /** The perch of the last cell that {@link MountainFeatures} looked at. */
+    final MountainFeatures.Perch perch = new MountainFeatures.Perch();
     /** 0 to 1: how damp the climate is, which decides what stone the rock is. */
     double damp;
 

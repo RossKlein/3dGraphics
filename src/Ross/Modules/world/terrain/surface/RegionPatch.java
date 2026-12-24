@@ -100,6 +100,23 @@ final class RegionPatch {
         return smooth(shore);
     }
 
+    /** The way from land to water, in 256ths of a turn from x to z. */
+    int seaward() {
+        // The slope at each of the four cells around, taken from the eight around that one, and blended in between
+        double acrossX = 0, acrossZ = 0;
+        for (int row = 0; row < 2; row++) {
+            for (int column = 0; column < 2; column++) {
+                double share = (column == 0 ? 1 - fx : fx) * (row == 0 ? 1 - fz : fz);
+                int i = corner + row * width + column;
+                acrossX += share * (2 * (shore[i - 1] - shore[i + 1])
+                        + shore[i - width - 1] - shore[i - width + 1] + shore[i + width - 1] - shore[i + width + 1]);
+                acrossZ += share * (2 * (shore[i - width] - shore[i + width])
+                        + shore[i - width - 1] - shore[i + width - 1] + shore[i - width + 1] - shore[i + width + 1]);
+            }
+        }
+        return (int) Math.round(Math.atan2(acrossZ, acrossX) * 128 / Math.PI) & 0xFF;
+    }
+
     /** {@link Region#coastCliff} between the cells. */
     double coastCliff() {
         return smooth(coastCliff);

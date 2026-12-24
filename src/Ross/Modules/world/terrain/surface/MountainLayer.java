@@ -28,10 +28,12 @@ public final class MountainLayer implements SurfaceLayer {
 
     private final LandRules rules;
     private final RockNoise noise;
+    private final MountainFeatures features;
 
     public MountainLayer(LandRules rules, RockNoise noise) {
         this.rules = rules;
         this.noise = noise;
+        this.features = new MountainFeatures(noise, this::whole);
     }
 
     @Override
@@ -44,8 +46,10 @@ public final class MountainLayer implements SurfaceLayer {
         if (point.facets == null) point.facets = new MountainFacets(noise, this::mass, point.detail);
         MountainFacets facets = point.facets;
         facets.moveTo(point.x, point.z);
-        point.height += amount * facets.height;
-        point.mountainRock = bare(point, amount, amount * facets.height, amount * facets.steepness);
+        double height = amount * facets.height, steepness = amount * facets.steepness;
+        point.height += height;
+        double grown = features.apply(point, amount, height);
+        point.mountainRock = bare(point, amount, height, steepness) * (1 - grown);
     }
 
     /** How bare the rock is, from how steep the face is here. The hills under it are gentle, so they are left out. */
@@ -63,7 +67,12 @@ public final class MountainLayer implements SurfaceLayer {
      * or it would be a wall. The corners are kept, as neighbouring points share them.
      */
     private double amount(SurfacePoint point) {
-        double gx = point.x / EDGE, gz = point.z / EDGE;
+        return whole(point, point.x, point.z) * smoothstep(450, 1300, point.shore);
+    }
+
+    /** The amount at any place, as if it were far from the shore. */
+    private double whole(SurfacePoint point, double x, double z) {
+        double gx = x / EDGE, gz = z / EDGE;
         long i = (long) Math.floor(gx), j = (long) Math.floor(gz);
         double[] corners = point.mountainCorners;
         if (i != point.mountainColumn || j != point.mountainRow) {
@@ -83,7 +92,7 @@ public final class MountainLayer implements SurfaceLayer {
             for (int a = 0; a < 4; a++) along += MountainFacets.weight(a, fx) * corners[b * 4 + a];
             sum += MountainFacets.weight(b, fz) * along;
         }
-        return sum * smoothstep(450, 1300, point.shore);
+        return sum;
     }
 
     /** The smooth mountain of amount 1 that the faces are cut from, in metres above its foot. */

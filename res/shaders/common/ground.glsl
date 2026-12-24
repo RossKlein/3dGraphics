@@ -5,20 +5,22 @@ const int NV = RING_VERTS;   // vertices per side of a ring (= texture dimension
 const int NQ = NV - 1;       // quads per side
 
 // ---- Morphing to the next coarser ring --------------------------------
-// Over its outer part a ring slides vertically onto the surface of the next coarser one, so that the two meshes are
+// From its inner edge to its outer one a ring slides vertically onto the surface of the next coarser one, so that the two meshes are
 // one surface where they meet.  Both distances are in cells of the finer ring, measured from the camera along the
 // longer axis, so the morph moves smoothly as the camera does, not in jumps as rings recentre.
 // END: the finer ring reaches at least 126.5 cells from the camera and the coarser ring's hole begins at least 125
 // cells out, so wherever both are drawn the morph is complete.
-const float MORPH_START = 98.0;
+// START: the finer ring reaches at most 128 cells, which are 64 of the coarser one, and what it slides onto must not
+// itself have begun to slide.  Any later and the ground changes its shape in a hurry as the camera comes near.
+const float MORPH_START = 64.0;
 const float MORPH_END   = 123.0;
 
 // ---- The rings --------------------------------------------------------
 // One layer to a ring.  A layer is addressed by world position: the point at step s of its level is texel
 // s & (NV - 1), so that a ring that moves rewrites only what is newly exposed.
 
-layout(binding = 0) uniform sampler2DArray groundHeight;   // RG32F: metres above sea level, dampness of the climate
-layout(binding = 1) uniform sampler2DArray groundColour;   // RGBA8: r = kind of ground, a = rock
+layout(binding = 0) uniform sampler2DArray groundHeight;   // RGB32F: metres above sea level, dampness of the climate, metres to the water
+layout(binding = 1) uniform sampler2DArray groundColour;   // RGBA8: r = kind of ground, g = stone, b = which way the sea lies, a = rock
 
 layout(std140, binding = 1) uniform GroundRings {
     vec4  uRings[LOD_COUNT];         // xy: camera-relative xz of the ring's centre; z: metres per cell
@@ -36,6 +38,7 @@ layout(std140, binding = 3) uniform GroundKinds {
     vec4 uShingleDamp;               // rgb, w: which kind is shingle
     vec4 uShingleDampSecond;         // rgb
     vec4 uClimate;                   // x: dampness up to which stone is the dry kind, y: from which it is slate
+    ivec4 uSands[3];                 // layers of soilSands, see Sand: x: colour, y: slope
 };
 
 struct Ground {
@@ -83,6 +86,11 @@ vec4 meanColour(ivec3 texel, out float loose) {
     vec3 first, second;
     groundColours(type, texelFetch(groundHeight, texel, 0).g, first, second);
     return vec4(mix(first, second, uColours[type].w), stored.a);
+}
+
+// Which of the world's stones the rock at a cell is.
+int stoneOf(int ring, ivec2 cell) {
+    return int(texelFetch(groundColour, ringTexel(ring, cell), 0).g * 255.0 + 0.5);
 }
 
 float fetchHeight(int ring, ivec2 cell) {
@@ -164,10 +172,10 @@ struct Patch {
     vec3  weight;
 };
 
+// The finest ring that covers the point is the one seen there.
 Patch patchAt(vec2 at) {
     Patch p;
     p.ring = -1;
-    // The finest ring that covers the point is the one seen there.
     for (int ring = 0; ring < LOD_COUNT; ring++) {
         vec2 f = (at - uRings[ring].xy) / uRings[ring].z + float(NV / 2);
         if (any(lessThan(f, vec2(0.0))) || any(greaterThan(f, vec2(NQ)))) continue;

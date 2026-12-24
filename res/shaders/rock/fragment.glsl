@@ -4,8 +4,12 @@
 #include "common/light.glsl"
 #include "common/shadow.glsl"
 #include "common/rock.glsl"
-#include "common/landscape.glsl"
+#ifdef FADING
+#include "common/dither.glsl"
+#endif
 #ifdef GROUND
+#include "common/stone.glsl"
+#include "common/landscape.glsl"
 #include "common/ground.glsl"
 #include "common/soil.glsl"
 #endif
@@ -19,6 +23,10 @@
 
 const float MATERIAL = 1.0;   // of the band above the ground: how high the ground's own material comes up a rock
 const float TOP_SOIL = 1.0;   // how much of the soil a rock was laid with lies on its ledges and top
+const vec2  TOP_FLAT = vec2(0.62, 1.02);  // height of the broad normal from which there is some, and all of it
+const float TOP_BLADES = 0.32; // metres across of the flecks that the blades there belong to, as those of grass
+const float TOP_SPECKS = 1.5; // how much small specks stand out where it thins out
+const float TOP_LESS = 0.12;  // how much later that is where there is hardly any soil
 
 // ---- Inputs from vertex shader ---------------------------------------
 
@@ -26,8 +34,6 @@ in vec3  vRelPos;       // camera-relative, world axes
 in vec3  vNormal;
 in vec3  vBedPos;       // metres in the rock's own space, as it was before any bending, y across its beds
 in vec3  vBedNormal;    // the mesh's normal there
-in float vBroken;       // 0 on a big flat face to 1 where the rock is broken
-in float vCalm;         // share of its relief that a plate keeps here, 1 for any other rock
 in vec3  vWorld;        // metres from the anchor
 in float vDepth;
 
@@ -38,9 +44,17 @@ flat in mat3 vTurn;
 flat in float vSize;        // metres across, 0 for no ground
 flat in float vBand;        // metres above the ground in which rock and ground run into each other
 flat in vec4 vSoil;         // gamma-encoded colour, amount
-flat in vec2 vFadeTint;     // how much of the rock is there; 0 = rock, 1 = plain sand, 2 = plain teal
+flat in float vTint;        // 0 = rock, 1 = plain sand, 2 = plain teal
 flat in float vDamp;        // of the climate, 0 to 1
 flat in int  vSeed;         // tells one rock from another, the same wherever the camera is
+#ifdef GROUND
+in vec3      vBroad;        // normal without a jump at sharp edges, for what lies over them
+flat in int  vStone;        // which of the world's stones it is of
+flat in int  vPlate;        // 1 for a plate, whose stone is laid out as the ground's
+#endif
+#ifdef FADING
+flat in vec2 vShare;        // from and to which threshold of the dither this copy has the pixels
+#endif
 
 // Metres.  A whole multiple of 4096, so that the cells of the noise below stay the same when it moves.
 layout(location = 4) uniform ivec3 anchor;
@@ -54,7 +68,7 @@ float worldNoise(float perMetre) {
     return rockNoiseAt(vWorld * perMetre, ivec3(vec3(anchor) * perMetre));
 }
 
-// ---- The blocks of a rock ---------------------------------------------
+// ---- The stone of a rock ----------------------------------------------
 
 // A slope in the space of the pattern, as the world's: the gradient along the surface of what has that gradient there.
 // Followed from pixel to pixel, so that it holds however the surface was turned, bent or drawn out on its way.
@@ -64,16 +78,10 @@ vec3 worldSlope(vec3 slope, vec3 dpdx, vec3 dpdy, vec3 dqdx, vec3 dqdy) {
            / max(dot(face, face), 1e-30);
 }
 
-// How a value changes over the space of the pattern, along the surface, from how it changes from pixel to pixel.
-vec3 patternChange(float ddx, float ddy, vec3 dqdx, vec3 dqdy) {
-    vec3 face = cross(dqdx, dqdy);
-    return (ddx * cross(dqdy, face) + ddy * cross(face, dqdx)) / max(dot(face, face), 1e-30);
-}
-
 // ---- Main -----------------------------------------------------------
 
 void main() {
-    float tint = vFadeTint.y;
+    float tint = vTint;
     vec3  n    = normalize(vNormal);
     vec3  baseColor;
 
@@ -82,15 +90,11 @@ void main() {
     float blend = 0.0;
     vec3  soilColour = vSoil.rgb;
     float bounce = 0.0;     // light thrown up from bright sand
-    float sunShare = 1.0;   // of the direct sunlight that the blocks let through
 
     // Metres of surface that one pixel covers.  Taken here, where all pixels of a block still do the same.
     vec3  dpdx  = dFdx(vRelPos), dpdy = dFdy(vRelPos);
     vec3  dqdx  = dFdx(vBedPos), dqdy = dFdy(vBedPos);
     float pixel = max(length(dpdx), length(dpdy));
-    // Plates keep less of their breaking where their relief is calmed.
-    float broken = vBroken * vCalm;
-    vec3  change = patternChange(dFdx(broken), dFdy(broken), dqdx, dqdy);
     float rise  = fwidth(vAbove);
     float across = length(fwidth(vWorld.xz));      // metres of map that one pixel covers
     // As the terrain measures it, or the soil would not be the same as its own where the two meet.
@@ -105,6 +109,7 @@ void main() {
     Ground ground;
     vec3   groundFacet;
     Soil   soil;
+    int    groundIs = 0;   // which stone the ground there is
 #endif
 
     if (tint > 0.5) {
@@ -114,25 +119,31 @@ void main() {
         float own = float(vSeed) / 8388608.0 - 1.0;
         baseColor = rockColour(vDamp, own, vWorld.y);
 
-        // Blocks along the rock's beds.
-        float side     = 1.0 - smoothstep(0.6, 0.9, abs(normalize(vBedNormal).y));
-        float strength = mix(QUIET, 1.0, vBroken) * vCalm * mix(0.6, 1.0, side);
-        vec3  up       = worldSlope(vec3(0.0, 1.0, 0.0), dpdx, dpdy, dqdx, dqdy);
-        vec3  slope    = rockSheets(vBedPos, vSeed, pixel, side, strength, broken, change, sunRise(up, n), sunShare);
-        slope = worldSlope(slope, dpdx, dpdy, dqdx, dqdy);
-        n     = normalize(n + slope - dot(slope, n) * n);
-
 #ifdef GROUND
+        // The stone, in the rock's own space, or in the world for what is a skin of the ground.
+        vec4 face;
+        if (vPlate == 1) {
+            face = groundStone(vStone, vRelPos, n, dpdx, dpdy);
+        } else {
+            face = stoneSurface(vStone, uint(vSeed), true, vBedPos, vBedPos, normalize(vBedNormal), dqdx, dqdy,
+                                length(vRelPos));
+            face.xyz = worldSlope(face.xyz, dpdx, dpdy, dqdx, dqdy);
+        }
+        n = normalize(n - face.xyz + dot(face.xyz, n) * n);
+        baseColor *= 1.0 + face.w;
+
         // ---- Meeting the ground ----------------------------------------
         float amount = vSoil.a;
         float above  = vAbove;
         // The ground is only looked up where it can show: near it, and where soil may lie.
         float within = max(1.6 * MATERIAL * vBand + 1.0, amount > 0.0 ? 0.3 * vSize + 1.0 : 4.0);
-        bool  lies   = amount > 0.0 && smoothN.y > 0.6;
+        bool  lies   = amount > 0.0 && vBroad.y > TOP_FLAT.x * length(vBroad);
+        SoilPlace place;
         Patch under  = Patch(-1, ivec2(0), ivec2(0), ivec2(0), vec3(0.0));
         if (vSize > 0.0 && (above < within || lies)) under = patchAt(vRelPos.xz);
         if (under.ring >= 0) {
             ground = patchGround(under, groundFacet);
+            groundIs = stoneOf(under.ring, under.a);
             above  = vRelPos.y + uCameraPos.y - ground.height;      // metres, straight up
             float broad  = worldNoise(0.25);
             float ragged = (worldNoise(0.5) - 0.5) * 1.5 + (worldNoise(2.0) - 0.5) * 0.5;
@@ -153,22 +164,46 @@ void main() {
             if (amount <= 0.0) {
                 bounce = (1.0 - soft) * (1.0 - smoothstep(0.0, 4.0, above)) * clamp(0.7 - 0.7 * n.y, 0.0, 1.0);
             }
-            SoilPlace place = soilPlace(under.ring,
-                                        (vRelPos.xz - uRings[under.ring].xy) / uRings[under.ring].z + float(NV / 2));
+            place = soilPlace(under.ring,
+                                        (vRelPos.xz - uRings[under.ring].xy) / uRings[under.ring].z + float(NV / 2),
+                                        vRelPos.y + uCameraPos.y, dpdx.xz, dpdy.xz);
             soil       = soilAt(place, ground.normal, ground.damp, footprint);
             soilColour = soil.colour;
             // Bare rock has no soil to leave on a ledge.
             amount *= 1.0 - smoothstep(0.5, 0.9, ground.colour.a);
         }
         if (vSize > 0.0 && lies) {
-            float ragged = (worldNoise(1.0) - 0.5) * 1.3 + (worldNoise(4.0) - 0.5) * 0.7;
-            top = smoothstep(0.76, 0.88, smoothN.y + ragged * 0.14 + (worldNoise(0.25) - 0.5) * 0.2)
-                * min(amount * TOP_SOIL, 1.0);
+            float full  = min(amount * TOP_SOIL, 1.0);
+            // By the broad normal: the other jumps at a sharp edge, and the soil would end there in a line.
+            float level = normalize(vBroad).y;
+            float share = smoothstep(TOP_FLAT.x + TOP_LESS * (1.0 - full), TOP_FLAT.y, level) * mix(0.55, 1.0, full);
+            // Small specks in the fade, as in those of the ground
+            // and as there none, but single blades in a shorter fade, for what grows
+            bool  grown  = under.ring >= 0 && ground.loose < 0.5;
+            if (grown) share = clamp(0.5 + (share - 0.5) * 1.5, 0.0, 1.0);
+            float specks = grown ? 0.0
+                    : 0.6 * (worldNoise(8.0) - 0.5) * (1.0 - smoothstep(0.06, 0.19, pixel))
+                    + 0.4 * (worldNoise(2.0) - 0.5) * (1.0 - smoothstep(0.2, 0.6, pixel));
+            share = clamp(share + 4.0 * TOP_SPECKS * share * (1.0 - share) * specks, 0.0, 1.0);
+            top = share * smoothstep(0.0, 0.1, full);
+            float seen = grown ? soilBladesSeen(TOP_BLADES, footprint) : 0.0;
+            if (seen > 0.0) {
+                // The soil itself ends sooner, and blades lie out over the stone.  In red is what they cover.
+                float whole = smoothstep(0.6, 0.95, share);
+                vec3  dust  = vec3(0.0), shade = soil.blade;
+                soilDust(place, TOP_BLADES, vec3(1.0), share, 1.0 - whole, 130, footprint, dust);
+                soilDust(place, TOP_BLADES, soil.blade, share, 1.0 - whole, 130, footprint, shade);
+                float cover = min(dust.r, 1.0);
+                soilColour = mix(soilColour, shade, seen * cover * (1.0 - whole));
+                top = mix(top, max(whole, cover), seen);
+            }
+            // Where it is thin, the shape of the stone shows through it.
+            surface = normalize(mix(n, surface, full));
         }
 #endif
     }
 
-    vec3 lit = sunAndSky(n, sunShare) * baseColor;
+    vec3 lit = sunAndSky(n, 1.0) * baseColor;
     lit *= 1.0 + bounce * smoothstep(0.0, 0.4, uSunDir.y) * soilColour * 0.45;
     if (top > 0.0) lit = mix(lit, sunAndSky(surface, 1.0) * soilColour, top);
 #ifdef GROUND
@@ -176,7 +211,7 @@ void main() {
         // Coloured and lit as the terrain does it at the same place, so that the two meet without a seam.
         vec3 world = vec3(vWorld.x + float(anchor.x), vRelPos.y + uCameraPos.y, vWorld.z + float(anchor.z));
         lit = mix(lit, landscape(world, ground.normal, groundFacet, soil.colour, soil.normal, ground.colour.a,
-                                 ground.damp, across, pixel), blend);
+                                 ground.damp, across, groundIs, vRelPos, dpdx, dpdy), blend);
     }
 #endif
     // ---- Atmospheric haze -----------------------------------------------
@@ -184,11 +219,8 @@ void main() {
     vec3  result = mix(lit, horizonColor(uTimeOfDay), clamp(haze, 0.0, 1.0));
 
 #ifdef FADING
-    // Screen door: each pixel has its own fixed threshold, so a rock dissolves without any of it flickering.
     // Only in the program of the rocks that need it: a discard keeps the GPU from skipping hidden pixels early.
-    if (vFadeTint.x <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) {
-        discard;
-    }
+    if (!ditheredIn(vShare, gl_FragCoord.xy)) discard;
 #endif
     outColor = vec4(result, 1.0);
 }
