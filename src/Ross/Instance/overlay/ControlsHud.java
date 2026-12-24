@@ -23,6 +23,8 @@ import java.util.Locale;
  * Time-of-day controls (work in both play and pause):
  *   -   decrease by 15 minutes
  *   =   increase by 15 minutes
+ *
+ * F6 turns the sun's shadows off and on.
  */
 public class ControlsHud implements RenderFeature {
 
@@ -37,6 +39,7 @@ public class ControlsHud implements RenderFeature {
     private boolean escWasDown   = false;
     private boolean minusWasDown = false;
     private boolean equalWasDown = false;
+    private boolean f6WasDown    = false;
 
     // FPS is the count over each half second: steady enough to read, and one odd frame cannot throw it far off.
     private static final double FPS_INTERVAL = 0.5;
@@ -83,6 +86,10 @@ public class ControlsHud implements RenderFeature {
         }
         minusWasDown = minusDown;
         equalWasDown = equalDown;
+
+        boolean f6Down = engine.inputHandler.isKeyDown(GLFW.GLFW_KEY_F6);
+        if (f6Down && !f6WasDown) engine.toggleShadows();
+        f6WasDown = f6Down;
 
         if (clock.isPaused()) {
             pauseMenu.forwardMouse(frame.width(), frame.height());

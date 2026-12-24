@@ -28,9 +28,14 @@ const float NIGHT_SKY    = 0.3;
 // mostly in it too.
 const float GROUND_LIGHT_SHADED = 0.3;
 
+// The share of the direct sunlight that the shadow map lets through to the pixel being shaded.  Set once by whoever
+// looks it up, before anything is lit, so that every kind of surface at that pixel is in the same shadow.
+float sunReach = 1.0;
+
 // The light on a surface, encoded, to be multiplied with its colour.  n is its unit normal and lit the share of the
 // direct sunlight that reaches it, 1 unless something stands in the way.
 vec3 sunAndSky(vec3 n, float lit) {
+    lit *= sunReach;
     // The sky goes dim at night, and a sun below the horizon lights nothing.
     float day = mix(NIGHT_SKY, 1.0, smoothstep(-0.2, 0.25, uSunDir.y));
     float up  = smoothstep(-0.1, 0.05, uSunDir.y);

@@ -2,6 +2,7 @@
 #include "common/frame.glsl"
 #include "common/atmosphere.glsl"
 #include "common/light.glsl"
+#include "common/shadow.glsl"
 #include "common/rock.glsl"
 #include "common/landscape.glsl"
 
@@ -31,6 +32,7 @@ void main() {
     // Of the surface itself, which on a steep slope is far more than its shadow on the map.
     float reach = max(length(dFdx(vRelPos)), length(dFdy(vRelPos)));
     vec3 facet = normalize(cross(dFdx(vRelPos), dFdy(vRelPos)));
+    sunReach = sunShadow(vRelPos, dot(facet, vRelPos) > 0.0 ? -facet : facet);
     vec3 lit   = landscape(vec3(vWorldXZ.x, vHeight, vWorldXZ.y), n, dot(facet, n) < 0.0 ? -facet : facet,
                            vSoil, vRock, vDamp, pixel, reach);
 

@@ -9,6 +9,7 @@ import Ross.Modules.render.MeshPool;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.render.RenderFrame;
 import Ross.Modules.render.RenderStage;
+import Ross.Modules.render.ShadowFrame;
 import Ross.Modules.rock.RockCatalog;
 import Ross.Modules.rock.RockCharacter;
 import Ross.Modules.rock.RockKind;
@@ -36,6 +37,10 @@ import static org.lwjgl.opengl.GL33.glBindVertexArray;
  * by bucket, one draw command to a bucket, nearest first within each so that they hide what is behind them. The rocks
  * that are dissolving have buckets of their own, after all the others, and are drawn by a second program. Everything is
  * kept in flat arrays that are reused, so a frame allocates nothing.
+ *
+ * <p>For each layer of the shadow map the same is done over again with the layer's box in place of the view, since what
+ * is behind the camera casts shadows too. Levels of detail are still those of the camera, or rocks would shade
+ * themselves.
  *
  * <p>The shader meets the rocks with the {@link DrawnGround}, so this draws after the terrain.
  */
@@ -113,8 +118,12 @@ public final class RockRenderer implements RenderFeature {
 
     private RockShader     shader;
     private RockShader     dissolving;
+    private RockShader     depth;
     private MeshPool       pool;
     private InstanceBuffer instances;
+    /** Written for one layer of the shadow map after another, apart from the screen's so that neither waits. */
+    private InstanceBuffer casters;
+    private InstanceBuffer written;     // whichever of the two the last gathering went into
 
     /** The keys last looked up, per size, so that asking again allocates nothing. */
     private final RockKey[][] keys   = new RockKey[SIZES.length][];
@@ -145,8 +154,10 @@ public final class RockRenderer implements RenderFeature {
     private int   commands;
     private int   solidCommands;    // the first of them, of the rocks that are fully there
 
-    /** Inward unit normals of the four sides of the view, camera-relative; all four go through the camera. */
-    private final float[] planes = new float[12];
+    /** The four sides of what is being gathered for, camera-relative: inward unit normal and distance, as ShadowFrame. */
+    private final float[] planes = new float[16];
+    private boolean       casting;          // gathering for the shadow map
+    private float         smallestRadius;   // below which a rock would not show in it
 
     // Of this frame.
     private double cameraX, cameraY, cameraZ;
@@ -174,6 +185,9 @@ public final class RockRenderer implements RenderFeature {
         dissolving = gpu.own(RockShader.dissolving(character.dry(), character.damp()), RockShader::exit);
         pool   = gpu.own(new MeshPool(RockVertices.STRIDE, RockVertices.LAYOUT), MeshPool::dispose);
         instances = gpu.own(new InstanceBuffer(RockShader.INSTANCE_BYTES, INITIAL_INSTANCES, INITIAL_COMMANDS),
+                InstanceBuffer::dispose);
+        depth   = gpu.own(RockShader.shadow(character.dry(), character.damp()), RockShader::exit);
+        casters = gpu.own(new InstanceBuffer(RockShader.INSTANCE_BYTES, INITIAL_INSTANCES, INITIAL_COMMANDS),
                 InstanceBuffer::dispose);
     }
 
@@ -206,13 +220,32 @@ public final class RockRenderer implements RenderFeature {
      * @return how many rocks there are to draw
      */
     int prepare(FrameSnapshot view, int frameHeight) {
+        look(view, frameHeight);
+        sides(view.view(), view.projection());
+        casting = false;
+        smallestRadius = 0;
+        return gatherAll(instances);
+    }
+
+    /** As {@link #prepare}, for the rocks that cast into one layer of the shadow map. */
+    int prepareShadow(ShadowFrame shadow) {
+        look(shadow.view(), shadow.height());
+        System.arraycopy(shadow.planes(), 0, planes, 0, planes.length);
+        casting = true;
+        smallestRadius = shadow.texel();    // less than two texels across
+        return gatherAll(casters);
+    }
+
+    private void look(FrameSnapshot view, int frameHeight) {
         Vec3f camera = view.cameraPos();
         cameraX = camera.x();
         cameraY = camera.y();
         cameraZ = camera.z();
         errorDistance = (float) (ERROR_PER_CELL / MAX_ERROR_PIXELS * view.projection().m11() * frameHeight / 2.0);
-        sides(view.view(), view.projection());
+    }
 
+    private int gatherAll(InstanceBuffer into) {
+        written = into;
         int bucketCount = 2 * levelCount * kinds.length;
         if (buckets.length != bucketCount) buckets = new int[bucketCount];
         else Arrays.fill(buckets, 0);
@@ -233,13 +266,18 @@ public final class RockRenderer implements RenderFeature {
         int anchorZ = (int) (Math.floor(cameraZ / ANCHOR_STEP) * ANCHOR_STEP);
         ground.bind();
         pool.bind();
-        long offset = instances.bind(RockShader.INSTANCES);
-        draw(shader, anchorX, anchorZ, offset, solidCommands);
+        long offset = written.bind(RockShader.INSTANCES);
+        draw(casting ? depth : shader, anchorX, anchorZ, offset, solidCommands);
         draw(dissolving, anchorX, anchorZ, offset + (long) solidCommands * InstanceBuffer.COMMAND_BYTES,
                 commands - solidCommands);
-        instances.end(RockShader.INSTANCES);
+        written.end(RockShader.INSTANCES);
         glBindVertexArray(0);
         ground.unbind();
+    }
+
+    @Override
+    public void renderShadow(ShadowFrame shadow) {
+        if (prepareShadow(shadow) > 0) submit();
     }
 
     private void draw(RockShader program, int anchorX, int anchorZ, long offset, int count) {
@@ -265,26 +303,27 @@ public final class RockRenderer implements RenderFeature {
             float y = a * v.m01() + b * v.m11() + c * v.m21();
             float z = a * v.m02() + b * v.m12() + c * v.m22();
             float length = (float) Math.sqrt(x * x + y * y + z * z);
-            planes[3 * plane]     = x / length;
-            planes[3 * plane + 1] = y / length;
-            planes[3 * plane + 2] = z / length;
+            planes[4 * plane]     = x / length;
+            planes[4 * plane + 1] = y / length;
+            planes[4 * plane + 2] = z / length;
+            planes[4 * plane + 3] = 0;      // through the camera
         }
     }
 
     private boolean sphereInView(float x, float y, float z, float radius) {
         float[] p = planes;
-        return p[0] * x + p[1] * y + p[2]  * z >= -radius
-            && p[3] * x + p[4] * y + p[5]  * z >= -radius
-            && p[6] * x + p[7] * y + p[8]  * z >= -radius
-            && p[9] * x + p[10] * y + p[11] * z >= -radius;
+        return p[0]  * x + p[1]  * y + p[2]  * z + p[3]  >= -radius
+            && p[4]  * x + p[5]  * y + p[6]  * z + p[7]  >= -radius
+            && p[8]  * x + p[9]  * y + p[10] * z + p[11] >= -radius
+            && p[12] * x + p[13] * y + p[14] * z + p[15] >= -radius;
     }
 
     /** Whether any of the box can be seen: for each side, its corner furthest inwards is tried. */
     private boolean boxInView(float x0, float y0, float z0, float x1, float y1, float z1) {
         float[] p = planes;
-        for (int i = 0; i < 12; i += 3) {
+        for (int i = 0; i < 16; i += 4) {
             float a = p[i], b = p[i + 1], c = p[i + 2];
-            if (a * (a > 0 ? x1 : x0) + b * (b > 0 ? y1 : y0) + c * (c > 0 ? z1 : z0) < 0) return false;
+            if (a * (a > 0 ? x1 : x0) + b * (b > 0 ? y1 : y0) + c * (c > 0 ? z1 : z0) + p[i + 3] < 0) return false;
         }
         return true;
     }
@@ -360,6 +399,7 @@ public final class RockRenderer implements RenderFeature {
             float z     = (float) (fromZ + place[at + 2]);
             float scale = place[at + 3];
             float radius = k.radius * scale;
+            if (radius < smallestRadius) continue;
 
             float bound = radius + k.bend();
 
@@ -388,7 +428,7 @@ public final class RockRenderer implements RenderFeature {
             int   level   = k.cells.length - 1;
             while (level > 0 && k.cells[level] * perCell >= nearest) level--;
 
-            float fade   = Math.min(1f, (reach - distance) / fadeLength);
+            float fade   = casting ? 1 : Math.min(1f, (reach - distance) / fadeLength);
             int   bucket = level * kinds.length + (kind[i] & 0xFFFF) + (fade < 1 ? levelCount * kinds.length : 0);
             buckets[bucket]++;
             // The exponent and two more bits of the squared distance: a logarithm for next to nothing.
@@ -440,11 +480,11 @@ public final class RockRenderer implements RenderFeature {
             commands++;
             if (b < buckets.length / 2) solidCommands++;
         }
-        instances.begin(seen, commands);
+        written.begin(seen, commands);
         sort();
 
         // Finest levels first, which are mostly the nearest, so that they hide what is drawn after them.
-        long command = instances.commands();
+        long command = written.commands();
         int  start   = 0;
         for (int b = 0; b < buckets.length; b++) {
             int count = buckets[b];
@@ -460,7 +500,7 @@ public final class RockRenderer implements RenderFeature {
             start += count;
         }
 
-        long records = instances.records();
+        long records = written.records();
         for (int n = 0; n < seen; n++) {
             int      i     = order[n];
             RockTile tile  = seenTiles[seenTile[i]];

@@ -65,6 +65,7 @@
         <div class="separator"/>
 
         <div class="row"><span class="key">- / =</span><span class="desc">Time of day</span></div>
+        <div class="row"><span class="key">F6</span><span class="desc">Shadows</span></div>
         <div class="row"><span class="key">Esc</span><span class="desc">Pause menu</span></div>
 
         <div class="separator"/>

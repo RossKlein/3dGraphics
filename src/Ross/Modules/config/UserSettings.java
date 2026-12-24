@@ -7,6 +7,8 @@ package Ross.Modules.config;
  * @param fov       starting vertical field of view in degrees; scrolling changes it from there
  * @param mouseSensitivity degrees turned per pixel of mouse movement
  * @param wireframe draw geometry as lines
+ * @param shadowResolution texels a side of each of the three layers of the shadow map
+ * @param shadowDistance   metres from the camera to which the sun casts shadows
  */
 public record UserSettings(
         int     windowWidth,
@@ -15,7 +17,9 @@ public record UserSettings(
         float   mouseSensitivity,
         boolean vsync,
         double  maxFps,
-        boolean wireframe) {
+        boolean wireframe,
+        int     shadowResolution,
+        float   shadowDistance) {
 
-    public static final UserSettings DEFAULT = new UserSettings(1720, 1000, 70f, 0.06f, true, 100, false);
+    public static final UserSettings DEFAULT = new UserSettings(1720, 1000, 70f, 0.06f, true, 100, false, 2048, 1500f);
 }

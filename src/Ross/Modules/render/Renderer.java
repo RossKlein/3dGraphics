@@ -12,6 +12,7 @@ import java.util.List;
  * Pipeline (each {@link #draw}):
  * <pre>
  *   upload the {@link FrameSnapshot} for the shaders
+ *   features prepare, then cast their shadows into the {@link ShadowMap}
  *   BACKGROUND, OPAQUE, TRANSPARENT features → world buffer → post-process passes → screen
  *   UI features → screen (drawn on top of the post-processed world)
  * </pre>
@@ -24,19 +25,29 @@ public final class Renderer {
     private final ScreenTarget     screen;
     private final PostProcessChain postProcessChain;
     private final FrameUniforms    frameUniforms;
+    private final ShadowMap        shadows;
+    private boolean                shadowsOn = true;
     private Framebuffer            world;
 
     /**
-     * @param width     of the window's framebuffer in pixels
-     * @param height    as {@code width}
-     * @param wireframe draws solid geometry as lines
+     * @param width            of the window's framebuffer in pixels
+     * @param height           as {@code width}
+     * @param wireframe        draws solid geometry as lines
+     * @param shadowResolution texels a side of each layer of the shadow map
+     * @param shadowDistance   metres from the camera to which there are shadows
      */
-    public Renderer(int width, int height, boolean wireframe) {
+    public Renderer(int width, int height, boolean wireframe, int shadowResolution, float shadowDistance) {
         this.wireframe   = wireframe;
         world            = new Framebuffer(width, height);
         screen           = new ScreenTarget(width, height);
         postProcessChain = new PostProcessChain();
         frameUniforms    = new FrameUniforms();
+        shadows          = new ShadowMap(shadowResolution, shadowDistance);
+    }
+
+    /** Turns shadows off, or on again. */
+    public void toggleShadows() {
+        shadowsOn = !shadowsOn;
     }
 
     // ---- Per-frame ---------------------------------------------------------
@@ -50,15 +61,17 @@ public final class Renderer {
      * @param seconds  since the previous frame
      */
     public void draw(FrameSnapshot view, List<RenderFeature> features, List<PostProcessPass> passes, double seconds) {
-        frameUniforms.upload(view);
+        RenderFrame worldFrame = new RenderFrame(view, world.getWidth(), world.getHeight(), seconds, 0);
+        for (int i = 0; i < features.size(); i++) features.get(i).prepare(worldFrame);
+        shadows.draw(view, features, frameUniforms, world.getHeight(), shadowsOn);
 
+        frameUniforms.upload(view);
         world.bind();
         glViewport(0, 0, world.getWidth(), world.getHeight());
         // The UI stage of the previous frame left depth writes off, which would also stop the depth clear.
         glDepthMask(true);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        RenderFrame worldFrame = new RenderFrame(view, world.getWidth(), world.getHeight(), seconds, 0);
         drawStage(RenderStage.BACKGROUND, features, worldFrame);
         if (wireframe) glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
         drawStage(RenderStage.OPAQUE, features, worldFrame);

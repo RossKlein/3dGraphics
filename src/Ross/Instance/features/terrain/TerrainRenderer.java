@@ -6,6 +6,7 @@ import Ross.Modules.render.GpuScope;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.render.RenderFrame;
 import Ross.Modules.render.RenderStage;
+import Ross.Modules.render.ShadowFrame;
 import Ross.Modules.rock.RockCharacter;
 import Ross.Modules.shaders.TerrainShader;
 import Ross.Modules.world.World;
@@ -28,10 +29,14 @@ import Ross.Modules.world.terrain.stream.TerrainStore;
  */
 public final class TerrainRenderer implements RenderFeature, DrawnGround {
 
+    /** Metres beyond a shadow layer's box from which ground is still taken to cast into it. */
+    private static final float SHADOW_REACH = 600f;
+
     private final TerrainStore store;
     private final RockCharacter.Stone dry, damp;
 
     private TerrainShader  shader;
+    private TerrainShader  depth;
     private GroundTextures ground;
     private TerrainRing[]  rings;
 
@@ -52,6 +57,7 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
     @Override
     public void init(GpuScope gpu) {
         shader = gpu.own(new TerrainShader(dry, damp), TerrainShader::exit);
+        depth  = gpu.own(TerrainShader.shadow(dry, damp), TerrainShader::exit);
         ground = new GroundTextures();
         ground.init();
         gpu.own(ground, GroundTextures::dispose);
@@ -65,7 +71,7 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
     // ---- Draw (GL thread) -------------------------------------------------
 
     @Override
-    public void draw(RenderFrame frame) {
+    public void prepare(RenderFrame frame) {
         Vec3f camera = frame.view().cameraPos();
         float camX = camera.x();
         float camZ = camera.z();
@@ -75,7 +81,10 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
         }
 
         ground.place(rings, camX, camZ);
+    }
 
+    @Override
+    public void draw(RenderFrame frame) {
         shader.startShader();
         ground.bind();
 
@@ -87,6 +96,21 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
 
         ground.unbind();
         shader.stopShader();
+    }
+
+    @Override
+    public void renderShadow(ShadowFrame shadow) {
+        depth.startShader();
+        ground.bind();
+        for (int lod = World.LOD_COUNT - 1; lod >= 0; lod--) {
+            // A ring is a frame about a hole; one whose hole is wider than any shadow into the box is long is left out.
+            float hole = (TerrainRing.IHW / 2) * (float) World.LOD_STEP[lod];
+            if (lod > 0 && hole > 1.5f * shadow.radius() + SHADOW_REACH) continue;
+            depth.loadRing(lod);
+            rings[lod].draw();
+        }
+        ground.unbind();
+        depth.stopShader();
     }
 
     // ---- The drawn ground, for other features -----------------------------

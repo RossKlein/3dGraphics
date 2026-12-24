@@ -1,5 +1,6 @@
 package Ross.Modules.render;
 
+import Ross.Modules.math.Mat4f;
 import Ross.Modules.math.Vec3f;
 import Ross.Modules.view.FrameSnapshot;
 import org.lwjgl.system.MemoryStack;
@@ -28,10 +29,15 @@ final class FrameUniforms {
 
     /** Replaces the block's contents and binds it for the draws that follow. */
     void upload(FrameSnapshot f) {
+        upload(f, f.view(), f.projection());
+    }
+
+    /** As {@link #upload(FrameSnapshot)}, seen through another view: positions stay relative to the same camera. */
+    void upload(FrameSnapshot f, Mat4f view, Mat4f projection) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             FloatBuffer data = stack.mallocFloat(FLOATS);
-            f.view().get(data.slice(0, 16));
-            f.projection().get(data.slice(16, 16));
+            view.get(data.slice(0, 16));
+            projection.get(data.slice(16, 16));
             // std140 aligns each vec3 to four floats; a scalar fills the fourth.
             put(data, 32, f.cameraPos(), f.timeOfDay());
             put(data, 36, f.sunDir(),    f.sunIntensity());

@@ -69,7 +69,8 @@ public class JobModule {
         window.create(0);
         inputHandler.registerInputHandler(window.getWindowId());
         inputHandler.setCursorPos(0, 0);
-        renderer = new Renderer(window.getW(), window.getH(), settings.wireframe());
+        renderer = new Renderer(window.getW(), window.getH(), settings.wireframe(), settings.shadowResolution(),
+                settings.shadowDistance());
 
         // Returns once the world can be drawn, so the first frame has something to show.
         scenes.start(aspect());
@@ -87,6 +88,11 @@ public class JobModule {
     }
 
 
+
+    /** Turns the sun's shadows off, or on again. GL thread only. */
+    public void toggleShadows() {
+        renderer.toggleShadows();
+    }
 
     // ---- Frame phases ------------------------------------------------------
 

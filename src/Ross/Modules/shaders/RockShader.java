@@ -54,6 +54,7 @@ public class RockShader extends Shader {
     private static final String VERT      = "/shaders/rock/vertex.glsl";
     private static final String INSTANCED = "/shaders/rock/instanced.glsl";
     private static final String FRAG      = "/shaders/rock/fragment.glsl";
+    private static final String DEPTH     = "/shaders/common/depth.glsl";
 
     private static final RockCharacter.Stone SHOWN_DRY  = new RockCharacter.Stone(0xC4C6C3, 0x939799);
     private static final RockCharacter.Stone SHOWN_DAMP = new RockCharacter.Stone(0x87909C, 0x545D68);
@@ -74,6 +75,10 @@ public class RockShader extends Shader {
         super(INSTANCED, FRAG, defines);
     }
 
+    private RockShader(String fragment, ShaderDefines defines) {
+        super(INSTANCED, fragment, defines);
+    }
+
     /**
      * @param dry  the world's stone in arid places
      * @param damp its stone in humid ones
@@ -88,6 +93,11 @@ public class RockShader extends Shader {
      */
     public static RockShader dissolving(RockCharacter.Stone dry, RockCharacter.Stone damp) {
         return new RockShader(inGround(dry, damp).put("FADING", 1));
+    }
+
+    /** As {@link #instanced}, but depth alone, for the shadow map. Every copy is wholly there in it. */
+    public static RockShader shadow(RockCharacter.Stone dry, RockCharacter.Stone damp) {
+        return new RockShader(DEPTH, inGround(dry, damp));
     }
 
     private static ShaderDefines inGround(RockCharacter.Stone dry, RockCharacter.Stone damp) {

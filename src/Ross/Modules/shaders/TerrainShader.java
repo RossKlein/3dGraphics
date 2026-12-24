@@ -19,6 +19,7 @@ public class TerrainShader extends Shader {
 
     private static final String VERT = "/shaders/terrain/vertex.glsl";
     private static final String FRAG = "/shaders/terrain/fragment.glsl";
+    private static final String DEPTH = "/shaders/common/depth.glsl";
 
     /**
      * @param dry  the world's stone in arid places
@@ -26,6 +27,15 @@ public class TerrainShader extends Shader {
      */
     public TerrainShader(RockCharacter.Stone dry, RockCharacter.Stone damp) {
         super(VERT, FRAG, defines(dry, damp));
+    }
+
+    private TerrainShader(ShaderDefines defines) {
+        super(VERT, DEPTH, defines);
+    }
+
+    /** As the ground is drawn, but its depth alone, for the shadow map. */
+    public static TerrainShader shadow(RockCharacter.Stone dry, RockCharacter.Stone damp) {
+        return new TerrainShader(defines(dry, damp));
     }
 
     private static ShaderDefines defines(RockCharacter.Stone dry, RockCharacter.Stone damp) {

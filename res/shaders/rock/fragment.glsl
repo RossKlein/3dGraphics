@@ -2,6 +2,7 @@
 #include "common/frame.glsl"
 #include "common/atmosphere.glsl"
 #include "common/light.glsl"
+#include "common/shadow.glsl"
 #include "common/rock.glsl"
 #include "common/landscape.glsl"
 #ifdef GROUND
@@ -92,6 +93,7 @@ void main() {
     float rise  = fwidth(vAbove);
     float across = length(fwidth(vWorld.xz));      // metres of map that one pixel covers
     vec3  facet = normalize(cross(dpdx, dpdy));
+    sunReach = sunShadow(vRelPos, dot(facet, vRelPos) > 0.0 ? -facet : facet);
     // Where the foot has run out, the normals of the mesh no longer fit it.
     // Turned to the eye and not to the mesh's normal, which a face that has run out may have left far behind.
     n = normalize(mix(n, dot(facet, vRelPos) > 0.0 ? -facet : facet, vMoved));
