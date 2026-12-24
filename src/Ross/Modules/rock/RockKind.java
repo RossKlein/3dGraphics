@@ -8,6 +8,11 @@ package Ross.Modules.rock;
  */
 public record RockKind(int id, RockSize size, Style style, Form form, RockSettings settings) {
 
+    /** The unit normal of its beds in mesh coordinates, see {@link RockSettings#bed}. */
+    public float[] bed() {
+        return settings.bed();
+    }
+
     public enum Style { LAYERED, WORN, COLUMNS }
 
     public enum Form {

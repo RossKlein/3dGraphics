@@ -8,7 +8,7 @@ import java.util.function.BooleanSupplier;
  * <p>A rock is a density: metres inside the surface, negative outside. {@link RockShape} gives the big form and
  * {@link RockRelief} pushes its surface in and out for layers, blocks and cracks. The density is sampled on a grid and
  * {@link SurfaceNets} finds the surface in it. The outermost points of the grid are always outside, so every rock is
- * closed. {@link Openness} then says how enclosed each vertex is.
+ * closed. {@link Brokenness} then says how broken the surface is at each vertex.
  *
  * <p>Takes from milliseconds to about half a second, so it belongs on a worker. Safe to call from several at once.
  */
@@ -17,23 +17,17 @@ public final class RockGenerator {
     /** The density of the outermost points of the grid, where the shape does not already say less. */
     private static final double OUTSIDE = -.01;
 
-    /** Metres that layers and blocks have to stand out, together, for their colours to differ fully. */
-    private static final double FULL_CONTRAST = .7;
-
     private RockGenerator() { }
 
     /** Points along each side of a block that may be passed over at once. */
     private static final int BLOCK = 4;
 
-    /**
-     * The surface of a rock before it has been coloured, and what colouring it takes. One instance serves one thread.
-     */
-    record Sampled(DensityGrid grid, SurfaceNets.Surface surface, RockSettings settings, RockShape shape,
-                   RockRelief relief) {
+    /** The surface of a sampled rock, before it has become a mesh. */
+    record Sampled(DensityGrid grid, SurfaceNets.Surface surface, RockSettings settings) {
 
-        /** The mesh of the given surface of this rock, with normals, colours and openness. */
-        RockMesh mesh(double[] positions, int[] indices) {
-            return RockGenerator.mesh(positions, indices, this);
+        /** For meshes made of this surface. */
+        Brokenness brokenness() {
+            return new Brokenness(surface, settings, grid.cell());
         }
     }
 
@@ -43,7 +37,7 @@ public final class RockGenerator {
      */
     public static RockMesh generate(RockSettings settings, int resolution, BooleanSupplier cancelled) {
         Sampled rock = sample(settings, resolution, false, cancelled);
-        return rock == null ? null : rock.mesh(rock.surface().positions(), rock.surface().indices());
+        return rock == null ? null : mesh(rock);
     }
 
     /**
@@ -98,7 +92,7 @@ public final class RockGenerator {
         // a finished shape has its edges where it wants them, and averaging would turn its blocks into pillows
         if (jointed && !shape.finished()) soften(density, nx, ny, nz);
         DensityGrid grid = new DensityGrid(density, nx, ny, nz, originX, originY, originZ, cell);
-        return new Sampled(grid, SurfaceNets.extract(grid, !jointed), settings, shape, relief);
+        return new Sampled(grid, SurfaceNets.extract(grid, !jointed), settings);
     }
 
     /** Averages each inner point with its two neighbours, along x, then y, then z. */
@@ -175,37 +169,13 @@ public final class RockGenerator {
 
     // ---------- vertices ----------
 
-    private static RockMesh mesh(double[] pos, int[] indices, Sampled rock) {
-        DensityGrid grid = rock.grid();
-        RockSettings settings = rock.settings();
-        RockShape shape = rock.shape();
-        RockRelief relief = rock.relief();
-        int vertices = pos.length / 3;
+    private static RockMesh mesh(Sampled rock) {
+        double[] pos = rock.surface().positions();
+        int[] indices = rock.surface().indices();
         float[] positions = new float[pos.length];
         for (int i = 0; i < pos.length; i++) positions[i] = (float) pos[i];
-
-        // The relief gives full contrast however little the layers and blocks stand out, which on worn rock would paint
-        // bands where there are none to see
-        RockSettings.Relief r = settings.relief();
-        double contrast = Math.min(1, (r.layer() + r.block()) / (FULL_CONTRAST * r.scale()));
-        float[] tone = new float[vertices];
-        float[] crack = new float[vertices];
-        for (int i = 0; i < vertices; i++) {
-            double x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
-            shape.inside(x, y, z);                    // only for the layer shift here, or the colouring
-            if (shape.finished()) {
-                tone[i]  = (float) shape.tone();
-                crack[i] = (float) shape.crack();
-                continue;
-            }
-            relief.offset(x, y + shape.shift(), z);   // only for tone and crack here
-            tone[i]  = (float) RockRelief.mix(.5, relief.tone(), contrast);
-            crack[i] = (float) (relief.crack() * shape.fade(x, y) * contrast);
-        }
-
-        float[] normals = normals(pos, indices);
-        float[] open = Openness.of(grid, pos, normals, indices, settings.size());
-        return new RockMesh(positions, normals, tone, crack, open, indices, grid.cell());
+        return new RockMesh(positions, normals(pos, indices), rock.brokenness().of(positions, indices), indices,
+                rock.grid().cell());
     }
 
     /** The mean of the normals of the triangles around each vertex, larger triangles counting for more. */

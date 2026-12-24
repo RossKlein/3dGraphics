@@ -8,8 +8,8 @@ import java.util.PriorityQueue;
  * distance to the planes of the triangles that were there before (Garland and Heckbert, 1997). Thin parts and sharp
  * corners stay, which a coarser grid would have rounded away or lost altogether, and no hole can open.
  *
- * <p>Colours and openness are averaged over the vertices that are joined. One instance serves one thread; each call of
- * {@link #reduceTo} carries on from the last.
+ * <p>One instance serves one thread; each call of {@link #reduceTo} carries on from the last. Only positions and
+ * triangles are carried over, so the result has no {@link RockMesh#broken} values yet.
  */
 final class MeshSimplifier {
 
@@ -39,9 +39,6 @@ final class MeshSimplifier {
     private final double[] pos;
     /** Ten numbers per vertex: the upper half of the symmetric 4 x 4 matrix of squared distances to its planes. */
     private final double[] quadric;
-    /** Tone, crack and open per vertex, and how many of the first vertices each stands for. */
-    private final float[]  surface;
-    private final float[]  weight;
     private final int[]    stamp;
 
     private final int[]     corners;
@@ -62,8 +59,6 @@ final class MeshSimplifier {
         int vertices = mesh.vertices();
         pos     = new double[vertices * 3];
         quadric = new double[vertices * 10];
-        surface = new float[vertices * 3];
-        weight  = new float[vertices];
         stamp   = new int[vertices];
         corners = mesh.indices().clone();
         triangles = corners.length / 3;
@@ -73,12 +68,6 @@ final class MeshSimplifier {
         cell    = mesh.cell();
 
         for (int i = 0; i < pos.length; i++) pos[i] = mesh.positions()[i];
-        for (int v = 0; v < vertices; v++) {
-            surface[v * 3]     = mesh.tone()[v];
-            surface[v * 3 + 1] = mesh.crack()[v];
-            surface[v * 3 + 2] = mesh.open()[v];
-            weight[v] = 1;
-        }
         for (int t = 0; t < alive.length; t++) {
             alive[t] = true;
             for (int e = 0; e < 3; e++) attach(corners[t * 3 + e], t);
@@ -126,7 +115,7 @@ final class MeshSimplifier {
      * @param level how many times the grid cell has in effect been doubled
      */
     RockMesh mesh(int level) {
-        int[] map = new int[weight.length];
+        int[] map = new int[stamp.length];
         Arrays.fill(map, -1);
         int[] indices = new int[triangles * 3];
         int vertices = 0, i = 0;
@@ -140,18 +129,14 @@ final class MeshSimplifier {
         }
 
         double[] kept = new double[vertices * 3];
-        float[] tone = new float[vertices], crack = new float[vertices], open = new float[vertices];
         for (int v = 0; v < map.length; v++) {
             int to = map[v];
             if (to < 0) continue;
             System.arraycopy(pos, v * 3, kept, to * 3, 3);
-            tone[to]  = surface[v * 3];
-            crack[to] = surface[v * 3 + 1];
-            open[to]  = surface[v * 3 + 2];
         }
         float[] positions = new float[kept.length];
         for (int k = 0; k < kept.length; k++) positions[k] = (float) kept[k];
-        return new RockMesh(positions, RockGenerator.normals(kept, indices), tone, crack, open, indices,
+        return new RockMesh(positions, RockGenerator.normals(kept, indices), new float[vertices], indices,
                 cell * (1 << level));
     }
 
@@ -318,11 +303,6 @@ final class MeshSimplifier {
         pos[a * 3 + 1] = edge.y;
         pos[a * 3 + 2] = edge.z;
         for (int i = 0; i < 10; i++) quadric[a * 10 + i] += quadric[b * 10 + i];
-        float total = weight[a] + weight[b];
-        for (int i = 0; i < 3; i++) {
-            surface[a * 3 + i] = (surface[a * 3 + i] * weight[a] + surface[b * 3 + i] * weight[b]) / total;
-        }
-        weight[a] = total;
 
         for (int t : Arrays.copyOf(around[b], valence[b])) {
             if (has(t, a)) {

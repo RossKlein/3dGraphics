@@ -58,15 +58,14 @@ public record RockSettings(Shape shape, int seed, double size, Body body, Relief
      * @param bulgeSize  their width
      * @param layer      how far hard layers stand out from soft ones
      * @param layerSize  average thickness of a layer
-     * @param tilt       of the layers, in degrees
+     * @param tilt       of the layers, in degrees; see {@link RockSettings#bed} for which way
      * @param block      how far single blocks stand out
      * @param blockSize  their width
      * @param crackWidth width of the cracks between blocks and layers
      * @param crackDepth their depth
      * @param grain      height of the small lumps
      * @param grainSize  their width
-     * @param scale      by how much all of this has been shrunk for a small rock, so that its layers keep the colour
-     *                   contrast of the full size ones; 1 for none
+     * @param scale      by how much all of this has been shrunk for a small rock; 1 for none
      * @param jointed    rock that has broken along its joints rather than weathered: beds with sharp ledges, blocks with
      *                   flat faces of their own and narrow cracks, on a big form with crisp edges. The bulges and grain
      *                   stay as they are
@@ -80,6 +79,18 @@ public record RockSettings(Shape shape, int seed, double size, Body body, Relief
             return new Relief(bulge * k, bulgeSize * k, layer * k, layerSize * k, tilt, block * k, blockSize * k,
                     crackWidth * k, crackDepth * k, grain * k, grainSize * k, scale * k, jointed);
         }
+    }
+
+    /**
+     * The unit normal of the beds of a finished mesh, upward, in mesh coordinates. The beds are the planes on which
+     * {@code y cos(tilt) + .8 x sin(tilt) + .6 z sin(tilt)} is constant: a positive tilt makes them fall towards +x and
+     * +z. Moving the origin and growing a level leave their direction as it is. A plate's are level, its y up the face.
+     */
+    public float[] bed() {
+        double tilt = shape == Shape.PLATE ? 0 : relief.tilt * Math.PI / 180;
+        double x = .8 * StrictMath.sin(tilt), y = StrictMath.cos(tilt), z = .6 * StrictMath.sin(tilt);
+        double length = Math.sqrt(x * x + y * y + z * z);
+        return new float[] {(float) (x / length), (float) (y / length), (float) (z / length)};
     }
 
     /** Beds of hard and soft rock, split into blocks. */

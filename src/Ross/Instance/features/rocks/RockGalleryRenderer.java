@@ -11,7 +11,6 @@ import Ross.Modules.rock.RockSize;
 import Ross.Modules.shaders.RockShader;
 
 import java.nio.ByteBuffer;
-import java.util.Arrays;
 import java.util.List;
 
 import static org.lwjgl.opengl.GL33.glBindVertexArray;
@@ -259,12 +258,8 @@ public final class RockGalleryRenderer implements RenderFeature {
         return plainMesh(positions, normals, indices);
     }
 
-    /** A mesh without rock's surface values: nothing in a crack and everything open to the sky. */
+    /** A mesh of something that is not rock, smooth all over. */
     private static RockMesh plainMesh(float[] positions, float[] normals, int[] indices) {
-        int     vertices = positions.length / 3;
-        float[] none     = new float[vertices];
-        float[] open     = new float[vertices];
-        Arrays.fill(open, 1f);
-        return new RockMesh(positions, normals, none, none, open, indices, 0);
+        return new RockMesh(positions, normals, new float[positions.length / 3], indices, 0);
     }
 }

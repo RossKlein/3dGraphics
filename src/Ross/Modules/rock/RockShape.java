@@ -62,16 +62,6 @@ abstract class RockShape {
         return false;
     }
 
-    /** Of the point of the last {@link #inside}, for a finished shape: as {@link RockRelief#tone}. */
-    double tone() {
-        return .5;
-    }
-
-    /** Of the point of the last {@link #inside}, for a finished shape: as {@link RockRelief#crack}. */
-    double crack() {
-        return 0;
-    }
-
     /** Relief fading out towards the sides and foot of a wall of the given width. */
     private static double borderFade(double fade, double width, double x, double y) {
         return fade < .01 ? 1 : smooth(0, fade, Math.min(width / 2 - Math.abs(x), y + fade * .3));

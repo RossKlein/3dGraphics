@@ -12,7 +12,8 @@ import java.util.function.BooleanSupplier;
  * of the rock of their own. A few dozen triangles cut across
  * bumps and lose volume with it, so such a level is grown until it holds as much as the finest, or nearly. Last, where
  * two faces meet at a sharp angle the vertices on the edge are repeated, one with the normal of each side, so that the
- * edge is lit as an edge. The meshes are therefore closed by position rather than by index.
+ * edge is lit as an edge. The meshes are therefore closed by position rather than by index. Every level then reads how
+ * broken it is from the finest sample, so that they agree.
  *
  * <p>Safe to call from several threads at once.
  */
@@ -30,10 +31,15 @@ public final class RockLibrary {
     private static final double MAX_GROWTH = 1.12;
     /** Share of the volume of the finest level that a further level may be off by. */
     private static final double VOLUME_PLAY = .19;
-    /** Faces that meet at more than this angle, as its cosine, do not share a normal. */
-    private static final double CREASE = .8;
-    /** The same for plates, which are flat faces that meet in hard edges. */
-    private static final double PLATE_CREASE = .93;
+    /**
+     * Faces that meet at more than this angle, as its cosine, do not share a normal: broken rock is flat faces and sharp
+     * edges. A rounded one would show as facets at that, and takes the wider angle.
+     */
+    private static final double CREASE = .94, ROUNDED_CREASE = .85;
+    /** A triangle of less than this share of the area of a face beside it is a bevel, and takes that face's normal. */
+    private static final double BEVEL = .2;
+    /** The most a bevel may be turned from the face it takes after, as the cosine of the angle. */
+    private static final double BEVEL_TURN = .35;
 
     private RockLibrary() { }
 
@@ -80,7 +86,7 @@ public final class RockLibrary {
         boolean plate = kind.form() == RockKind.Form.PLATE;
         int most = plate ? PLATE_TRIANGLES : triangles(kind.size());
         first.reduceTo(most);
-        RockMesh finest = coloured(rock, first.mesh(0), rock.grid().cell() * finer);
+        RockMesh finest = withCell(first.mesh(0), rock.grid().cell() * finer);
 
         int levels = 1;
         while (resolution >> levels >= COARSEST) levels++;
@@ -106,8 +112,8 @@ public final class RockLibrary {
             while (!holdsAbout(meshes[level], wanted)) {
                 RockMesh before = meshes[level - 1];
                 if (target >= before.triangles()) {
-                    meshes[level] = new RockMesh(before.positions().clone(), before.normals(), before.tone(),
-                            before.crack(), before.open(), before.indices(), cell);
+                    meshes[level] = new RockMesh(before.positions().clone(), before.normals(), before.broken(),
+                            before.indices(), cell);
                     simplifier = new MeshSimplifier(before);
                     break;
                 } else {
@@ -119,9 +125,17 @@ public final class RockLibrary {
                 }
             }
         }
+        double round = kind.settings().body().round();
+        double crease = RockRelief.mix(CREASE, ROUNDED_CREASE, RockRelief.smooth(.2, .4, round));
+        Brokenness brokenness = rock.brokenness();
+        for (int level = 0; level < levels; level++) {
+            RockMesh mesh = creased(meshes[level], crease);
+            // read while the mesh still lies where the sample does
+            meshes[level] = new RockMesh(mesh.positions(), mesh.normals(),
+                    brokenness.of(mesh.positions(), mesh.indices()), mesh.indices(), mesh.cell());
+        }
         if (plate) move(meshes, new float[] {0, (float) PlateShape.MIDDLE, 0});
         else centre(meshes);
-        for (int level = 0; level < levels; level++) meshes[level] = creased(meshes[level], plate ? PLATE_CREASE : CREASE);
         return meshes;
     }
 
@@ -132,8 +146,7 @@ public final class RockLibrary {
     }
 
     /**
-     * The rock sampled on a coarse grid with only its main clefts, simplified and coloured, to make the far levels
-     * from. The many grooves of the finest level cannot be taken down to a hundred triangles without folding into
+     * The rock sampled on a coarse grid with only its main clefts and simplified, to make the far levels from. The many grooves of the finest level cannot be taken down to a hundred triangles without folding into
      * shards.
      */
     private static RockMesh far(RockKind kind, int triangles, BooleanSupplier cancelled) {
@@ -148,30 +161,20 @@ public final class RockLibrary {
         if (rock == null) return null;
         MeshSimplifier simplifier = new MeshSimplifier(largestPiece(bare(rock)));
         simplifier.reduceTo(Math.max(FEWEST_TRIANGLES, triangles));
-        return coloured(rock, simplifier.mesh(0), rock.grid().cell());
-    }
-
-    /** A simplified surface of a sampled rock, with its normals, colours and openness, and the given cell. */
-    private static RockMesh coloured(RockGenerator.Sampled rock, RockMesh shaped, double cell) {
-        double[] positions = new double[shaped.positions().length];
-        for (int i = 0; i < positions.length; i++) positions[i] = shaped.positions()[i];
-        RockMesh mesh = rock.mesh(positions, shaped.indices());
-        return withCell(mesh, cell);
+        return withCell(simplifier.mesh(0), rock.grid().cell());
     }
 
     private static RockMesh withCell(RockMesh mesh, double cell) {
-        return new RockMesh(mesh.positions(), mesh.normals(), mesh.tone(), mesh.crack(), mesh.open(), mesh.indices(),
-                cell);
+        return new RockMesh(mesh.positions(), mesh.normals(), mesh.broken(), mesh.indices(), cell);
     }
 
-    /** The sampled surface as a mesh without normals or colours, for simplifying. */
+    /** The sampled surface as a mesh of positions and triangles only, for simplifying. */
     private static RockMesh bare(RockGenerator.Sampled rock) {
         double[] from = rock.surface().positions();
         float[] positions = new float[from.length];
         for (int i = 0; i < from.length; i++) positions[i] = (float) from[i];
         int vertices = from.length / 3;
-        float[] none = new float[vertices];
-        return new RockMesh(positions, new float[from.length], none, none, none, rock.surface().indices(),
+        return new RockMesh(positions, new float[from.length], new float[vertices], rock.surface().indices(),
                 rock.grid().cell());
     }
 
@@ -179,25 +182,27 @@ public final class RockLibrary {
 
     /**
      * Repeats each vertex once for every side of the sharp edges through it: the triangles around a vertex fall into
-     * runs, each joined to the next across an edge that is not sharp, and every run gets the vertex with its own normal.
+     * runs of nearly one direction, and every run gets the vertex with its own normal. A run is that of its largest
+     * face; small bevel triangles beside it take its normal rather than bending it.
      */
     private static RockMesh creased(RockMesh mesh, double crease) {
         int vertices = mesh.vertices(), triangles = mesh.triangles();
         int[] indices = mesh.indices();
         float[] pos = mesh.positions();
 
-        double[] area = new double[triangles * 3], unit = new double[triangles * 3];
+        double[] size = new double[triangles], unit = new double[triangles * 3];
         int[] start = new int[vertices + 1];
         for (int t = 0; t < triangles; t++) {
             int a = indices[t * 3] * 3, b = indices[t * 3 + 1] * 3, c = indices[t * 3 + 2] * 3;
             double ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
             double vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
-            area[t * 3]     = uy * vz - uz * vy;
-            area[t * 3 + 1] = uz * vx - ux * vz;
-            area[t * 3 + 2] = ux * vy - uy * vx;
-            double length = Math.sqrt(area[t * 3] * area[t * 3] + area[t * 3 + 1] * area[t * 3 + 1]
-                    + area[t * 3 + 2] * area[t * 3 + 2]);
-            for (int i = 0; i < 3 && length > 0; i++) unit[t * 3 + i] = area[t * 3 + i] / length;
+            double x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+            size[t] = Math.sqrt(x * x + y * y + z * z);
+            if (size[t] > 0) {
+                unit[t * 3]     = x / size[t];
+                unit[t * 3 + 1] = y / size[t];
+                unit[t * 3 + 2] = z / size[t];
+            }
             for (int e = 0; e < 3; e++) start[indices[t * 3 + e] + 1]++;
         }
         for (int v = 0; v < vertices; v++) start[v + 1] += start[v];
@@ -214,48 +219,83 @@ public final class RockLibrary {
         int made = 0;
         for (int v = 0; v < vertices; v++) {
             int from = start[v], count = start[v + 1] - from;
-            int[] run = new int[count];
-            for (int i = 0; i < count; i++) run[i] = i;
+            int[] face = new int[count];
+            for (int i = 0; i < count; i++) face[i] = around[from + i] / 3;
+            int[] run = runs(indices, face, v, size, unit, crease);
+
+            double[] sum = new double[count * 3];
             for (int i = 0; i < count; i++) {
-                int s = around[from + i] / 3;
-                for (int j = i + 1; j < count; j++) {
-                    int t = around[from + j] / 3;
-                    double cos = unit[s * 3] * unit[t * 3] + unit[s * 3 + 1] * unit[t * 3 + 1]
-                            + unit[s * 3 + 2] * unit[t * 3 + 2];
-                    if (cos > crease && sharesEdge(indices, s, t, v)) run[find(run, i)] = find(run, j);
-                }
+                int root = run[i], t = face[i];
+                // bevels do not turn the run they belong to; the square lets the large faces decide among the rest
+                if (size[t] < BEVEL * size[face[root]]) continue;
+                for (int d = 0; d < 3; d++) sum[root * 3 + d] += size[t] * size[t] * unit[t * 3 + d];
             }
             int[] copy = new int[count];
             Arrays.fill(copy, -1);
-            double[] sum = new double[count * 3];
             for (int i = 0; i < count; i++) {
-                int root = find(run, i), t = around[from + i] / 3;
+                int root = run[i];
                 if (copy[root] < 0) {
                     copy[root] = made;
+                    double length = Math.sqrt(sum[root * 3] * sum[root * 3] + sum[root * 3 + 1] * sum[root * 3 + 1]
+                            + sum[root * 3 + 2] * sum[root * 3 + 2]);
+                    for (int d = 0; d < 3; d++) {
+                        normals[made * 3 + d] = length == 0 ? d == 1 ? 1 : 0 : (float) (sum[root * 3 + d] / length);
+                    }
                     source[made++] = v;
                 }
-                for (int d = 0; d < 3; d++) sum[root * 3 + d] += area[t * 3 + d];
                 result[around[from + i]] = copy[root];
-            }
-            for (int root = 0; root < count; root++) {
-                if (copy[root] < 0) continue;
-                double length = Math.sqrt(sum[root * 3] * sum[root * 3] + sum[root * 3 + 1] * sum[root * 3 + 1]
-                        + sum[root * 3 + 2] * sum[root * 3 + 2]);
-                for (int d = 0; d < 3; d++) {
-                    normals[copy[root] * 3 + d] = length == 0 ? d == 1 ? 1 : 0 : (float) (sum[root * 3 + d] / length);
-                }
             }
         }
 
         float[] positions = new float[made * 3];
-        float[] tone = new float[made], crack = new float[made], open = new float[made];
-        for (int i = 0; i < made; i++) {
-            System.arraycopy(pos, source[i] * 3, positions, i * 3, 3);
-            tone[i]  = mesh.tone()[source[i]];
-            crack[i] = mesh.crack()[source[i]];
-            open[i]  = mesh.open()[source[i]];
+        for (int i = 0; i < made; i++) System.arraycopy(pos, source[i] * 3, positions, i * 3, 3);
+        return new RockMesh(positions, Arrays.copyOf(normals, made * 3), new float[made], result, mesh.cell());
+    }
+
+    /**
+     * Sorts the triangles around v into runs: per triangle, the place of the largest of its run. The large faces start
+     * runs and spread across edges to those of nearly their direction; then each bevel joins the run beside it that it
+     * is turned least from.
+     */
+    private static int[] runs(int[] indices, int[] face, int v, double[] size, double[] unit, double crease) {
+        int count = face.length;
+        int[] run = new int[count];
+        Arrays.fill(run, -1);
+        double largest = 0;
+        for (int t : face) largest = Math.max(largest, size[t]);
+
+        for (boolean bevels = false; ; ) {
+            // spread the runs there are, the nearest in direction first served by the order of their seeds
+            for (boolean grown = true; grown; ) {
+                grown = false;
+                for (int i = 0; i < count; i++) {
+                    if (run[i] >= 0) continue;
+                    double best = -2;
+                    for (int j = 0; j < count; j++) {
+                        if (run[j] < 0 || !sharesEdge(indices, face[i], face[j], v)) continue;
+                        int seed = face[run[j]], t = face[i];
+                        double cos = unit[seed * 3] * unit[t * 3] + unit[seed * 3 + 1] * unit[t * 3 + 1]
+                                + unit[seed * 3 + 2] * unit[t * 3 + 2];
+                        boolean bevel = size[t] < BEVEL * size[seed];
+                        if (cos > best && (cos > crease || bevel && cos > BEVEL_TURN)) {
+                            best = cos;
+                            run[i] = run[j];
+                            grown = true;
+                        }
+                    }
+                }
+            }
+            int next = -1;
+            for (int i = 0; i < count; i++) {
+                if (run[i] < 0 && (bevels || size[face[i]] >= BEVEL * largest)
+                        && (next < 0 || size[face[i]] > size[face[next]])) {
+                    next = i;
+                }
+            }
+            if (next >= 0) run[next] = next;
+            else if (bevels) return run;
+            else bevels = true;
         }
-        return new RockMesh(positions, Arrays.copyOf(normals, made * 3), tone, crack, open, result, mesh.cell());
     }
 
     /** Whether two triangles around v have another vertex in common. */
@@ -291,19 +331,12 @@ public final class RockLibrary {
         int[] map = new int[vertices];
         int kept = 0;
         for (int v = 0; v < vertices; v++) map[v] = find(parent, v) == largest ? kept++ : -1;
-        float[] positions = new float[kept * 3], normals = new float[kept * 3];
-        float[] tone = new float[kept], crack = new float[kept], open = new float[kept];
+        float[] positions = new float[kept * 3];
         for (int v = 0; v < vertices; v++) {
-            int to = map[v];
-            if (to < 0) continue;
-            System.arraycopy(mesh.positions(), v * 3, positions, to * 3, 3);
-            System.arraycopy(mesh.normals(), v * 3, normals, to * 3, 3);
-            tone[to]  = mesh.tone()[v];
-            crack[to] = mesh.crack()[v];
-            open[to]  = mesh.open()[v];
+            if (map[v] >= 0) System.arraycopy(mesh.positions(), v * 3, positions, map[v] * 3, 3);
         }
         int[] joined = Arrays.stream(indices).map(v -> map[v]).filter(v -> v >= 0).toArray();
-        return new RockMesh(positions, normals, tone, crack, open, joined, mesh.cell());
+        return new RockMesh(positions, new float[kept * 3], new float[kept], joined, mesh.cell());
     }
 
     private static int find(int[] parent, int a) {

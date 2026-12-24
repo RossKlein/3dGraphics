@@ -2,6 +2,7 @@
 #include "common/frame.glsl"
 #include "common/ground.glsl"
 #include "common/hash.glsl"
+#include "common/unpack.glsl"
 
 // Many copies of the library's rocks, each half sunk in the ground of its own place.  Where one meets the ground its
 // foot flows into it; everything higher up keeps the shape it was made with.
@@ -36,8 +37,7 @@ const float PLATE_BAND  = 4.0;   // metres above the ground that its material co
 // ---- Inputs ----------------------------------------------------------
 
 layout(location = 0) in vec3 aPosition;   // metres from the mesh's origin
-layout(location = 1) in vec4 aNormal;     // xyz; w is unused
-layout(location = 2) in vec4 aSurface;    // tone, crack, open, spare
+layout(location = 1) in vec4 aPacked;     // normal and how broken, see common/unpack.glsl
 
 // One per copy; RockShader describes the words.
 struct Instance {
@@ -48,7 +48,7 @@ struct Instance {
     uint  soil;
     float fade;
     float size;         // metres across; below zero for a plate
-    float damp;         // of the climate, 0 to 1
+    uint  dampBed;      // the climate's dampness in the low half; then x and z of the beds' normal in the mesh
 };
 
 layout(std430, binding = 0) readonly buffer Instances {
@@ -64,8 +64,11 @@ layout(location = 4) uniform ivec3 anchor;            // whole metres, a multipl
 
 out vec3  vRelPos;      // camera-relative, world axes
 out vec3  vNormal;
-out vec3  vLocal;       // metres in the mesh's own space, so that detail stays on the rock however it is turned
-out vec3  vSurface;     // tone, crack, open
+// The rock's own space, turned so that its beds are level, and before any bending: the sheets are fixed in it.
+out vec3  vBedPos;      // metres
+out vec3  vBedNormal;
+out float vBroken;      // 0 on a big flat face to 1 where the rock is broken
+out float vCalm;        // share of its relief that a plate keeps here, 1 for any other rock
 out vec3  vWorld;       // metres from the anchor
 out float vDepth;
 
@@ -78,6 +81,7 @@ flat out float vBand;       // metres above the ground in which rock and ground 
 flat out vec4 vSoil;        // colour, amount
 flat out vec2 vFadeTint;
 flat out float vDamp;
+flat out int  vSeed;        // tells one rock from another, the same wherever the camera is
 
 // ---- Main ------------------------------------------------------------
 
@@ -88,6 +92,13 @@ mat3 rotation(vec4 q) {
     return mat3(1.0 - a.y - a.z, b.x + c.z,       b.z - c.y,
                 b.x - c.z,       1.0 - a.x - a.z, b.y + c.x,
                 b.z + c.y,       b.y - c.x,       1.0 - a.x - a.y);
+}
+
+// Turns the mesh's space so that the beds are level: y becomes the distance across them.  bed is their unit normal,
+// which leans no great way from the mesh's y.
+mat3 bedSpace(vec3 bed) {
+    vec3 along = normalize(vec3(1.0, 0.0, 0.0) - bed * bed.x);
+    return transpose(mat3(along, bed, cross(along, bed)));
 }
 
 // Lets the foot of a rock down into the ground and out over it.  All of it follows from where a vertex is and never
@@ -218,21 +229,21 @@ void main() {
     vec3 origin = vec3(it.x, it.y, it.z);
     vec4 soil   = unpackUnorm4x8(it.soil);
     float size   = abs(it.size);
-    vec3  normal = turn * aNormal.xyz;
+    vec3  meshNormal = unpackNormal(aPacked);
+    vec3  normal = turn * meshNormal;
+    float calm   = 1.0;
     float band;
     float above  = 1e9;
     float moved;
     vec3  rel;
-    vec3  surface = aSurface.xyz;
     if (it.size < 0.0) {
         band = PLATE_BAND;
         vec3  plane  = origin + turn * vec3(local.xy, 0.0);
         float relief = mix(CALM, 1.0, broken(plane)) * mix(1.0, CALM_FAR, smoothstep(FAR.x, FAR.y, length(plane)));
         // Its edges stay as deep in the ground as they are.
         relief = mix(1.0, relief, smoothstep(-1.0, 1.0, aPosition.z));
-        // Shallow clefts are no longer dark.
-        surface.yz = mix(vec2(0.0, 1.0), surface.yz, vec2(relief, mix(0.6, 1.0, relief)));
-        normal = turn * normalize(aNormal.xyz * vec3(relief, relief, 1.0));
+        calm   = relief;
+        normal = turn * normalize(meshNormal * vec3(relief, relief, 1.0));
         rel  = bent(plane, turn[2], it.scale * mix(FACE, aPosition.z, relief), normal, above, moved);
     } else {
         band = min(BAND * size, BAND_MOST);
@@ -245,8 +256,13 @@ void main() {
 
     vRelPos  = rel;
     vNormal  = normal;
-    vLocal   = local;
-    vSurface = surface;
+
+    vec2 lean = unpackSnorm4x8(it.dampBed).zw;
+    mat3 beds = bedSpace(vec3(lean.x, sqrt(max(1.0 - dot(lean, lean), 0.0)), lean.y));
+    vBedPos    = beds * local;
+    vBedNormal = beds * meshNormal;
+    vBroken    = unpackBroken(aPacked);
+    vCalm      = calm;
     vWorld   = cameraFromAnchor + rel;
     vDepth   = length(viewPos.xyz);
 
@@ -257,5 +273,8 @@ void main() {
     vBand     = band;
     vSoil     = soil;
     vFadeTint = vec2(it.fade, 0.0);
-    vDamp     = it.damp;
+    vDamp     = float(it.dampBed & 0xFFFFu) / 65535.0;
+    // Of what is stored of the rock, not of where the camera has it.
+    uint own  = it.turnXY * 1597334677u ^ it.turnZW * 3812015801u ^ floatBitsToUint(it.scale) * 2798796415u;
+    vSeed     = int((own ^ (own >> 15u)) * 2246822519u >> 8u);
 }

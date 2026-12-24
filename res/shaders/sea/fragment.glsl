@@ -17,9 +17,9 @@ const float MAX_PATH      = 400.0;   // longer paths through the water look the 
 const float OPEN_UNDER    = 60.0;    // depth assumed where there is no ground
 const float GAMMA         = 2.2;
 
-// As the terrain lights level ground.
+// About as bright as level ground is lit: all but fully at noon, when the sun is at its highest.
 const float AMBIENT = 0.28;
-const float DIFFUSE = 0.72;
+const float DIFFUSE = 0.9;
 
 // Ripples: size of a noise cell in metres, and the slope across it.
 const vec3  RIPPLE_SIZE      = vec3(23.0, 7.0, 2.5);

@@ -29,12 +29,13 @@ import java.util.List;
 import static org.lwjgl.opengl.GL33.glBindVertexArray;
 
 /**
- * Draws every rock in sight with one call.
+ * Draws every rock in sight with two calls.
  *
  * <p>Each frame the squares within reach of each size are looked up, and every rock of those in view is tested by
  * itself, given a level of detail and counted in the bucket of its mesh. The instance records are then written bucket
- * by bucket, one draw command to a bucket. Everything is kept in flat arrays that are reused, so a frame allocates
- * nothing.
+ * by bucket, one draw command to a bucket, nearest first within each so that they hide what is behind them. The rocks
+ * that are dissolving have buckets of their own, after all the others, and are drawn by a second program. Everything is
+ * kept in flat arrays that are reused, so a frame allocates nothing.
  *
  * <p>The shader meets the rocks with the {@link DrawnGround}, so this draws after the terrain.
  */
@@ -80,7 +81,7 @@ public final class RockRenderer implements RenderFeature {
 
     /** A rock of the library on the GPU. */
     private record Kind(MeshPool.Range[] levels, float[] cells,
-                        float x, float y, float z, float radius, float metres, boolean plate) {
+                        float x, float y, float z, float radius, float metres, boolean plate, int bed) {
 
         /** How much further than its mesh says a placed copy may reach. */
         float bend() { return plate ? RockShader.BEND : 0; }
@@ -98,6 +99,9 @@ public final class RockRenderer implements RenderFeature {
     /** Metres; see {@link RockShader#loadCamera}. */
     private static final double ANCHOR_STEP = 4096;
 
+    /** Bands of distance that rocks are put in order by, each about an eighth further off than the one before. */
+    private static final int BANDS = 128;
+
     private static final int INITIAL_INSTANCES = 1 << 14;
     private static final int INITIAL_COMMANDS  = 1 << 9;
 
@@ -108,6 +112,7 @@ public final class RockRenderer implements RenderFeature {
     private int                 levelCount = 1;
 
     private RockShader     shader;
+    private RockShader     dissolving;
     private MeshPool       pool;
     private InstanceBuffer instances;
 
@@ -125,11 +130,20 @@ public final class RockRenderer implements RenderFeature {
     private float[]    seenY      = new float[INITIAL_INSTANCES];
     private float[]    seenZ      = new float[INITIAL_INSTANCES];
     private float[]    seenFade   = new float[INITIAL_INSTANCES];
+    private int[]      seenBand   = new int[INITIAL_INSTANCES];
     private int        seen;
 
-    /** Per bucket, which is a level and a kind: how many rocks, then where the next one's record goes. */
+    /** The rocks in view, nearest first. */
+    private int[]       order = new int[INITIAL_INSTANCES];
+    private final int[] bands = new int[BANDS];
+
+    /**
+     * Per bucket, which is a level and a kind, first of the rocks fully there and then of the dissolving ones: how many
+     * rocks, then where the next one's record goes.
+     */
     private int[] buckets = new int[0];
     private int   commands;
+    private int   solidCommands;    // the first of them, of the rocks that are fully there
 
     /** Inward unit normals of the four sides of the view, camera-relative; all four go through the camera. */
     private final float[] planes = new float[12];
@@ -157,6 +171,7 @@ public final class RockRenderer implements RenderFeature {
     public void init(GpuScope gpu) {
         RockCharacter character = catalog.character();
         shader = gpu.own(RockShader.instanced(character.dry(), character.damp()), RockShader::exit);
+        dissolving = gpu.own(RockShader.dissolving(character.dry(), character.damp()), RockShader::exit);
         pool   = gpu.own(new MeshPool(RockVertices.STRIDE, RockVertices.LAYOUT), MeshPool::dispose);
         instances = gpu.own(new InstanceBuffer(RockShader.INSTANCE_BYTES, INITIAL_INSTANCES, INITIAL_COMMANDS),
                 InstanceBuffer::dispose);
@@ -173,7 +188,7 @@ public final class RockRenderer implements RenderFeature {
         }
         float[] c = rock.centre();
         kinds[kind.id()] = new Kind(levels, cells, c[0], c[1], c[2], rock.radius(), (float) kind.size().metres,
-                kind.form() == RockKind.Form.PLATE);
+                kind.form() == RockKind.Form.PLATE, packBed(kind.bed()));
         levelCount = Math.max(levelCount, levels.length);
     }
 
@@ -198,9 +213,10 @@ public final class RockRenderer implements RenderFeature {
         errorDistance = (float) (ERROR_PER_CELL / MAX_ERROR_PIXELS * view.projection().m11() * frameHeight / 2.0);
         sides(view.view(), view.projection());
 
-        int bucketCount = levelCount * kinds.length;
+        int bucketCount = 2 * levelCount * kinds.length;
         if (buckets.length != bucketCount) buckets = new int[bucketCount];
         else Arrays.fill(buckets, 0);
+        Arrays.fill(bands, 0);
         seen = 0;
         seenTileCount = 0;
         commands = 0;
@@ -215,17 +231,24 @@ public final class RockRenderer implements RenderFeature {
     void submit() {
         int anchorX = (int) (Math.floor(cameraX / ANCHOR_STEP) * ANCHOR_STEP);
         int anchorZ = (int) (Math.floor(cameraZ / ANCHOR_STEP) * ANCHOR_STEP);
-        shader.startShader();
-        shader.loadCamera(anchorX, anchorZ,
-                (float) (cameraX - anchorX), (float) cameraY, (float) (cameraZ - anchorZ));
         ground.bind();
         pool.bind();
         long offset = instances.bind(RockShader.INSTANCES);
-        pool.drawIndirect(offset, commands);
+        draw(shader, anchorX, anchorZ, offset, solidCommands);
+        draw(dissolving, anchorX, anchorZ, offset + (long) solidCommands * InstanceBuffer.COMMAND_BYTES,
+                commands - solidCommands);
         instances.end(RockShader.INSTANCES);
         glBindVertexArray(0);
         ground.unbind();
-        shader.stopShader();
+    }
+
+    private void draw(RockShader program, int anchorX, int anchorZ, long offset, int count) {
+        if (count == 0) return;
+        program.startShader();
+        program.loadCamera(anchorX, anchorZ,
+                (float) (cameraX - anchorX), (float) cameraY, (float) (cameraZ - anchorZ));
+        pool.drawIndirect(offset, count);
+        program.stopShader();
     }
 
     // ---- Culling ----------------------------------------------------------
@@ -365,15 +388,20 @@ public final class RockRenderer implements RenderFeature {
             int   level   = k.cells.length - 1;
             while (level > 0 && k.cells[level] * perCell >= nearest) level--;
 
-            int bucket = level * kinds.length + (kind[i] & 0xFFFF);
+            float fade   = Math.min(1f, (reach - distance) / fadeLength);
+            int   bucket = level * kinds.length + (kind[i] & 0xFFFF) + (fade < 1 ? levelCount * kinds.length : 0);
             buckets[bucket]++;
+            // The exponent and two more bits of the squared distance: a logarithm for next to nothing.
+            int band = Math.max(0, Math.min(BANDS - 1, (Float.floatToRawIntBits(squared) >>> 21) - (127 << 2)));
+            bands[band]++;
+            seenBand[seen]   = band;
             seenTile[seen]   = tileIndex;
             seenRock[seen]   = i;
             seenBucket[seen] = bucket;
             seenX[seen]      = x;
             seenY[seen]      = y;
             seenZ[seen]      = z;
-            seenFade[seen]   = Math.min(1f, (reach - distance) / fadeLength);
+            seenFade[seen]   = fade;
             seen++;
         }
     }
@@ -381,6 +409,11 @@ public final class RockRenderer implements RenderFeature {
     /** The size of a record: its sign tells the shader whether it is a plate. */
     private static float size(Kind kind, float scale) {
         return (kind.plate ? -kind.metres : kind.metres) * scale;
+    }
+
+    /** The upper half of a record's last word: x and z of the beds' normal, a signed byte each. */
+    private static int packBed(float[] bed) {
+        return (Math.round(bed[0] * 127) & 0xFF) << 16 | (Math.round(bed[2] * 127) & 0xFF) << 24;
     }
 
     private void reserve(int rocks) {
@@ -393,16 +426,22 @@ public final class RockRenderer implements RenderFeature {
         seenY      = Arrays.copyOf(seenY, length);
         seenZ      = Arrays.copyOf(seenZ, length);
         seenFade   = Arrays.copyOf(seenFade, length);
+        seenBand   = Arrays.copyOf(seenBand, length);
+        order      = new int[length];
     }
 
     // ---- Writing ----------------------------------------------------------
 
     /** Sorts by counting: first where each bucket starts, then every record straight to its place. */
     private void write() {
-        for (int count : buckets) {
-            if (count > 0) commands++;
+        solidCommands = 0;
+        for (int b = 0; b < buckets.length; b++) {
+            if (buckets[b] == 0) continue;
+            commands++;
+            if (b < buckets.length / 2) solidCommands++;
         }
         instances.begin(seen, commands);
+        sort();
 
         // Finest levels first, which are mostly the nearest, so that they hide what is drawn after them.
         long command = instances.commands();
@@ -410,7 +449,7 @@ public final class RockRenderer implements RenderFeature {
         for (int b = 0; b < buckets.length; b++) {
             int count = buckets[b];
             if (count == 0) continue;
-            MeshPool.Range mesh = kinds[b % kinds.length].levels[b / kinds.length];
+            MeshPool.Range mesh = kinds[b % kinds.length].levels[b / kinds.length % levelCount];
             MemoryUtil.memPutInt(command, mesh.indexCount());
             MemoryUtil.memPutInt(command + 4, count);
             MemoryUtil.memPutInt(command + 8, mesh.firstIndex());
@@ -422,13 +461,13 @@ public final class RockRenderer implements RenderFeature {
         }
 
         long records = instances.records();
-        for (int i = 0; i < seen; i++) {
+        for (int n = 0; n < seen; n++) {
+            int      i     = order[n];
             RockTile tile  = seenTiles[seenTile[i]];
             int      rock  = seenRock[i];
             int[]    look  = tile.look();
             int      at    = rock * RockTile.LOOK;
             float    scale = tile.place()[rock * RockTile.PLACE + 3];
-
 
             long to = records + (long) buckets[seenBucket[i]]++ * RockShader.INSTANCE_BYTES;
             MemoryUtil.memPutFloat(to, seenX[i]);
@@ -440,7 +479,19 @@ public final class RockRenderer implements RenderFeature {
             MemoryUtil.memPutInt(to + 24, look[at + 4]);
             MemoryUtil.memPutFloat(to + 28, seenFade[i]);
             MemoryUtil.memPutFloat(to + 32, size(kinds[tile.kind()[rock] & 0xFFFF], scale));
-            MemoryUtil.memPutInt(to + 36, look[at + 5]);
+            int   dampness = Math.round(Math.max(0, Math.min(1, Float.intBitsToFloat(look[at + 5]))) * 65535);
+            MemoryUtil.memPutInt(to + 36, dampness | kinds[tile.kind()[rock] & 0xFFFF].bed);
         }
+    }
+
+    /** Puts {@link #order} nearest first, by counting. */
+    private void sort() {
+        int start = 0;
+        for (int b = 0; b < BANDS; b++) {
+            int count = bands[b];
+            bands[b] = start;
+            start += count;
+        }
+        for (int i = 0; i < seen; i++) order[bands[seenBand[i]]++] = i;
     }
 }

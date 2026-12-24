@@ -30,7 +30,8 @@ import org.lwjgl.opengl.GL30;
  * <li value="6">soil, as in {@code RockPacking}
  * <li>how much of the rock is there, 0 to 1, for dissolving at the edge of sight
  * <li>metres across, a float, negative for a plate, which is bent to the ground
- * <li>dampness of the climate, 0 to 1, a float, which decides the stone
+ * <li>in the low half the dampness of the climate, 0 to 1 in 65535ths, which decides the stone; then a signed byte
+ *     each for x and z of the unit normal of the rock's beds in its mesh, in 127ths
  * </ol>
  *
  * <p>It finds the ground that the rocks stand in through {@code common/ground.glsl}, see {@code DrawnGround}.
@@ -69,12 +70,8 @@ public class RockShader extends Shader {
         super(VERT, FRAG, defines(SHOWN_DRY, SHOWN_DAMP));
     }
 
-    private RockShader(RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        super(INSTANCED, FRAG, defines(dry, damp)
-                .put("GROUND",     1)
-                .put("LOD_COUNT",  World.LOD_COUNT)
-                .put("RING_VERTS", World.RING_VERTS)
-                .put("BEND_MOST",  BEND));
+    private RockShader(ShaderDefines defines) {
+        super(INSTANCED, FRAG, defines);
     }
 
     /**
@@ -82,7 +79,23 @@ public class RockShader extends Shader {
      * @param damp its stone in humid ones
      */
     public static RockShader instanced(RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        return new RockShader(dry, damp);
+        return new RockShader(inGround(dry, damp));
+    }
+
+    /**
+     * As {@link #instanced}, for the copies that are only partly there. It discards pixels, which keeps the GPU from
+     * skipping hidden ones early, so the rest are not drawn with it.
+     */
+    public static RockShader dissolving(RockCharacter.Stone dry, RockCharacter.Stone damp) {
+        return new RockShader(inGround(dry, damp).put("FADING", 1));
+    }
+
+    private static ShaderDefines inGround(RockCharacter.Stone dry, RockCharacter.Stone damp) {
+        return defines(dry, damp)
+                .put("GROUND",     1)
+                .put("LOD_COUNT",  World.LOD_COUNT)
+                .put("RING_VERTS", World.RING_VERTS)
+                .put("BEND_MOST",  BEND);
     }
 
     private static ShaderDefines defines(RockCharacter.Stone dry, RockCharacter.Stone damp) {

@@ -80,9 +80,7 @@ public final class RockTest {
                 RockMesh a = one[level], b = other[level];
                 boolean same = Arrays.equals(a.positions(), b.positions())
                         && Arrays.equals(a.normals(), b.normals())
-                        && Arrays.equals(a.tone(), b.tone())
-                        && Arrays.equals(a.crack(), b.crack())
-                        && Arrays.equals(a.open(), b.open())
+                        && Arrays.equals(a.broken(), b.broken())
                         && Arrays.equals(a.indices(), b.indices());
                 if (!same) throw new AssertionError("two different meshes at level " + level + " of " + kind);
             }

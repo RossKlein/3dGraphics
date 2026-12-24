@@ -27,6 +27,9 @@ float landGrain(vec2 worldXZ) {
 
 // ---- The ground -----------------------------------------------------
 
+const float GROUND_BROKEN = 0.5;    // how broken bare rock is, between a flat face and an edge
+const int   GROUND_SEED   = 57;
+
 // The colour of a point of ground in the light, before haze.
 //
 // world is in metres, y above sea level; n is the smooth normal and facet that of the triangle; soil is gamma-encoded
@@ -53,16 +56,16 @@ vec3 landscape(vec3 world, vec3 n, vec3 facet, vec3 soil, float rock, float damp
     vec3  lit   = sunAndSky(n, 1.0) * soil * (0.92 + 0.16 * grain);
 
     if (rockAmount > 0.0) {
-        // With the same chips, cracks and light as the rocks that lie on it.
-        vec3  shade;
+        // With the same blocks, colour and light as the rocks that lie on it, their beds level here.
         // Mostly the light of the triangle itself, or the smoothed normals would wash the edges of the faces out
-        vec3  hard   = normalize(mix(n, facet, 0.7));
-        // High ground is mountain, which breaks into larger pieces.
-        vec3  broken = rockDetail(world, ivec3(0), hard, reach, 0.8, smoothstep(60.0, 120.0, world.y), shade);
-        // Walls darker than ledges and each side its own tone, so that faces stay apart even with the sun behind.
-        float face   = 0.5 + 1.8 * (clamp(hard.y, 0.3, 0.68) - 0.52) + 0.25 * dot(hard.xz, vec2(0.8, -0.6));
-        vec3  stone  = rockColour(face + 0.1 * (grain - 0.5), world, damp) * shade;
-        lit = mix(lit, rockLight(broken, 1.0) * stone, rockAmount);
+        vec3  hard  = normalize(mix(n, facet, 0.7));
+        float side  = 1.0 - smoothstep(0.6, 0.9, abs(hard.y));
+        float rise  = sunRise(vec3(0.0, 1.0, 0.0) - hard * hard.y, hard);
+        float sun;
+        vec3  slope = rockSheets(world, GROUND_SEED, reach, side, mix(QUIET, 1.0, GROUND_BROKEN) * mix(0.6, 1.0, side),
+                                 GROUND_BROKEN, vec3(0.0), rise, sun);
+        vec3  broken = normalize(hard + slope - dot(slope, hard) * hard);
+        lit = mix(lit, sunAndSky(broken, sun) * rockColour(damp, 0.0, world.y), rockAmount);
     }
     return lit;
 }

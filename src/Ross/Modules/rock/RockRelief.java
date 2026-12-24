@@ -7,7 +7,7 @@ package Ross.Modules.rock;
  * <p>Waves and exponentials here and in the shapes use {@link StrictMath}, so that a seed gives the same rock on every
  * machine.
  *
- * <p>{@link #offset} keeps scratch and leaves its by-products in the instance, so one instance serves one thread.
+ * <p>{@link #offset} keeps scratch in the instance, so one instance serves one thread.
  */
 final class RockRelief {
 
@@ -45,10 +45,6 @@ final class RockRelief {
     /** From the middle of that block to the point, in blocks. */
     private double cellX;
     private double cellZ;
-
-    // by-products of the last call of offset(), for colouring
-    private double tone  = .5;
-    private double crack = 0;
 
     /** Single boulders higher than this share of their width are pillars. */
     private static final double PILLAR = 1.28;
@@ -88,12 +84,6 @@ final class RockRelief {
         double blocks = r.jointed() ? 3 : 1.8;
         return r.bulge() + r.layer() + r.block() * blocks + r.crackDepth() * 1.2 + r.grain() * 2;
     }
-
-    /** Of the point of the last {@link #offset}: 0 for soft dark layers to 1 for hard light ones. */
-    double tone() { return tone; }
-
-    /** Of the point of the last {@link #offset}: 0 on open faces to 1 deep in a crack. */
-    double crack() { return crack; }
 
     // ---------- the rock noise ----------
 
@@ -144,9 +134,6 @@ final class RockRelief {
         double g = grainSize;
         out += grain * (1.3 - .6 * hard) * (noise3(x / g, y / g, z / g, s + 6)
                 + .5 * noise3(x / g * 2.1, y / g * 2.1, z / g * 2.1, s + 7));
-
-        tone  = clamp01(hard * .6 + step * .2 + .2);
-        crack = clamp01(cut * .8 + .5 * clamp01(-face / (layer + block + 1e-6)));
         return out;
     }
 
@@ -212,9 +199,6 @@ final class RockRelief {
         double out = bulge * noise3(x / bulgeSize, y / bulgeSize * .55, z / bulgeSize, s + 1)
                 + ledge + face + block * big * 1.6 - crackDepth * cut
                 + grain * noise3(x / g, y / g, z / g, s + 6);
-
-        tone  = clamp01(.2 + hard * .55 + stand * .18);
-        crack = clamp01(far ? cut * .7 : cut);
         return out;
     }
 

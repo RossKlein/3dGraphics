@@ -58,7 +58,7 @@ final class PlateShape extends RockShape {
     /** A block between two breaks of a bed, set forward by step, its face slanting about (x, v). */
     private record Block(double x, double v, double step, double slantX, double slantY) { }
 
-    private record Bed(double step, double tone, Break[] breaks, Block[] blocks) { }
+    private record Bed(double step, Break[] breaks, Block[] blocks) { }
 
     /** A part of the face that stands out or falls back, over some beds. */
     private record Buttress(double x, double half, double lean, double v0, double v1, double step) { }
@@ -81,9 +81,6 @@ final class PlateShape extends RockShape {
     private final Buttress[] buttresses;
     private final Joint[]    joints;
     private final Facet[]    facets;
-
-    // of the last point asked about
-    private double tone, crack;
 
     private PlateShape(RockSettings settings, double halfWidth, double halfHeight) {
         super(-halfWidth - 2, MIDDLE - halfHeight - 2, BACK - 1, halfWidth + 2, MIDDLE + halfHeight + 2, FRONT + 1);
@@ -175,7 +172,7 @@ final class PlateShape extends RockShape {
                 blocks[n] = new Block((left + right) / 2, middle, set, random(id, 18, -.03, .03),
                         random(id, 19, -.05, .05));
             }
-            all[k] = new Bed(step, random(k, 20, 0, 1), here.toArray(Break[]::new), blocks);
+            all[k] = new Bed(step, here.toArray(Break[]::new), blocks);
         }
         return all;
     }
@@ -294,7 +291,6 @@ final class PlateShape extends RockShape {
             double plane = Math.max(1, f.z() - f.fallX() * dx - f.fallY() * dv) + 4 * out;
             if (plane < front) {
                 front = plane;
-                cut = 0;
             }
         }
         double cleft = 0;
@@ -312,8 +308,6 @@ final class PlateShape extends RockShape {
         front = Math.min(front, Math.min(SUNK + 5 * Math.max(0, within),
                 half + 5 * Math.max(0, within - BAND * clamp01(.5 + 1.5 * noise3(x / 14, v / 14, 4, seed + 8)))));
 
-        tone  = clamp01(.25 + bed.tone() * .5);
-        crack = clamp01(Math.max(cut, cleft) / 2.5);
         return Math.min(Math.min(front - z, z - BACK), Math.min(fromSide, fromEnd));
     }
 
@@ -325,15 +319,5 @@ final class PlateShape extends RockShape {
     @Override
     boolean finished() {
         return true;
-    }
-
-    @Override
-    double tone() {
-        return tone;
-    }
-
-    @Override
-    double crack() {
-        return crack;
     }
 }

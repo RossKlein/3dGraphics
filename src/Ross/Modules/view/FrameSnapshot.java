@@ -17,7 +17,7 @@ import Ross.Modules.math.Vec4f;
  * @param cameraPos    true world position of the camera
  * @param timeOfDay    0 = midnight, 0.25 = dawn, 0.5 = noon, 0.75 = dusk
  * @param sunDir       world-space direction toward the sun
- * @param sunIntensity 0 when the sun is below the horizon or behind the camera, 1 at zenith
+ * @param sunIntensity 0 when the sun is below the horizon or behind the camera, 1 at its highest
  * @param sunColor     warm orange at dawn and dusk, pale yellow-white at noon
  * @param sunScreenX   sun UV in [0,1] when on screen; -1 when behind the camera
  * @param sunScreenY   as {@code sunScreenX}
@@ -39,12 +39,18 @@ public record FrameSnapshot(
         float aspect,
         float fov) {
 
+    /**
+     * How far the sun's way across the sky leans from upright, as its offset towards +z for each unit of the circle it
+     * runs. It keeps the sun from ever standing overhead, where walls and level ground would be all that it told apart.
+     */
+    private static final float SUN_LEAN = 0.85f;
+
     static FrameSnapshot of(Camera camera, float timeOfDay, SceneConfig config, float aspect) {
         Mat4f view       = camera.rotation().toMatrix();
         Mat4f projection = new Mat4f().infinitePerspective(camera.fov(), aspect, config.nearPlane());
 
         float angle  = (float) ((timeOfDay - 0.5f) * 2.0 * Math.PI);
-        Vec3f sunDir = new Vec3f((float) Math.sin(angle), (float) Math.cos(angle), 0.3f).normalize();
+        Vec3f sunDir = new Vec3f((float) Math.sin(angle), (float) Math.cos(angle), SUN_LEAN).normalize();
 
         float dayF     = Math.max(0f, smoothstep(0.30f, 0.48f, timeOfDay) - smoothstep(0.52f, 0.70f, timeOfDay));
         Vec3f sunColor = new Vec3f(1.0f, 0.50f + dayF * (0.97f - 0.50f), 0.15f + dayF * (0.80f - 0.15f));
@@ -59,7 +65,8 @@ public record FrameSnapshot(
             float invNegVz = 1.0f / (-viewDir.z);
             sunScreenX     = projection.m00() * viewDir.x * invNegVz * 0.5f + 0.5f;
             sunScreenY     = projection.m11() * viewDir.y * invNegVz * 0.5f + 0.5f;
-            sunIntensity   = Math.max(0f, sunDir.y);
+            // Against the height at noon, which the lean keeps short of overhead.
+            sunIntensity   = Math.max(0f, sunDir.y) * (float) Math.sqrt(1 + SUN_LEAN * SUN_LEAN);
         }
 
         return new FrameSnapshot(view, projection, camera.position(), timeOfDay, sunDir, sunIntensity, sunColor,

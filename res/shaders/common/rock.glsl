@@ -1,4 +1,4 @@
-// The colour, broken surface and light of rock, shared so that the ground between rocks matches them.
+// The colour and broken surface of rock, shared so that the ground between rocks matches them.
 //
 // Needs common/frame.glsl, and defines the including shader must have:
 //   ROCK_LIGHT, ROCK_DARK  (vec3)  the stone of humid places
@@ -21,151 +21,102 @@ float rockNoiseAt(vec3 p, ivec3 origin) {
                    mix(rockHash(c + ivec3(0, 1, 1)), rockHash(c + ivec3(1, 1, 1)), f.x), f.y), f.z);
 }
 
-float rockNoise(vec3 p) {
-    return rockNoiseAt(p, ivec3(0));
-}
-
 // ---- Broken surface -------------------------------------------------
-// Steep faces are broken into chips: space is cut into cells around scattered points, and each cell is a flat face
-// tilted its own way, which is what reads as angular rock from a distance.  Only the one large size, of cliffs and
-// of mountains: smaller ones make rock look crumbly.
+// Stone breaks into blocks: beds of very uneven thickness, cut by joints that lean either way and do not run on from
+// bed to bed.  Some blocks are massive, others are broken again into smaller ones, and those once more; what is inside
+// a block ends at its own edges.  Each face of a block is tilted its own way, which is what tells them apart.  Three
+// sizes, each fading out before it gets down to a few pixels while the larger ones carry on.
 //
-// Close by, stone also splits into thin sheets: level layers of uneven thickness, each broken into pieces that are much wider than
-// they are thick.  Seen from the side they stack up with broken ends; from above they are plates.  Only patches of a
-// surface are broken like this, at cracks and here and there; between them it is left quiet, so that the big planes of
-// the meshes and of the ground are what is read.
+// Nothing here paints: the blocks turn normals, and keep the sun off the strip under an edge that stands far out.
 
-// Metres across of the chips, of rock in general and of mountains.  4096 metres must hold a whole number of each.
-const float CHIP_SIZE[2]  = float[](2.56, 5.12);
-const float CHIP_TILT     = 0.4;
-const float CHIP_CALM     = 0.45;    // of that for the larger size: a mountain side is so wide that it would look speckled
-const float CHIP_FLAT     = 1.7;     // times as wide as high, as rock breaks along its beds
-const float CRACK_SHARE   = 0.14;    // of the borders between chips that are open
-const float CRACK_WIDTH   = 0.025;   // half of it, as a share of a chip
+const float QUIET = 0.85;    // tilt and edges on big flat faces, of those where the rock is broken
 
-// Metres across of the pieces of sheets, larger first.  4096 metres must hold a whole number of each.
-const float SHEET_WIDTH[2]  = float[](1.0, 0.25);
-// Metres of surface to a pixel at which each size begins to fade and is gone: some 40 and 15 metres away.
-const float SHEET_FAR[2]    = float[](0.045, 0.016);
-const float SHEET_FLAT      = 6.0;    // times as wide as thick
-const float SHEET_TILT[2]   = float[](0.24, 0.16);
-const float SHEET_EDGE      = 0.12;   // width of the dark line under an edge, as a share of the thickness
-const float SHEET_BEVEL     = 0.3;    // share of the thickness over which an edge is rounded off
-const float BED_THICKNESS   = 1.7;    // metres between the long cracks, not all of which are there
-const vec3  RUST            = vec3(1.22, 0.94, 0.72);
+// Mean thickness of the beds of each size, metres, larger first, and the metres of surface to a pixel at which the size
+// begins to fade and at which it is gone: some 200, 50 and 14 metres away.
+const float BED_THICK[3] = float[](1.4, 0.45, 0.14);
+const vec2  BED_SEEN[3]  = vec2[](vec2(0.16, 0.3), vec2(0.045, 0.08), vec2(0.012, 0.022));
+// Tangent of the angle that a face is tilted by at most, 8 to 10 degrees; no face by less than half of it.
+const float BED_TILT[3]  = float[](0.14, 0.165, 0.176);
+const vec2  BLOCK_WIDE   = vec2(1.6, 3.6);   // width of a block, in thicknesses of its bed
+const float BEDS_WHOLE   = 0.15;             // share of the beds that no joint crosses
+const float JOINT_LEAN   = 0.46;             // most that a joint leans from upright, as a tangent: 25 degrees
+const float JOINTS_OPEN  = 0.8;              // share of the joints that show as a groove
+const float EDGE_BEVEL   = 0.1;              // share of the mean thickness over which an edge is rounded off
+const float EDGE_LIP     = 0.5;              // how far the normal turns up at the top of a bed
+const float EDGE_UNDER   = 0.6;             // and down at the foot of the one above
+const float EDGE_JOINT   = 0.55;             // and towards each other at a joint
+const float EDGE_HIGH    = 0.67;             // the beds whose chance is above this stand out far enough for a shadow
+const float STAND_MOST   = 0.3;              // of the mean thickness
 
-uint chipHash(ivec3 cell) {
+uint sheetHash(ivec3 cell) {
     uint n = uint(cell.x) * 1597334677u ^ uint(cell.y) * 3812015801u ^ uint(cell.z) * 2798796415u;
     n = (n ^ (n >> 15u)) * 2246822519u;
     n = (n ^ (n >> 13u)) * 3266489917u;
     return n ^ (n >> 16u);
 }
 
-// A line of the given width in metres at distance d; narrower than a pixel, it is as wide as one and much fainter.
-float fineLine(float d, float width, float pixel) {
-    float drawn = max(width, pixel);
-    return (1.0 - smoothstep(0.4 * drawn, drawn, d)) * (width / drawn);
+// How steeply the sun comes down on a face, as metres along the beds' normal for each metre that an edge stands out.
+// up is the direction along the face in which the beds are stacked, n the face's normal; both in world axes.
+float sunRise(vec3 up, vec3 n) {
+    float length2 = dot(up, up);
+    if (length2 < 1e-12) return 0.0;
+    // None where the face is turned from the sun: there is no sunlight on it for an edge to keep off, and a strip would
+    // only dim what the ground throws back.
+    float facing = dot(uSunDir, n);
+    return max(dot(uSunDir, up) * inversesqrt(length2), 0.0) / max(facing, 0.08) * smoothstep(0.0, 0.15, facing);
 }
 
-// One size of sheets.  p is in metres from origin, and is moved on for the next size down.  Adds the tilt of the piece
-// to slope and darkens shade along its edges.  side is 1 on a steep face and 0 on a flat top.
-void sheets(inout vec3 p, ivec3 origin, int size, float pixel, float side, float strength,
-            inout vec3 slope, inout float shade) {
-    float width = SHEET_WIDTH[size];
-    float thick = width / SHEET_FLAT;
+// Where bed boundary k lies, in thicknesses, and the chance that goes with the bed above it.  Every other boundary may
+// be missing, which makes one thick bed of two.
+bool boundary(int k, int size, int seed, out float at, out uint chance) {
+    chance = sheetHash(ivec3(k, size, seed));
+    at     = float(k) + (float(chance >> 24u) / 255.0 - 0.5) * 0.6;
+    return (k & 1) != 0 || (chance & 255u) > 127u;
+}
 
-    // Layer k begins at k, moved up or down by chance, so that no two are alike.
-    float y     = p.y / thick;
-    int   k     = int(floor(y));
-    uint  under = chipHash(ivec3(k, size, 57));
-    float low   = float(k) + (float(under >> 24u) / 255.0 - 0.5) * 0.85;
-    uint  over;
-    float high;
-    if (y < low) {
-        over  = under;
-        high  = low;
-        k    -= 1;
-        under = chipHash(ivec3(k, size, 57));
-        low   = float(k) + (float(under >> 24u) / 255.0 - 0.5) * 0.85;
-    } else {
-        over = chipHash(ivec3(k + 1, size, 57));
-        high = float(k + 1) + (float(over >> 24u) / 255.0 - 0.5) * 0.85;
-        if (y >= high) {
-            k    += 1;
-            low   = high;
-            under = over;
-            over  = chipHash(ivec3(k + 1, size, 57));
-            high  = float(k + 1) + (float(over >> 24u) / 255.0 - 0.5) * 0.85;
+// One size of blocks.  p is in metres, y across the beds.  Adds the tilt of the surface to slope and takes from sun
+// what an edge above keeps off.  Returns the block's own random number, in middle the way from p to the middle of the
+// block and in massive whether its bed is too thick to be broken further.
+uint blocks(vec3 p, int seed, int size, float pixel, float side, float strength, float rise, float fade,
+            inout vec3 slope, inout float sun, out vec3 middle, out bool massive) {
+    float thick = BED_THICK[size];
+
+    float y    = p.y / thick;
+    int   here = int(floor(y));
+    float low  = float(here) - 3.0, high = float(here) + 3.0;
+    uint  bed  = 0u, over = 0u;
+    int   k    = here - 2;
+    for (int j = here - 2; j <= here + 2; j++) {
+        float at;
+        uint  chance;
+        if (!boundary(j, size, seed, at, chance)) continue;
+        if (at <= y) {
+            low = at; bed = chance; k = j;
+        } else {
+            high = at; over = chance;
+            break;
         }
     }
+    massive = high - low > 1.7;
 
-    // The piece of this layer: the nearest of the four scattered points around, in the plane of the layer.  Every
-    // layer has them elsewhere.
-    // Leaning, so that the breaks of a stack do not run plumb.
-    vec2  q      = (p.xz + p.y * vec2(0.55, -0.35)) / width + vec2(under & 255u, under >> 8u & 255u) / 256.0;
+    // The block of this bed: the nearest of the four scattered points around, in the plane of the bed.
+    float wide  = mix(BLOCK_WIDE.x, BLOCK_WIDE.y, float(bed >> 8u & 255u) / 255.0);
+    float width = thick * clamp(high - low, 0.6, 1.8) * wide;
+    if (float(bed >> 16u & 255u) < 255.0 * BEDS_WHOLE) width *= 5.0;
+    uint  set    = bed * 2654435761u;
+    vec2  lean   = (vec2(set >> 24u, set >> 16u & 255u) / 255.0 - 0.5) * (2.0 * JOINT_LEAN);
+    vec2  q      = (p.xz + (y - low) * thick * lean) / width + vec2(set & 255u, set >> 8u & 255u) / 256.0;
     vec2  corner = floor(q - 0.5);
-    ivec2 first  = ivec2(corner) + ivec2(vec2(origin.xz) / width);
+    ivec2 first  = ivec2(corner);
     vec2  f      = q - corner;
 
     float near = 1e9, next = 1e9;
     vec2  toNear = vec2(0.0), toNext = vec2(0.0);
-    uint  nearId = 0u;
+    uint  nearId = 0u, nextId = 0u;
     for (int i = 0; i < 4; i++) {
         ivec2 step = ivec2(i & 1, i >> 1);
-        uint  id   = chipHash(ivec3(first + step, k * 3 + size));
+        uint  id   = sheetHash(ivec3(first + step, int(bed) + size));
         vec2  to   = vec2(step) + 0.5 + (unpackUnorm4x8(id).xy - 0.5) * 0.8 - f;
-        float d    = dot(to, to);
-        if (d < near) {
-            next = near; toNext = toNear;
-            near = d;    toNear = to;     nearId = id;
-        } else if (d < next) {
-            next = d;    toNext = to;
-        }
-    }
-    float end = dot(0.5 * (toNear + toNext), normalize(toNext - toNear)) * width;   // metres to the piece's end
-
-    float above = (y - low) * thick;      // metres from the edge below, and to the one above
-    float below = (high - y) * thick;
-    vec4  own   = unpackUnorm4x8(nearId * 2654435761u);
-
-    // Flat towards the edges within a pixel, where a sudden turn of the normal would crawl.
-    float inside = smoothstep(0.0, max(pixel, 0.02 * thick), min(end, min(above, below) + (1.0 - side)));
-    vec3  turn   = (own.xyz - 0.5) * (SHEET_TILT[size] * strength * inside);
-    // The layer above overhangs this one, and this one's own edge is worn round.
-    float bevel  = SHEET_BEVEL * thick;
-    turn.y += SHEET_TILT[size] * strength * side
-            * (0.4 * max(1.0 - above / bevel, 0.0) - 0.8 * max(1.0 - below / bevel, 0.0));
-    slope += turn;
-    shade *= 1.0 + 0.08 * turn.y + 0.02 * (own.w - 0.5) * strength;
-
-    // Dark under the edge of the layer above, not equally everywhere; finer and fainter where the piece breaks off.
-    float wide = SHEET_EDGE * thick;
-    float open = smoothstep(0.3, 0.85, float(over >> 16u & 255u) / 255.0);
-    shade *= 1.0 - 0.32 * open * side * strength * fineLine(below, wide, pixel);
-    if (own.w < 0.45) {
-        shade *= 1.0 - mix(0.1, 0.18, side) * strength * fineLine(end, 0.7 * wide, pixel);
-    }
-
-    // The thinner sheets of each piece lie at their own height, which steps their edges where it ends.  Only as far as
-    // the step cannot be seen to tear: at the end itself neighbours are level.
-    p.y += (own.w - 0.5) * thick * smoothstep(0.0, 0.3 * thick, end);
-}
-
-// The chips at q, in cells from the cell called origin.  soft is how far a pixel reaches, in cells.
-// Adds the tilt of the chip to slope and darkens or lightens shade.
-void chips(vec3 q, ivec3 origin, float soft, float strength, inout vec3 slope, inout float shade) {
-    // The eight cells whose points can be nearest.
-    vec3  corner = floor(q - 0.5);
-    ivec3 first  = ivec3(corner) + origin;
-    vec3  f      = q - corner;
-
-    float near = 1e9, next = 1e9;
-    vec3  toNear = vec3(0.0), toNext = vec3(0.0);
-    uint  nearId = 0u, nextId = 0u;
-    for (int i = 0; i < 8; i++) {
-        ivec3 step = ivec3(i & 1, i >> 1 & 1, i >> 2);
-        uint  id   = chipHash(first + step);
-        vec3  to   = vec3(step) + 0.5 + (unpackUnorm4x8(id).xyz - 0.5) * 0.75 - f;
         float d    = dot(to, to);
         if (d < near) {
             next = near; toNext = toNear; nextId = nearId;
@@ -174,142 +125,100 @@ void chips(vec3 q, ivec3 origin, float soft, float strength, inout vec3 slope, i
             next = d;    toNext = to;     nextId = id;
         }
     }
+    vec2  across = normalize(toNext - toNear);
+    float end    = dot(0.5 * (toNear + toNext), across) * width;   // metres to the block's end
+    middle       = vec3(toNear.x * width, ((low + high) * 0.5 - y) * thick, toNear.y * width);
 
-    // Cells to the border between the two nearest chips.
-    float border = dot(0.5 * (toNear + toNext), normalize(toNext - toNear));
-    vec4  own    = unpackUnorm4x8(nearId * 2654435761u);
-    vec4  other  = unpackUnorm4x8(nextId * 2654435761u);
+    float above = (y - low) * thick;      // metres from the edge below, and to the one above
+    float below = (high - y) * thick;
+    vec4  own   = unpackUnorm4x8(nearId * 2654435761u);
 
-    // Blended over a pixel at the border, where a sudden turn of the normal would crawl.
-    float inside = 0.5 + 0.5 * smoothstep(0.0, max(soft, 0.03), border);
-    vec3  turn   = (mix(other.xyz, own.xyz, inside) - 0.5) * (CHIP_TILT * strength);
-    slope += turn;
-    // Chips that face down are darker even out of the sun, where their tilt alone would hardly show.
-    shade *= 1.0 + 0.1 * turn.y;
-
-    shade *= 1.0 + (mix(other.w, own.w, inside) - 0.5) * 0.05 * strength;
-    if (fract(own.w + other.w) < CRACK_SHARE) {
-        // Narrower than a pixel, it is drawn as wide as one and as much fainter.
-        float width = max(CRACK_WIDTH, soft);
-        float line  = (1.0 - smoothstep(0.4 * width, width, border)) * (CRACK_WIDTH / width);
-        shade *= 1.0 - 0.28 * line * strength;
+    // The face of the block, flat towards the edges within a pixel, where a sudden turn of the normal would crawl.
+    float inside = smoothstep(0.0, max(pixel, 0.02 * thick), min(end, min(above, below) + (1.0 - side)));
+    vec3  turn   = normalize(own.xyz - 0.5 + 1e-3) * (BED_TILT[size] * (0.5 + 0.5 * own.w) * inside);
+    // Never rounded over less than a pixel and a half, and as much more gently.
+    float bevel  = max(EDGE_BEVEL * thick, 1.5 * pixel);
+    float gentle = EDGE_BEVEL * thick / bevel;
+    turn.y += side * gentle * (EDGE_LIP * max(1.0 - below / bevel, 0.0) - EDGE_UNDER * max(1.0 - above / bevel, 0.0));
+    // Seen on a face.  Along the beds they would net a top over with fine lines, like paving.
+    if (float((nearId ^ nextId) * 2654435761u >> 24u) < 255.0 * JOINTS_OPEN) {
+        turn.xz += across * (EDGE_JOINT * side * gentle * max(1.0 - end / bevel, 0.0));
     }
+    slope += turn * (strength * fade);
+
+    // Only under the few edges that stand far out, or the shadows would be a hatching of black lines: as much of this
+    // pixel as lies in the strip.
+    float chance = float(over >> 16u & 255u) / 255.0;
+    if (chance > EDGE_HIGH && own.z > 0.25) {
+        float stands = mix(0.4, 1.0, (chance - EDGE_HIGH) / (1.0 - EDGE_HIGH)) * STAND_MOST * thick;
+        float strip  = min(stands * strength * rise, 0.45 * (high - low) * thick);
+        float soft   = 0.5 * max(pixel, 0.001);
+        float shade  = clamp((min(below + soft, strip) - max(below - soft, 0.0)) / (2.0 * soft), 0.0, 1.0);
+        // A strip of a pixel or two would be a scratch drawn on the rock.
+        shade *= smoothstep(2.0 * pixel, 5.0 * pixel, strip);
+        sun *= 1.0 - shade * side * fade;
+    }
+    return nearId;
 }
 
-// Detail too small for the triangles.
+// The blocks at a point: detail too small for the triangles.
 //
-// p        x, metres above sea level, z, counted from origin, which is in whole metres and a multiple of 4096
-// n        the unit normal before the detail
-// pixel    metres of surface that one pixel covers: from afar nothing is added at all
-// strength of the chips, sheets and cracks, 1 for freshly broken rock
-// mountain 0 to 1: how far the chips are of the size of mountains
-// Returns the new normal, and in shade a factor for the colour.
-vec3 rockDetail(vec3 p, ivec3 origin, vec3 n, float pixel, float strength, float mountain, out vec3 shade) {
-    vec3  slope = vec3(0.0);
-    float dark  = 1.0;
-    float rust  = 0.0;
-    float side  = 1.0 - smoothstep(0.6, 0.9, abs(n.y));
+// p        metres in the space of the pattern, y across the beds
+// seed     tells the pattern of one rock from another's
+// pixel    metres of surface that one pixel covers
+// side     1 on a face that is steep to the beds, 0 on one that lies along them
+// strength of the tilts and edges
+// broken   0 on a big flat face to 1 where the rock is broken, and how it changes over p: it decides how many blocks
+//          are broken into smaller ones
+// rise     see sunRise
+// Returns the slope to add to the normal, in the space of p and not yet laid into the surface, and in sun the share of
+// the direct sunlight that reaches the point.
+vec3 rockSheets(vec3 p, int seed, float pixel, float side, float strength, float broken, vec3 change, float rise,
+                out float sun) {
+    // Beds are not ruled: they rise and fall over some metres.
+    p.y += 0.13 * sin(0.83 * p.x + 1.7 * sin(0.31 * p.z)) + 0.09 * sin(1.13 * p.z - 0.47 * p.x);
 
-    // Both sizes only where the one gives way to the other.  Each is gone before it gets down to a few pixels.
-    for (int i = 0; i < 2 && side > 0.0; i++) {
-        float size = CHIP_SIZE[i];
-        float part = (i == 0 ? 1.0 - mountain : CHIP_CALM * mountain) * side * (1.0 - smoothstep(0.17 * size, 0.4 * size, pixel));
-        if (part <= 0.0) continue;
-        // Close by the shapes of the mesh are enough, and whole chips in view would look like paving.
-        part *= mix(0.25, 1.0, smoothstep(0.004 * size, 0.03 * size, pixel));
-        // In patches, with whole planes left between them.
-        part *= smoothstep(0.35, 0.65, rockNoiseAt(p / (4.0 * size) , ivec3(vec3(origin) / (4.0 * size))));
-        vec3 perMetre = vec3(1.0, CHIP_FLAT, 1.0) / size;
-        chips(p * perMetre, ivec3(vec3(origin) * perMetre), pixel / size, strength * part, slope, dark);
-    }
-
-    // How far off the long cracks are still drawn.
-    float seen = 1.0 - smoothstep(0.1, 0.25, pixel);
-    if (seen > 0.0) {
-        // The beds are not quite level.
-        float bend = rockNoiseAt(p / 8.0, origin / 8);
-        vec3  bent = vec3(p.x, p.y + 1.6 * bend, p.z);
-
-        // A few long cracks along the beds, some with rust washed out of them.  Not on tops, where a level line would
-        // spread into a blot.
-        float broken = 0.0;   // how close a crack is, around which the rock is broken up
-        float level  = (1.0 - smoothstep(0.6, 0.8, abs(n.y))) * seen;
-        float bed    = bent.y / BED_THICKNESS;
-        int   at     = int(floor(bed + 0.5));
-        float kind   = rockHash(ivec3(at, 71, 13));
-        if (level > 0.0 && kind > 0.6) {
-            float from  = (float(at) - bed) * BED_THICKNESS;   // metres below the crack
-            bool  rusty = kind > 0.94 && from > 0.0 && from < 0.7;
-            if (abs(from) < 0.7) {
-                // In stretches, as a bed seldom shows all the way along.
-                float stretch = smoothstep(0.4, 0.6, rockNoiseAt(p / 4.0, origin / 4));
-                dark  *= 1.0 - 0.34 * fineLine(abs(from), 0.05, pixel) * stretch * level;
-                broken = (1.0 - smoothstep(0.15, 0.5, abs(from))) * stretch;
-                if (rusty) {
-                    float streak = rockNoiseAt(p * vec3(3.0, 0.5, 3.0), origin * ivec3(3, 0, 3));
-                    rust = smoothstep(0.55, 0.8, streak) * (1.0 - from / 0.7) * stretch * level;
-                }
-            }
+    vec3 slope = vec3(0.0);
+    sun = 1.0;
+    int  within = seed;
+    bool fine   = false;    // the large block is one that is broken all the way down
+    for (int i = 0; i < 3; i++) {
+        float fade = 1.0 - smoothstep(BED_SEEN[i].x, BED_SEEN[i].y, pixel);
+        if (fade <= 0.0) break;   // the smaller ones are gone too
+        vec3 middle;
+        bool massive;
+        uint id = blocks(p, within, i, pixel, side, strength, rise, fade, slope, sun, middle, massive);
+        if (i == 2 || massive) break;
+        // What the block is like is decided by how broken the rock is at its middle, so that it is the same all over.
+        float there  = clamp(broken + dot(change, middle), 0.0, 1.0);
+        float chance = float(id >> 8u) / 16777216.0;
+        if (i == 0) {
+            if (chance < mix(0.32, 0.03, there)) break;
+            fine = chance > 0.78 - 0.5 * there;
+        } else if (!fine || chance < 0.2) {
+            break;
         }
-
-        if (pixel < SHEET_FAR[0] * 2.0) {
-            // Patches that run along the beds, on about a third of the surface.
-            float patches = rockNoiseAt(bent * vec3(0.5, 1.0, 0.5), origin / 2 * ivec3(1, 0, 1));
-            broken = max(broken, smoothstep(0.56, 0.66, patches));
-            for (int i = 0; i < 2 && broken > 0.0; i++) {
-                float fade = 1.0 - smoothstep(SHEET_FAR[i], SHEET_FAR[i] * 2.0, pixel);
-                if (fade <= 0.0) break;   // the smaller one is gone too
-                sheets(bent, origin, i, pixel, side, strength * fade * broken, slope, dark);
-            }
-        }
+        within = int(id >> 8u);
     }
-
-    shade = max(dark, 0.45) * mix(vec3(1.0), RUST, 0.35 * rust);
-    // Only the part along the surface tilts the normal.
-    return normalize(n + slope - dot(slope, n) * n);
-}
-
-// ---- Light ----------------------------------------------------------
-
-// As sunAndSky, with more between sun and shade, so that the shapes of bare rock read.
-float rockLight(vec3 n, float open) {
-    float sky    = (0.24 + 0.1 * n.y) * open;
-    float bounce = 0.035;
-    float sun    = 0.9 * max(dot(n, uSunDir), 0.0) * mix(0.3, 1.0, open);
-    float day    = mix(0.36, 1.0, smoothstep(-0.2, 0.25, uSunDir.y));
-    sun *= smoothstep(-0.1, 0.05, uSunDir.y);
-    return pow((sky + bounce) * day + sun, 1.0 / 2.2);
+    return slope;
 }
 
 // ---- Colour ---------------------------------------------------------
 
-// tone: 0 the darkest of a rock to 1 the lightest.  world: x, metres above sea level, z.  damp: of the climate, 0 to 1.
-vec3 rockColour(float tone, vec3 world, float damp) {
-    // Metres of surface that one pixel covers.
-    float pixel = length(fwidth(world));
+const float STONE_TONE = 0.55;    // where between the dark and the light of a stone its one colour lies
+const float STONE_OWN  = 0.04;    // how far one rock is lighter or darker than the next
 
-    // Whole stretches of rock lighter or darker than others.
-    float patches = 0.65 * rockNoise(world / 85.0) + 0.35 * rockNoise(world / 41.0);
-
-    // Faint beds of uneven thickness, somewhat tilted, bent, and only showing here and there: strong level stripes
-    // make a large face look like corduroy.  They fade out before they get thinner than a pixel or two.
-    float bed   = world.y + dot(world.xz, vec2(0.23, -0.14)) + 22.0 * rockNoise(world / 70.0);
-    float thick = rockNoise(vec3(bed / 11.0, 0.5, 0.5));
-    float thin  = rockNoise(vec3(bed / 3.7, 7.5, 0.5));
-    float bands = mix(0.6 * thick + 0.4 * thin, 0.5, smoothstep(0.5, 2.0, pixel));
-    float shows = smoothstep(0.35, 0.75, rockNoise(world / 29.0));
-
-    float light  = clamp(tone + 0.9 * (patches - 0.5) - 0.35 * shows * (bands - 0.5), 0.0, 1.0);
+// One even colour to a climate: what varies over a surface is left to the light.
+//
+// damp: of the climate, 0 to 1.  own: -1 to 1, the rock's own difference, 0 for the ground.  height: metres above sea
+// level.
+vec3 rockColour(float damp, float own, float height) {
     // Which stone, with the same limits as the shingle has.
     float slate  = smoothstep(0.35, 0.6, damp);
     vec3  dark   = mix(DRY_DARK, ROCK_DARK, slate);
-    vec3  colour = mix(dark, mix(DRY_LIGHT, ROCK_LIGHT, slate), light);
+    vec3  colour = mix(dark, mix(DRY_LIGHT, ROCK_LIGHT, slate), STONE_TONE) * (1.0 + STONE_OWN * own);
 
-    // Over metres the grey leans to blue here and to green there.
-    float local = rockNoise(world / 6.0);
-    colour *= mix(vec3(0.975, 0.995, 1.025), vec3(0.99, 1.012, 0.98), smoothstep(0.3, 0.7, local));
-
-    // Wet and dark just above the sea, up to an uneven line.
-    float wet = 1.0 - smoothstep(0.3, 2.5, world.y - 1.5 * local);
+    // Wet and dark just above the sea.
+    float wet = 1.0 - smoothstep(0.6, 2.2, height);
     return mix(colour, dark * 0.55, 0.8 * wet);
 }

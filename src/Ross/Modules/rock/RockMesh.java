@@ -13,18 +13,15 @@ package Ross.Modules.rock;
  *
  * @param positions x, y, z per vertex, in metres; y is up and 0 is the foot of the rock, see above
  * @param normals   x, y, z per vertex, of length 1
- * @param tone      per vertex, 0 for soft dark layers to 1 for hard light ones
- * @param crack     per vertex, 0 on open faces to 1 deep in a crack
- * @param open      per vertex, how much of the sky and surroundings it sees: 0 for none, 1 for a point on a flat plain
+ * @param broken    per vertex, 0 in the middle of a large flat face to 1 along ledges, edges and clefts; about .3 at
+ *                  least on a rounded, weathered rock. It says how rough to make the surface, and nothing of its colour
  * @param indices   three per triangle, anticlockwise seen from outside
  * @param cell      metres between the points it was made from, which is the smallest thing it can show
  */
 public record RockMesh(
         float[] positions,
         float[] normals,
-        float[] tone,
-        float[] crack,
-        float[] open,
+        float[] broken,
         int[]   indices,
         double  cell) {
 
