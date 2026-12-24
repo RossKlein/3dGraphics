@@ -140,6 +140,7 @@ public class ControlsHud implements RenderFeature {
 
         // Strings, because a bound float is printed with all its decimals.
         rmlUi.setModelString("hud", "fov",  String.format(Locale.ROOT, "%.0f\u00b0", frame.view().fov()));
+        rmlUi.setModelString("hud", "speed", String.format(Locale.ROOT, "%.0f m/s", scene.view().speed()));
         rmlUi.setModelString("hud", "posX", formatPosition(frame.view().cameraPos().x()));
         rmlUi.setModelString("hud", "posY", formatPosition(frame.view().cameraPos().y()));
         rmlUi.setModelString("hud", "posZ", formatPosition(frame.view().cameraPos().z()));
@@ -230,7 +231,7 @@ public class ControlsHud implements RenderFeature {
 
         rmlUi.createDataModel("hud",
             new String[]{"orbits", "ready", "seeded", "stoned"},
-            new String[]{"worldId", "world", "seed", "stone", "timeOfDay", "fps", "mem", "fov", "posX", "posY", "posZ"});
+            new String[]{"worldId", "world", "seed", "stone", "timeOfDay", "fps", "mem", "fov", "speed", "posX", "posY", "posZ"});
         rmlUi.createDataModel("loading",
             new String[]{"active", "first"},
             new String[]{"label", "percent"});

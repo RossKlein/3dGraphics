@@ -22,6 +22,7 @@ public class Main {
 
         // Controls:
         //   W/A/S/D        move         Q/E          up/down
+        //   [ / ]          fly slower / faster, while held
         //   Mouse          look         Scroll       zoom
         //                  (teapot world: the mouse circles the model, the wheel moves closer or further)
         //   F1 / F2 / F3   overworld / teapot world / rock gallery, also buttons in the pause menu
@@ -29,6 +30,7 @@ public class Main {
         //   F5             the stone gallery, also in the pause menu
         //   - / =          time of day, 15 minutes a press
         //   F6             shadows off and on
+        //   M              the map: small, large, none
         //   Esc            toggle pause menu
         //   Enter (hold)   capture the profiler
         //   Backspace      reset the profiler

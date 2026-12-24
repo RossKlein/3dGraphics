@@ -47,6 +47,9 @@ public final class WorldView {
         return FrameSnapshot.of(camera, clock.timeOfDay(), config, aspect);
     }
 
+    /** World units per second that the camera flies at now, or 0 if it does not fly. From any thread. */
+    public float speed() { return controller.speed(); }
+
     public WorldClock clock() { return clock; }
 
     public SceneConfig config() { return config; }

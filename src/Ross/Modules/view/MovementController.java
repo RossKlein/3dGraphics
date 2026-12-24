@@ -11,4 +11,7 @@ public interface MovementController {
      * @return the camera after that time
      */
     Camera move(Camera camera, InputState input, double seconds);
+
+    /** World units per second that the camera flies at now, or 0 if it does not fly. From any thread. */
+    default float speed() { return 0; }
 }

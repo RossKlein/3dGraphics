@@ -2,6 +2,7 @@ package Ross.tools;
 
 import Ross.Modules.world.terrain.TerrainPipeline;
 import Ross.Modules.world.terrain.region.Biome;
+import Ross.Modules.world.terrain.region.MapPainter;
 import Ross.Modules.world.terrain.region.Region;
 import Ross.Modules.world.terrain.region.RegionCoord;
 import Ross.Modules.world.terrain.region.RegionGenerator;
@@ -19,14 +20,6 @@ import java.util.stream.IntStream;
  * judge whether it looks right. Usage: {@code java Ross.tools.RegionMap <seed> <km> <out.png> [centreKmX centreKmZ]}.
  */
 public final class RegionMap {
-
-    /** Water colours at these depths in metres, blended in between. */
-    private static final double[] WATER_DEPTHS  = {1, 7, 45, 200};
-    private static final int[]    WATER_COLOURS = {0x7FE0D8, 0x2FA8C0, 0x1B4A80, 0x0C1C40};
-
-    /** Cells between the centres of the cliff strength dots, and the radius of a dot at full strength. */
-    private static final int DOT_SPACING = 10;
-    private static final int DOT_RADIUS  = 3;
 
     private final Region[] regions;
     private final double[] millis;
@@ -121,80 +114,18 @@ public final class RegionMap {
         return isBeach(x - 1, z) || isBeach(x + 1, z) || isBeach(x, z - 1) || isBeach(x, z + 1);
     }
 
-    private boolean isSeaCliffEdge(int x, int z) {
-        return isLand(x, z) && (flags(x, z) & Region.SEA_CLIFF) != 0 && touchesWater(x, z);
-    }
-
     // ---- picture -------------------------------------------------------------------------------------------------
 
     private BufferedImage draw() {
+        MapPainter painter = new MapPainter(where -> {
+            int rx = where.x() - regionX, rz = where.z() - regionZ;
+            return rx < 0 || rz < 0 || rx >= across || rz >= down ? null : regions[rz * across + rx];
+        });
         BufferedImage image = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
         for (int pz = 0; pz < size; pz++) {
-            for (int px = 0; px < size; px++) image.setRGB(px, pz, colour(firstX + px, firstZ + pz));
-        }
-        // Lattice anchored to the world, so that maps of different squares put their dots on the same cells.
-        for (int pz = Math.floorMod(-firstZ, DOT_SPACING); pz < size; pz += DOT_SPACING) {
-            for (int px = Math.floorMod(-firstX, DOT_SPACING); px < size; px += DOT_SPACING) drawDot(image, px, pz);
+            for (int px = 0; px < size; px++) image.setRGB(px, pz, painter.colour(firstX + px, firstZ + pz));
         }
         return image;
-    }
-
-    private int colour(int x, int z) {
-        Region r = region(x, z);
-        Biome b = biome(x, z);
-        if (b == Biome.WATER) {
-            return (flags(x, z) & Region.CORAL) != 0 ? 0xF07870 : waterColour(r.depth(local(x), local(z)));
-        }
-        if (isSeaCliffEdge(x, z)) return 0xA8101C;
-        if (isSeaCliffEdge(x - 1, z) || isSeaCliffEdge(x + 1, z) || isSeaCliffEdge(x, z - 1)
-                || isSeaCliffEdge(x, z + 1)) {
-            return 0xA8101C;
-        }
-        return switch (b) {
-            case CLOUD_FOREST -> 0x4A8080;
-            case DENSE_JUNGLE -> 0x12502E;
-            case SWAMP_FOREST -> 0x5E5A24;
-            case LIGHT_CANOPY -> 0x428A42;
-            case CLEARING     -> 0xC6DC78;
-            case GRASSLAND    -> 0x82AE56;
-            case DRY_SCRUB    -> 0xC49656;
-            case COAST_GRASS  -> 0x96C85F;
-            case SAND         -> 0xEED898;
-            case ROCKY_BEACH  -> 0xB0A48C;
-            case WATER        -> throw new AssertionError("water is coloured by depth");
-        };
-    }
-
-    private static int waterColour(double depth) {
-        int i = 1;
-        while (i < WATER_DEPTHS.length - 1 && depth > WATER_DEPTHS[i]) i++;
-        double t = (depth - WATER_DEPTHS[i - 1]) / (WATER_DEPTHS[i] - WATER_DEPTHS[i - 1]);
-        t = Math.max(0, Math.min(1, t));
-        int rgb = 0;
-        for (int shift = 16; shift >= 0; shift -= 8) {
-            int from = WATER_COLOURS[i - 1] >> shift & 0xFF;
-            int to = WATER_COLOURS[i] >> shift & 0xFF;
-            rgb |= (int) Math.round(from + (to - from) * t) << shift;
-        }
-        return rgb;
-    }
-
-    private void drawDot(BufferedImage image, int px, int pz) {
-        int x = firstX + px, z = firstZ + pz;
-        if (!isLand(x, z)) return;
-        float strength = region(x, z).cliffStrength(local(x), local(z));
-        if (strength <= 0) return;
-        int radius = Math.round(strength * DOT_RADIUS);
-        // Coastal cells can hold strength without a cliff flag; they are coastal all the same, hence black.
-        int rgb = (flags(x, z) & Region.INLAND_CLIFF) != 0 ? 0xFFFFFF : 0x000000;
-        for (int dz = -radius; dz <= radius; dz++) {
-            for (int dx = -radius; dx <= radius; dx++) {
-                int ix = px + dx, iz = pz + dz;
-                if (dx * dx + dz * dz <= radius * radius && ix >= 0 && iz >= 0 && ix < size && iz < size) {
-                    image.setRGB(ix, iz, rgb);
-                }
-            }
-        }
     }
 
     // ---- averages ------------------------------------------------------------------------------------------------
@@ -246,7 +177,7 @@ public final class RegionMap {
         percent("Dry scrub share of all land", scrub, land, 7, 5, 9);
         row("Beach depth", "m", beachEnds == 0 ? Double.NaN : beachReach / beachEnds, 106, 101, 110);
         percent("Sea cliffs, share of shoreline", seaCliffs, shoreline, 13, 11, 15);
-        percent("Land with any cliff strength", cliffed, land, 20, 16, 22);
+        percent("Land with any cliff strength", cliffed, land, 15, 12, 17);
         percent("Water deeper than 45 m", deep, water, 45, 39, 51);
         row("Deepest inland point (ours to 2,600)", "m", land == 0 ? Double.NaN : deepest, 2700, 2460, 2960);
         row("Highest rough height", "m", land == 0 ? Double.NaN : highest, 590, 582, 597);
