@@ -13,7 +13,7 @@ One world unit is one metre.
 | Stage | Question it answers | Makes | Runs | Per LOD level? |
 |---|---|---|---|---|
 | 1. Region | *What* is here? Coast, cliffs, biomes, depth | `Region` | worker, about 240 ms | no, shared by all |
-| 2. Surface | What *shape and colour* is it exactly? | height, soil, rock and dampness at a point | inside stages 3 and 4 | yes |
+| 2. Surface | What *shape and colour* is it exactly? | height, kind of ground, rock and dampness at a point | inside stages 3 and 4 | yes |
 | 3. Tile | Which points do we need? | `TerrainTile` | worker, up to 8 ms | yes |
 | 4. Rocks | What *lies on* the ground? | `RockTile` | worker | no, one per size |
 | 5. Stream | What is needed *now*? | jobs, and the `TerrainStore` | update thread | all levels |
@@ -73,7 +73,7 @@ Regions are computed separately and must fit together exactly:
 
 ## The surface
 
-`Surface.fill` works out height, colour and dampness at any point, by running these layers on it:
+`Surface.fill` works out height, kind of ground and dampness at any point, by running these layers on it:
 
 | Layer | Does |
 |---|---|
@@ -81,7 +81,7 @@ Regions are computed separately and must fit together exactly:
 | `MountainLayer` | mountains: ridges and summits cut into flat faces, and where they are bare rock |
 | `SeaFloorLayer` | the sea bed and reefs, where there is no land |
 | `CliffLayer` | the banks of the coastal cliffs, and where rock is bare |
-| `SoilLayer` | colour, from biome, height and cliffs |
+| `SoilLayer` | the kind of ground (`GroundType`), from biome, height and cliffs, and dampness |
 
 Tiles of one level always meet: the result does not depend on which tile asks. `SurfaceTest` checks that.
 
@@ -132,7 +132,7 @@ foot and rim.
 | `crease` | `1 - abs(n)` with a rounded crest; small ones sit mostly on big ones | ribs, gullies, mountain ridges and spurs |
 | `blocks` | irregular blocks that slope into each other | headlands, buttresses |
 
-To tune cliffs, change the numbers in `CliffLayer`: each idea is one short method. Soil colours are in `Palette`. The two
+To tune cliffs, change the numbers in `CliffLayer`: each idea is one short method. The kinds of ground, with their colours and pieces, are in `GroundType`; `common/soil.glsl` draws them per pixel. The two
 stones of a world are in `RockCharacter`, and `res/shaders/common/rock.glsl` mixes them by dampness.
 
 ## Rocks

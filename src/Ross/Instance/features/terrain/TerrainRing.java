@@ -295,7 +295,7 @@ final class TerrainRing {
     /**
      * Uploads a rectangle that lies within one tile of this level.
      *
-     * @param source  the tile to read, or null for flat black ground at sea level
+     * @param source  the tile to read, or null for flat wet sand at sea level
      * @param coarser how many levels above this one {@code source} is; its nearest point is used
      */
     private void write(TerrainTile source, int coarser, int x0, int z0, int x1, int z1) {

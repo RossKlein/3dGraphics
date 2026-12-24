@@ -113,7 +113,8 @@ vec3 flowed(vec3 rel, vec3 middle, float size, float band, float soil, inout flo
     // What is deep in the ground is left alone too: it would only tilt the faces that reach up out of it.
     if (above >= band || above <= -2.0 * band) return rel;
 
-    float soft = yielding(under, patchColour(here), soil);
+    vec2  kind = patchKind(here);
+    float soft = yielding(under, kind.x, kind.y, soil);
     if (soft <= 0.0) return rel;
     // Stones have nothing to spare: pressed to the ground only scraps of them would be left.
     float broad = smoothstep(1.5, 6.0, size);

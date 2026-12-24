@@ -31,7 +31,8 @@ uniform int ring;                // which level this is
 
 out vec3  vRelPos;      // camera-relative, world axes
 out vec3  vNormal;      // smooth
-out vec3  vSoil;
+out vec2  vCell;        // in the ring's cells
+flat out int vRing;
 out float vRock;
 out float vDamp;
 out vec2  vWorldXZ;     // metres
@@ -78,7 +79,8 @@ void main() {
 
     vRelPos  = vec3(at.x, wy, at.y);
     vNormal  = ground.normal;
-    vSoil    = ground.colour.rgb;
+    vCell    = vec2(cell);
+    vRing    = ring;
     vRock    = ground.colour.a;
     vDamp    = ground.damp;
     // From whole steps, so that a point has the same value however the ring has scrolled.

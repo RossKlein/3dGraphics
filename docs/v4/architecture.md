@@ -273,7 +273,7 @@ Three concepts, kept separate:
 Flow: `TerrainStreamer` lists the tiles each ring needs plus 32 points of margin -> stored already, or a job (after its regions) ->
 tile immutable once stored -> ring copies the parts it needs.
 
-- **Memory:** 36 KB per tile (float height, soil colour, how bare the rock is, dampness), 3 MB per region. While flying, at most about 360 tiles
+- **Memory:** 36 KB per tile (float height, kind of ground, how bare the rock is, dampness), 3 MB per region. While flying, at most about 360 tiles
   and 14 regions: under 60 MB.
 - **Missing tile:** the ring shows the coarser level there, then replaces it. The render thread never waits.
 - **Cancellation:** queued tiles more than one tile outside the needed area are dropped; stored ones more than two outside are forgotten.
@@ -292,7 +292,7 @@ tile immutable once stored -> ring copies the parts it needs.
 | `SceneConfig` | per world: seed, starting time of day, haze, near plane, camera start and speed |
 
 `World` keeps the grid sizes, and derives what follows from them. The current window size comes from `Window`.
-Terrain and rock shaders receive ring sizes and stone colours as `#define`s from `TerrainShader` and `RockShader`. Soil colours are in `Palette`.
+Terrain and rock shaders receive ring sizes and stone colours as `#define`s from `TerrainShader` and `RockShader`. The kinds of ground are in `GroundType`.
 
 ## 8. Other review findings
 

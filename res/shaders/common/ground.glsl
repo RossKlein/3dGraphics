@@ -18,18 +18,32 @@ const float MORPH_END   = 123.0;
 // s & (NV - 1), so that a ring that moves rewrites only what is newly exposed.
 
 layout(binding = 0) uniform sampler2DArray groundHeight;   // RG32F: metres above sea level, dampness of the climate
-layout(binding = 1) uniform sampler2DArray groundColour;   // RGBA8: rgb = soil, a = rock
+layout(binding = 1) uniform sampler2DArray groundColour;   // RGBA8: r = kind of ground, a = rock
 
 layout(std140, binding = 1) uniform GroundRings {
     vec4  uRings[LOD_COUNT];         // xy: camera-relative xz of the ring's centre; z: metres per cell
     ivec4 uRingOrigins[LOD_COUNT];   // xy: world step of cell (0, 0)
 };
 
+// The table of the kinds of ground, see GroundType.  A block and not constants: an array of constants that is indexed
+// by the kind is slow in places.
+const int GROUND_TYPES = 16;    // room for more than there are
+
+layout(std140, binding = 3) uniform GroundKinds {
+    vec4 uColours[GROUND_TYPES];     // rgb, w: share of the second colour
+    vec4 uSeconds[GROUND_TYPES];     // rgb, w: size of the pieces
+    vec4 uLooks[GROUND_TYPES];       // x: relief, y: style, z: 1 if loose
+    vec4 uShingleDamp;               // rgb, w: which kind is shingle
+    vec4 uShingleDampSecond;         // rgb
+    vec4 uClimate;                   // x: dampness up to which stone is the dry kind, y: from which it is slate
+};
+
 struct Ground {
     float height;   // metres above sea level
     vec3  normal;
-    vec4  colour;   // rgb = soil, a = rock
+    vec4  colour;   // rgb = mean colour of the soil, a = rock
     float damp;
+    float loose;    // 0 to 1: how much of it is loose sand or shingle
 };
 
 // Camera-relative xz of a ring's vertex.
@@ -50,6 +64,27 @@ vec3 slopeNormal(float hL, float hR, float hB, float hF, float spacing) {
     return normalize(cross(tz, tx));
 }
 
+// The two colours of a kind of ground; those of shingle are of the stone of the climate.
+void groundColours(int type, float damp, out vec3 first, out vec3 second) {
+    first  = uColours[type].rgb;
+    second = uSeconds[type].rgb;
+    if (type == int(uShingleDamp.w)) {
+        float slate = smoothstep(uClimate.x, uClimate.y, damp);
+        first  = mix(first, uShingleDamp.rgb, slate);
+        second = mix(second, uShingleDampSecond.rgb, slate);
+    }
+}
+
+// The colour of the whole of a kind of ground, and how bare it is.
+vec4 meanColour(ivec3 texel, out float loose) {
+    vec4 stored = texelFetch(groundColour, texel, 0);
+    int  type   = int(stored.r * 255.0 + 0.5);
+    loose = uLooks[type].z;
+    vec3 first, second;
+    groundColours(type, texelFetch(groundHeight, texel, 0).g, first, second);
+    return vec4(mix(first, second, uColours[type].w), stored.a);
+}
+
 float fetchHeight(int ring, ivec2 cell) {
     return texelFetch(groundHeight, ringTexel(ring, cell), 0).r;
 }
@@ -61,7 +96,7 @@ Ground ownGround(int ring, ivec2 cell) {
     g.normal = slopeNormal(fetchHeight(ring, cell - ivec2(1, 0)), fetchHeight(ring, cell + ivec2(1, 0)),
                            fetchHeight(ring, cell - ivec2(0, 1)), fetchHeight(ring, cell + ivec2(0, 1)),
                            uRings[ring].z);
-    g.colour = texelFetch(groundColour, ringTexel(ring, cell), 0);
+    g.colour = meanColour(ringTexel(ring, cell), g.loose);
     g.damp   = here.g;
     return g;
 }
@@ -79,7 +114,7 @@ Ground coarsePoint(int ring, ivec2 p) {
     g.normal = slopeNormal(fetchCoarseHeight(ring, p - ivec2(1, 0)), fetchCoarseHeight(ring, p + ivec2(1, 0)),
                            fetchCoarseHeight(ring, p - ivec2(0, 1)), fetchCoarseHeight(ring, p + ivec2(0, 1)),
                            uRings[ring].z);
-    g.colour = texelFetch(groundColour, ivec3(p & (NV - 1), ring), 0);
+    g.colour = meanColour(ivec3(p & (NV - 1), ring), g.loose);
     g.damp   = here.g;
     return g;
 }
@@ -88,7 +123,8 @@ Ground mixGround(Ground a, Ground b, float t) {
     return Ground(mix(a.height, b.height, t),
                   normalize(mix(a.normal, b.normal, t)),
                   mix(a.colour, b.colour, t),
-                  mix(a.damp, b.damp, t));
+                  mix(a.damp, b.damp, t),
+                  mix(a.loose, b.loose, t));
 }
 
 // The coarser mesh at a finer ring's world step.  A finer vertex is on a coarser vertex, halfway along a coarser edge,
@@ -174,22 +210,25 @@ float patchHeight(Patch p, out float steep) {
     return dot(p.weight, h);
 }
 
-vec4 drawnColour(int ring, ivec2 cell) {
-    vec4  colour = texelFetch(groundColour, ringTexel(ring, cell), 0);
-    float t      = morphOf(ring, cell);
+// x: how bare the rock is, y: how loose the soil.
+vec2 drawnKind(int ring, ivec2 cell) {
+    float loose;
+    vec2  kind = vec2(meanColour(ringTexel(ring, cell), loose).a, loose);
+    float t    = morphOf(ring, cell);
     if (t > 0.0) {
         ivec2 step = uRingOrigins[ring].xy + cell;
         ivec2 c = step >> 1, odd = step & 1;
-        vec4  coarse = 0.5 * (texelFetch(groundColour, ivec3((c + ivec2(0, odd.y)) & (NV - 1), ring + 1), 0)
-                            + texelFetch(groundColour, ivec3((c + ivec2(odd.x, 0)) & (NV - 1), ring + 1), 0));
-        colour = mix(colour, coarse, t);
+        float one, two;
+        float rock = meanColour(ivec3((c + ivec2(0, odd.y)) & (NV - 1), ring + 1), one).a
+                   + meanColour(ivec3((c + ivec2(odd.x, 0)) & (NV - 1), ring + 1), two).a;
+        kind = mix(kind, 0.5 * vec2(rock, one + two), t);
     }
-    return colour;
+    return kind;
 }
 
-vec4 patchColour(Patch p) {
-    return p.weight.x * drawnColour(p.ring, p.a) + p.weight.y * drawnColour(p.ring, p.b)
-         + p.weight.z * drawnColour(p.ring, p.c);
+vec2 patchKind(Patch p) {
+    return p.weight.x * drawnKind(p.ring, p.a) + p.weight.y * drawnKind(p.ring, p.b)
+         + p.weight.z * drawnKind(p.ring, p.c);
 }
 
 // Everything the terrain's own pixel there is given.  facet is the normal of the triangle itself.
@@ -205,7 +244,8 @@ Ground patchGround(Patch p, out vec3 facet) {
     return Ground(w.x * a.height + w.y * b.height + w.z * c.height,
                   normalize(w.x * a.normal + w.y * b.normal + w.z * c.normal),
                   w.x * a.colour + w.y * b.colour + w.z * c.colour,
-                  w.x * a.damp + w.y * b.damp + w.z * c.damp);
+                  w.x * a.damp + w.y * b.damp + w.z * c.damp,
+                  w.x * a.loose + w.y * b.loose + w.z * c.loose);
 }
 
 // ---- Against rock -----------------------------------------------------
@@ -213,13 +253,11 @@ Ground patchGround(Patch p, out vec3 facet) {
 // How much rock and ground at a place run into each other: not at all on sand, shingle and at the water, where rock
 // rises in a sharp line.  soil is how much of it the rock was laid with, which is none on beaches and also none on
 // bare mountains, told apart here by their height and rock.
-float yielding(float height, vec4 colour, float soil) {
+float yielding(float height, float rock, float loose, float soil) {
     float dry  = smoothstep(0.3, 2.0, height);
     float high = smoothstep(6.0, 12.0, height);
-    float held = soil > 0.0 ? 1.0 : smoothstep(0.35, 0.7, colour.a) * high;
-    // Sand is the one pale and warm soil there is.
-    float sand = smoothstep(0.78, 0.86, colour.r) * smoothstep(0.12, 0.2, colour.r - colour.b);
+    float held = soil > 0.0 ? 1.0 : smoothstep(0.35, 0.7, rock) * high;
     // Bare rock low over the sea is the floor of a beach cliff and ends it as sharply as sand does.
-    float shelf = colour.a * (1.0 - smoothstep(5.0, 11.0, height));
-    return dry * held * (1.0 - sand * (1.0 - high)) * (1.0 - shelf);
+    float shelf = rock * (1.0 - smoothstep(5.0, 11.0, height));
+    return dry * held * (1.0 - loose * (1.0 - high)) * (1.0 - shelf);
 }

@@ -7,6 +7,7 @@
 #include "common/landscape.glsl"
 #ifdef GROUND
 #include "common/ground.glsl"
+#include "common/soil.glsl"
 #endif
 
 // Defines supplied by RockShader:
@@ -92,6 +93,8 @@ void main() {
     vec3  change = patternChange(dFdx(broken), dFdy(broken), dqdx, dqdy);
     float rise  = fwidth(vAbove);
     float across = length(fwidth(vWorld.xz));      // metres of map that one pixel covers
+    // As the terrain measures it, or the soil would not be the same as its own where the two meet.
+    float footprint = max(length(dFdx(vRelPos.xz)), length(dFdy(vRelPos.xz)));
     vec3  facet = normalize(cross(dpdx, dpdy));
     sunReach = sunShadow(vRelPos, dot(facet, vRelPos) > 0.0 ? -facet : facet);
     // Where the foot has run out, the normals of the mesh no longer fit it.
@@ -101,6 +104,7 @@ void main() {
 #ifdef GROUND
     Ground ground;
     vec3   groundFacet;
+    Soil   soil;
 #endif
 
     if (tint > 0.5) {
@@ -133,7 +137,7 @@ void main() {
             float broad  = worldNoise(0.25);
             float ragged = (worldNoise(0.5) - 0.5) * 1.5 + (worldNoise(2.0) - 0.5) * 0.5;
 
-            float soft = yielding(ground.height, ground.colour, amount);
+            float soft = yielding(ground.height, ground.colour.a, ground.loose, amount);
             if (soft > 0.0) {
                 // All of it at the line of contact, then a ragged border that reaches higher where the rock lies flat.
                 // Narrow, or it hangs before a wall like spray.
@@ -149,7 +153,10 @@ void main() {
             if (amount <= 0.0) {
                 bounce = (1.0 - soft) * (1.0 - smoothstep(0.0, 4.0, above)) * clamp(0.7 - 0.7 * n.y, 0.0, 1.0);
             }
-            soilColour = ground.colour.rgb;
+            SoilPlace place = soilPlace(under.ring,
+                                        (vRelPos.xz - uRings[under.ring].xy) / uRings[under.ring].z + float(NV / 2));
+            soil       = soilAt(place, ground.normal, ground.damp, footprint);
+            soilColour = soil.colour;
             // Bare rock has no soil to leave on a ledge.
             amount *= 1.0 - smoothstep(0.5, 0.9, ground.colour.a);
         }
@@ -158,7 +165,6 @@ void main() {
             top = smoothstep(0.76, 0.88, smoothN.y + ragged * 0.14 + (worldNoise(0.25) - 0.5) * 0.2)
                 * min(amount * TOP_SOIL, 1.0);
         }
-        if (top > 0.0) soilColour *= 0.92 + 0.16 * landGrain(vWorld.xz + vec2(anchor.xz));
 #endif
     }
 
@@ -169,8 +175,8 @@ void main() {
     if (blend > 0.0) {
         // Coloured and lit as the terrain does it at the same place, so that the two meet without a seam.
         vec3 world = vec3(vWorld.x + float(anchor.x), vRelPos.y + uCameraPos.y, vWorld.z + float(anchor.z));
-        lit = mix(lit, landscape(world, ground.normal, groundFacet, ground.colour.rgb, ground.colour.a, ground.damp,
-                                 across, pixel), blend);
+        lit = mix(lit, landscape(world, ground.normal, groundFacet, soil.colour, soil.normal, ground.colour.a,
+                                 ground.damp, across, pixel), blend);
     }
 #endif
     // ---- Atmospheric haze -----------------------------------------------

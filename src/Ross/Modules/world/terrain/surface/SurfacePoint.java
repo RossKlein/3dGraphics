@@ -21,7 +21,8 @@ public final class SurfacePoint {
 
     /** Metres above sea level; the sea floor is negative. */
     double height;
-    /** Soil colour as 0xRRGGBB. */
+    /** The kind of ground, and its mean colour as 0xRRGGBB. */
+    GroundType type;
     int soil;
     /** 0 to 1: how bare the rock is. */
     double rock;
@@ -33,8 +34,6 @@ public final class SurfacePoint {
     double mountainRock;
     /** 0 to 1: how damp the climate is, which decides what stone the rock is. */
     double damp;
-    /** Whether the soil is shingle. */
-    boolean shingle;
 
     // ---- Scratch space of single layers -----------------------------------
 
@@ -56,12 +55,12 @@ public final class SurfacePoint {
         region.moveTo(x, z);
         shore = region.shore();
         height = 0;
+        type = null;
         soil = 0;
         rock = 0;
         beforeCliff = false;
         mountain = 0;
         mountainRock = 0;
         damp = 0;
-        shingle = false;
     }
 }

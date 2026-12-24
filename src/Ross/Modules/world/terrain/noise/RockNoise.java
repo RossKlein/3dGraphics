@@ -39,9 +39,9 @@ public final class RockNoise {
     public static final int SIDE_SPURS = 43, FLANKS = 46, SIDE_GULLIES = 47, SUMMITS = 48;
 
     // Sea floor and soil
-    public static final int REEF = 49, SOIL_X = 50, SOIL_Z = 51;
+    public static final int REEF = 49, SOIL_X = 50, SOIL_Z = 51, SOIL_BEND_X = 52, SOIL_BEND_Z = 53;
 
-    private static final int LAYERS = 52;
+    private static final int LAYERS = 54;
 
     /** The measured average of one octave of {@link #crease}. */
     private static final double CREASE_AVERAGE = 0.43;

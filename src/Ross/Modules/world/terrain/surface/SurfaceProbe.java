@@ -27,9 +27,7 @@ public final class SurfaceProbe {
     public int soil() { return point.soil; }
 
     /** Whether the soil is loose sand or shingle, on which rock ends in a hard line. */
-    public boolean sandy() {
-        return point.soil == Palette.SAND || point.soil == Palette.WET_SAND || point.shingle;
-    }
+    public boolean sandy() { return point.type.loose; }
 
     /** 0 to 1: how much of a coastal cliff's face or rim this is. */
     public double coastCliff() { return point.rock; }

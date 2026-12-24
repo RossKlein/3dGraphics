@@ -5,6 +5,8 @@
 #include "common/shadow.glsl"
 #include "common/rock.glsl"
 #include "common/landscape.glsl"
+#include "common/ground.glsl"
+#include "common/soil.glsl"
 
 // Defines supplied by TerrainShader:
 //   ROCK_LIGHT, ROCK_DARK, DRY_LIGHT, DRY_DARK  (vec3)
@@ -13,7 +15,8 @@
 
 in vec3  vRelPos;       // camera-relative, world axes
 in vec3  vNormal;       // smooth
-in vec3  vSoil;         // gamma-encoded and used as it is: the pipeline has no gamma step
+in vec2  vCell;         // in the ring's cells
+flat in int vRing;
 in float vRock;
 in float vDamp;         // of the climate, 0 to 1
 in vec2  vWorldXZ;      // metres
@@ -33,8 +36,10 @@ void main() {
     float reach = max(length(dFdx(vRelPos)), length(dFdy(vRelPos)));
     vec3 facet = normalize(cross(dFdx(vRelPos), dFdy(vRelPos)));
     sunReach = sunShadow(vRelPos, dot(facet, vRelPos) > 0.0 ? -facet : facet);
+    float footprint = max(length(dFdx(vRelPos.xz)), length(dFdy(vRelPos.xz)));
+    Soil  soil = soilAt(soilPlace(vRing, vCell), n, vDamp, footprint);
     vec3 lit   = landscape(vec3(vWorldXZ.x, vHeight, vWorldXZ.y), n, dot(facet, n) < 0.0 ? -facet : facet,
-                           vSoil, vRock, vDamp, pixel, reach);
+                           soil.colour, soil.normal, vRock, vDamp, pixel, reach);
 
     // ---- Atmospheric haze -----------------------------------------------
     float haze   = 1.0 - exp(-max(0.0, vDepth - uHazeStart) * uHazeDensity);

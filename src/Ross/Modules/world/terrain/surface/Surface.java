@@ -32,8 +32,8 @@ public final class Surface {
      * @param spacing metres between points
      * @param regions must have every region within {@link #MARGIN} of the area being filled
      * @param heights metres above sea level; the sea floor is negative
-     * @param colours soil colour as {@code rock << 24 | blue << 16 | green << 8 | red}, which OpenGL reads as RGBA bytes.
-     *                The terrain shader paints rock over the soil: where rock is 255 on all but nearly level ground, and
+     * @param colours {@code rock << 24 | type}, where type is the ordinal of the {@link GroundType}, which OpenGL reads
+     *                as the red and alpha of RGBA bytes. The terrain shader paints rock over the soil: where rock is 255 on all but nearly level ground, and
      *                where it is 0 only on very steep ground
      */
     public void fill(double x, double z, double spacing, int size, Regions regions, float[] heights, int[] colours) {
@@ -58,7 +58,7 @@ public final class Surface {
 
                 int index = j * size + i;
                 heights[index] = (float) point.height;
-                colours[index] = rgba(point.soil, Math.max(point.rock, point.mountainRock));
+                colours[index] = texel(point.type, Math.max(point.rock, point.mountainRock));
                 if (damp != null) damp[index] = (byte) Math.round(point.damp * 255);
             }
         }
@@ -87,8 +87,7 @@ public final class Surface {
         for (SurfaceLayer layer : steps) layer.apply(point);
     }
 
-    private static int rgba(int rgb, double rock) {
-        int alpha = (int) Math.round(rock * 255);
-        return alpha << 24 | (rgb & 0xFF) << 16 | (rgb & 0xFF00) | rgb >> 16;
+    private static int texel(GroundType type, double rock) {
+        return (int) Math.round(rock * 255) << 24 | type.ordinal();
     }
 }

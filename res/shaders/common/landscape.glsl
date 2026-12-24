@@ -32,9 +32,11 @@ const int   GROUND_SEED   = 57;
 
 // The colour of a point of ground in the light, before haze.
 //
-// world is in metres, y above sea level; n is the smooth normal and facet that of the triangle; soil is gamma-encoded
-// and rock is how bare the ground is; pixel is the metres of map that one pixel covers, reach those of the surface.
-vec3 landscape(vec3 world, vec3 n, vec3 facet, vec3 soil, float rock, float damp, float pixel, float reach) {
+// world is in metres, y above sea level; n is the smooth normal and facet that of the triangle; soil and soilNormal are
+// those of common/soil.glsl and rock is how bare the ground is; pixel is the metres of map that one pixel covers, reach
+// those of the surface.
+vec3 landscape(vec3 world, vec3 n, vec3 facet, vec3 soil, vec3 soilNormal, float rock, float damp, float pixel,
+               float reach) {
     float broad = landNoise(world.xz / 14.0) - 0.5;
     float fine  = (landNoise(world.xz / 5.0 + 37.0) - 0.5) * (1.0 - smoothstep(1.2, 2.5, pixel));
 
@@ -53,7 +55,7 @@ vec3 landscape(vec3 world, vec3 n, vec3 facet, vec3 soil, float rock, float damp
     rockAmount *= smoothstep(-2.5, -0.5, world.y);
 
     float grain = landGrain(world.xz);
-    vec3  lit   = sunAndSky(n, 1.0) * soil * (0.92 + 0.16 * grain);
+    vec3  lit   = sunAndSky(soilNormal, 1.0) * soil;
 
     if (rockAmount > 0.0) {
         // With the same blocks, colour and light as the rocks that lie on it, their beds level here.
