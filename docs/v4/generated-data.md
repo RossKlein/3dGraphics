@@ -1,6 +1,7 @@
 # v4 Generated data: from the CPU to the disk and the GPU
 
-**Status: a plan. Nothing here is built yet**, except where it says so.
+**Status: a plan. Built so far:** `TexturePool`, used by the stone gallery (F5). The gallery makes its textures anew each time, as
+there is no `MadeStore` yet.
 
 Worlds are made from a seed, and more and more is made that way: rock meshes today, stone and ground textures next, plants
 later. All of it takes the same three steps: *make it on a worker, keep it with the world, bring it to the GPU*. The first

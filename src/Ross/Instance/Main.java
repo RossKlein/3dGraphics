@@ -26,6 +26,7 @@ public class Main {
         //                  (teapot world: the mouse circles the model, the wheel moves closer or further)
         //   F1 / F2 / F3   overworld / teapot world / rock gallery, also buttons in the pause menu
         //   F4             a new world from a random seed, also in the pause menu
+        //   F5             the stone gallery, also in the pause menu
         //   - / =          time of day, 15 minutes a press
         //   F6             shadows off and on
         //   Esc            toggle pause menu

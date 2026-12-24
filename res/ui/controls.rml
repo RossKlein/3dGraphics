@@ -82,6 +82,7 @@
     <div id="live-panel" class="panel" data-if="ready">
         <p class="title">{{world}}</p>
         <div class="row" data-if="seeded"><span class="label">Seed</span><span class="value">{{seed}}</span></div>
+        <div class="row" data-if="stoned"><span class="label">Stone</span><span class="value">{{stone}}</span></div>
         <div class="row"><span class="label">FPS</span><span class="value">{{fps}}</span></div>
         <div class="row"><span class="label">Heap</span><span class="value">{{mem}}</span></div>
         <div class="row"><span class="label">Time</span><span class="value">{{timeOfDay}}</span></div>

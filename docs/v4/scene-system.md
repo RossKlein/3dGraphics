@@ -14,7 +14,7 @@ public static final SceneDefinition OVERWORLD = new SceneDefinition(
         () -> List.of(new GodRaysPass()));                           // effects on the finished picture
 ```
 
-F1 loads the overworld, F2 the teapot world, F3 the rock gallery, F4 an overworld made from a new random seed.
+F1 loads the overworld, F2 the teapot world, F3 the rock gallery, F4 an overworld made from a new random seed, F5 the stone gallery.
 `WorldKeys.WORLDS` lists these choices for the keys, the HUD and the pause menu.
 
 `Worlds.overworld(seed)` is the overworld of any seed. The seed is shown on screen in hex and printed when a new one is

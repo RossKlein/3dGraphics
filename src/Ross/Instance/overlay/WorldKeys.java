@@ -36,7 +36,8 @@ public class WorldKeys implements SceneFeature {
             new Entry(GLFW.GLFW_KEY_F1, "F1", "overworld", "Overworld",    false, () -> Worlds.OVERWORLD),
             new Entry(GLFW.GLFW_KEY_F2, "F2", "teapot",    "Teapot",       true,  () -> Worlds.TEAPOT),
             new Entry(GLFW.GLFW_KEY_F3, "F3", "gallery",   "Rock gallery", false, () -> Worlds.GALLERY),
-            new Entry(GLFW.GLFW_KEY_F4, "F4", "new",       "New world",    false, WorldKeys::newWorld));
+            new Entry(GLFW.GLFW_KEY_F4, "F4", "new",       "New world",    false, WorldKeys::newWorld),
+            new Entry(GLFW.GLFW_KEY_F5, "F5", "stones",    "Stone gallery", false, () -> Worlds.STONES));
 
     /** An overworld that has not been seen before. Its seed is printed, so that it can be found again. */
     private static SceneDefinition newWorld() {

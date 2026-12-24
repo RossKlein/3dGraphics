@@ -1,6 +1,7 @@
 package Ross.Instance.overlay;
 
 import Ross.Instance.Worlds;
+import Ross.Instance.features.rocks.StoneGalleryFeature;
 import Ross.Modules.JobModule;
 import Ross.Modules.render.GpuScope;
 import Ross.Modules.render.RenderFeature;
@@ -117,6 +118,10 @@ public class ControlsHud implements RenderFeature {
         rmlUi.setModelString("hud", "world", WorldKeys.title(world));
         rmlUi.setModelFloat("hud", "orbits", entry != null && entry.orbits() ? 1f : 0f);
 
+        boolean stoned = world.equals(Worlds.STONES.name());
+        rmlUi.setModelFloat("hud", "stoned", stoned ? 1f : 0f);
+        rmlUi.setModelString("hud", "stone", stoned ? StoneGalleryFeature.nearest(frame.view().cameraPos()) : "");
+
         // Time display
         rmlUi.setModelString("hud", "timeOfDay", formatTime(clock.timeOfDay()));
 
@@ -224,8 +229,8 @@ public class ControlsHud implements RenderFeature {
         }
 
         rmlUi.createDataModel("hud",
-            new String[]{"orbits", "ready", "seeded"},
-            new String[]{"worldId", "world", "seed", "timeOfDay", "fps", "mem", "fov", "posX", "posY", "posZ"});
+            new String[]{"orbits", "ready", "seeded", "stoned"},
+            new String[]{"worldId", "world", "seed", "stone", "timeOfDay", "fps", "mem", "fov", "posX", "posY", "posZ"});
         rmlUi.createDataModel("loading",
             new String[]{"active", "first"},
             new String[]{"label", "percent"});

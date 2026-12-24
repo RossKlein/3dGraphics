@@ -47,4 +47,8 @@ public record SceneConfig(
     public static final SceneConfig GALLERY =
             new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.42f, 1500f, 0f, 0.3f,
                     new Vec3f(0f, 7f, 18f), 25f);
+
+    /** The stone gallery, lit as the other one, starting before its first stones. */
+    public static final SceneConfig STONES =
+            new SceneConfig(0L, 0.42f, 1500f, 0f, 0.3f, new Vec3f(-84f, 6f, 34f), 12f);
 }

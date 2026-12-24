@@ -2,6 +2,7 @@ package Ross.Instance;
 
 import Ross.Instance.features.rocks.RockFeature;
 import Ross.Instance.features.rocks.RockGalleryFeature;
+import Ross.Instance.features.rocks.StoneGalleryFeature;
 import Ross.Instance.features.sea.SeaRenderer;
 import Ross.Instance.features.sky.SkyRenderer;
 import Ross.Instance.features.teapot.TeapotFeature;
@@ -163,6 +164,16 @@ public final class Worlds {
             () -> List.of(
                     SceneFeature.drawing(new SkyRenderer()),
                     new RockGalleryFeature(galleryRocks())),
+            () -> List.of());
+
+    /** Every stone texture on the same rocks, to choose from. */
+    public static final SceneDefinition STONES = new SceneDefinition(
+            "stones",
+            SceneConfig.STONES,
+            settings -> new FreeFly(SceneConfig.STONES.flySpeed(), settings.mouseSensitivity()),
+            () -> List.of(
+                    SceneFeature.drawing(new SkyRenderer()),
+                    new StoneGalleryFeature()),
             () -> List.of());
 
     private Worlds() { }
