@@ -1,24 +1,20 @@
 package Ross.Instance.features.rocks;
 
+import Ross.Modules.made.MadeStore;
+import Ross.Modules.made.TextureRecipe;
 import Ross.Modules.math.Vec3f;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.rock.RockCatalog;
 import Ross.Modules.rock.RockKind;
-import Ross.Modules.rock.RockLibrary;
-import Ross.Modules.rock.RockMesh;
 import Ross.Modules.rock.RockSize;
 import Ross.Modules.scene.FeatureLoader;
 import Ross.Modules.scene.SceneFeature;
 import Ross.Modules.stone.StoneMaker;
 import Ross.Modules.stone.StoneRecipe;
 import Ross.Modules.stone.StoneRecipes;
-import Ross.Modules.texture.Texture;
 
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.function.BooleanSupplier;
+import java.util.Locale;
 
 /**
  * Every stone there is on the same pieces of rock, to choose between: two rows of ten, each stone with a wall behind and
@@ -37,6 +33,12 @@ public final class StoneGalleryFeature implements SceneFeature {
     private static final float ROWS      = 40f;
 
     private final StoneGalleryRenderer renderer = new StoneGalleryRenderer(StoneRecipes.ALL);
+
+    private final MadeStore store;
+
+    public StoneGalleryFeature(MadeStore store) {
+        this.store = store;
+    }
 
     @Override public RenderFeature renderer() { return renderer; }
 
@@ -73,17 +75,17 @@ public final class StoneGalleryFeature implements SceneFeature {
             StoneRecipe recipe = StoneRecipes.ALL.get(i);
             for (StoneRecipe.Part part : StoneRecipe.Part.values()) {
                 if (part == StoneRecipe.Part.ACROSS && recipe.across() == null) continue;
-                // a worker cannot be stopped within one texture, which is a few seconds
-                loader.load("stone:" + recipe.name() + ":" + part,
-                        cancelled -> cancelled.getAsBoolean() ? null : mips(recipe, part),
-                        mips -> renderer.uploadTexture(index, part, mips));
+                TextureRecipe texture = texture(index, part);
+                loader.load("stone:" + texture.id(),
+                        cancelled -> store.get(texture, cancelled),
+                        made -> renderer.uploadTexture(index, part, made));
             }
         }
     }
 
     private void loadRock(FeatureLoader loader, int which, RockKind kind) {
         loader.load("stone:mesh" + which,
-                cancelled -> mesh(kind, cancelled),
+                cancelled -> mesh(store.get(new RockRecipe(kind), cancelled), kind.bed()),
                 mesh -> renderer.uploadMesh(which, mesh));
     }
 
@@ -93,35 +95,22 @@ public final class StoneGalleryFeature implements SceneFeature {
                 .findFirst().orElseThrow();
     }
 
-    /** One texture as the GPU takes it. */
-    private static ByteBuffer[] mips(StoneRecipe recipe, StoneRecipe.Part part) {
-        Texture      made = StoneMaker.make(recipe, part, STONE_SEED, StoneMaker.TEXELS);
-        ByteBuffer[] out  = new ByteBuffer[made.levels().length];
-        for (int i = 0; i < out.length; i++) {
-            out[i] = ByteBuffer.allocateDirect(made.levels()[i].length).order(ByteOrder.nativeOrder());
-            out[i].put(made.levels()[i]).flip();
-        }
-        return out;
+    private static TextureRecipe texture(int stone, StoneRecipe.Part part) {
+        StoneRecipe recipe = StoneRecipes.ALL.get(stone);
+        // Named by their values: the recipe itself holds functions, which spell out differently in every run.
+        return new TextureRecipe("stone", (stone + 1) + "-" + part.name().toLowerCase(Locale.ROOT),
+                StoneMaker.VERSION, List.of(recipe.name(), part, STONE_SEED, StoneMaker.TEXELS),
+                // a worker cannot be stopped within one texture, which is a few seconds
+                cancelled -> cancelled.getAsBoolean() ? null
+                        : StoneMaker.make(recipe, part, STONE_SEED, StoneMaker.TEXELS));
     }
 
-    /** Every level of detail of one rock, packed, or null if cancelled. */
-    private static StoneGalleryRenderer.Mesh mesh(RockKind kind, BooleanSupplier cancelled) {
-        RockMesh[] meshes = RockLibrary.make(kind, cancelled);
-        if (meshes == null) return null;
-
-        float[] min = { Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE };
-        float[] max = { -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE };
-        float[] positions = meshes[0].positions();
-        for (int i = 0; i < positions.length; i++) {
-            min[i % 3] = Math.min(min[i % 3], positions[i]);
-            max[i % 3] = Math.max(max[i % 3], positions[i]);
-        }
-
-        List<StoneGalleryRenderer.Level> levels = new ArrayList<>();
-        for (RockMesh mesh : meshes) {
-            levels.add(new StoneGalleryRenderer.Level(
-                    RockVertices.vertices(mesh), RockVertices.indices(mesh), mesh.cell()));
-        }
-        return new StoneGalleryRenderer.Mesh(levels, min, max, kind.bed());
+    /** The rock as this gallery takes it, or null if there is none. */
+    private static StoneGalleryRenderer.Mesh mesh(RockRenderer.Rock rock, float[] bed) {
+        if (rock == null) return null;
+        List<StoneGalleryRenderer.Level> levels = rock.levels().stream()
+                .map(level -> new StoneGalleryRenderer.Level(level.vertices(), level.indices(), level.cell()))
+                .toList();
+        return new StoneGalleryRenderer.Mesh(levels, rock.min(), rock.max(), bed);
     }
 }

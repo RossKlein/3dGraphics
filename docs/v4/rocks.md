@@ -40,9 +40,9 @@ below the ground along a ragged outline, so that plates which overlap run into e
 size (finest: 8,000 colossal, 9,000 plate, 6,000 huge, 2,000 large, 1,000 medium, 400 small). Each further level has a quarter
 as many and twice the cell. Sharp edges get their own normals.
 
-**Kept on disk.** Packed meshes are written to `worlds/<seed in hex>/rocks/` under the working directory and read back on the
-next visit (`RockFile`). A changed setting is noticed by itself. A change to how rocks are made or packed is not: raise
-`RockFile.VERSION`.
+**Kept on disk.** Packed meshes are written to `worlds/<seed in hex>/made/rocks/` under the working directory and read back on
+the next visit (`MadeStore` with `RockRecipe`, see [generated-data.md](generated-data.md)). A changed setting is noticed by
+itself. A change to how rocks are made or packed is not: raise `RockRecipe.VERSION`.
 
 ## Placement
 

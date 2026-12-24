@@ -14,6 +14,7 @@ import Ross.Modules.shaders.RockShader;
 import Ross.Modules.shaders.StoneShader;
 import Ross.Modules.stone.StoneMaker;
 import Ross.Modules.stone.StoneRecipe;
+import Ross.Modules.texture.Texture;
 
 import java.nio.ByteBuffer;
 import java.util.List;
@@ -99,9 +100,9 @@ public final class StoneGalleryRenderer implements RenderFeature {
         smallPane = add(box(1f, 1f, PANE_THICK));
     }
 
-    void uploadTexture(int stone, StoneRecipe.Part part, ByteBuffer[] mips) {
-        if (mips == null) return;
-        layers[stone][part.ordinal()] = textures.add(mips);
+    void uploadTexture(int stone, StoneRecipe.Part part, Texture texture) {
+        if (texture == null) return;
+        layers[stone][part.ordinal()] = textures.add(texture.levels());
     }
 
     void uploadMesh(int which, Mesh mesh) {

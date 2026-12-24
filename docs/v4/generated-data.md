@@ -1,7 +1,7 @@
 # v4 Generated data: from the CPU to the disk and the GPU
 
-**Status: a plan. Built so far:** `TexturePool`, used by the stone gallery (F5). The gallery makes its textures anew each time, as
-there is no `MadeStore` yet.
+**Status: a plan. Built so far:** steps 1 and 2. `TexturePool`, used by the stone gallery (F5), and `MadeStore`, which keeps
+the rocks of every world and the stone textures of the gallery.
 
 Worlds are made from a seed, and more and more is made that way: rock meshes today, stone and ground textures next, plants
 later. All of it takes the same three steps: *make it on a worker, keep it with the world, bring it to the GPU*. The first
@@ -22,47 +22,60 @@ step has one way of being done (`LoadRecipe`, `FeatureLoader`). The other two ha
 Uploads are limited to `glUploadBudgetMs` a frame, but time is only looked at *between* uploads: a single large one, such as a
 5 MB texture, runs to its end and can cost a frame.
 
-On disk there is only `RockFile`, which knows nothing but rocks.
+On disk there is `MadeStore`, below.
 
 ## 1. A world on disk
 
 ```
 worlds/<seed>/
-  world.save        what cannot be made again: small, precious
+  world.save        what cannot be made again: small, precious      (not built)
   made/             what can: rocks, textures. May be deleted at any time
     rocks/<id>.bin
-    stone/<id>.bin
+    stone/<number>-<part>.bin
+worlds/gallery/made/    the same for the galleries (F3, F5), which share their rocks
 ```
 
 The two are kept apart on purpose. A new version of the game throws `made/` away and makes it again, and must never touch
 `world.save`. It also keeps a save small: a world can be given to somebody else as `world.save` alone.
 
-**`world.save`**: a version, the seed, a name, the time of day, where the player is, when it was last played. Later: whatever
-the player changes. Written on leaving a world and every few minutes, to a new file that then takes the place of the old one,
-with the one before kept as `world.save.old`. An older version is read and brought up to date, never rejected.
+**`world.save`** (step 5): a version, the seed, a name, the time of day, where the player is, when it was last played. Later:
+whatever the player changes. Written on leaving a world and every few minutes, to a new file that then takes the place of the
+old one, with the one before kept as `world.save.old`. An older version is read and brought up to date, never rejected.
 
-**`MadeStore`** takes over what `RockFile` does well: magic number, version, hash of the settings, checksum, written
-aside and moved into place, a damaged file counts as none. What is made only says what is its own:
+**`MadeStore`** (`Modules/made`, one for each loaded world) does everything that is the same for all of it: magic number,
+version, hash of the settings, checksum, a limit on size, written aside and moved into place, a damaged file counts as none,
+one complaint if nothing can be written. What is made only says what is its own:
 
 ```java
 public interface Recipe<T> {
     String folder();                        // "rocks"
     String id();
     int    version();                       // raised when the same settings give other bytes
-    Object settings();                      // records and enums; hashed
+    Object settings();                      // records, enums, lists; its toString is hashed
+    long   mostBytes();                     // larger files are not read
     T      make(BooleanSupplier cancelled);
-    void   write(T made, ByteSink out);
-    T      read(ByteBuffer in);
+    int    bytes(T made);
+    void   write(T made, ByteBuffer out);
+    T      read(ByteBuffer in);             // may keep slices: the buffer is direct
 }
 
 T rock = store.get(recipe, cancelled);      // read, or made and kept
 ```
 
-`RockFile` becomes the rocks' `Recipe` and shrinks to its `write` and `read`. A file that no recipe asked for in a world, left
-over from an older version, is deleted after loading.
+A file is read into one direct buffer, and what goes to the GPU are slices of it. Nothing is compressed.
 
-**In the game:** the pause menu lists the worlds there are, by name and when last played, to open or delete. That also answers
-the question of old worlds filling the disk.
+| Recipe | For | Version is raised in |
+|---|---|---|
+| `RockRecipe` | the packed levels of one rock | `RockRecipe.VERSION` |
+| `TextureRecipe` | any `Texture`, whatever the bytes to a texel | by who builds it; `StoneMaker.VERSION` for stones |
+
+**Left-overs.** At the first tick of a world, `*.bin` and `*.tmp` files more than a day old in the folders that were asked for,
+and that nobody asked for, are deleted. So everything a world keeps has to be asked for while it loads. The galleries share a
+store and each asks for part of it, so theirs is not cleared. The `rocks/` folder of before `MadeStore` is emptied of its own
+files by the rocks' feature.
+
+**In the game** (step 5): the pause menu lists the worlds there are, by name and when last played, to open or delete. That also
+answers the question of old worlds filling the disk.
 
 ## 2. One way to the GPU
 
@@ -109,8 +122,8 @@ Not planned: bindless textures and sparse arrays. A few arrays are enough for wh
 
 Each step is a commit and leaves the game running.
 
-1. **`TexturePool`**, in its simple form, uploading directly. With the stone gallery, which is its first user.
-2. **`MadeStore`**, with rocks and stone textures on it; `RockFile` goes.
+1. **`TexturePool`**, in its simple form, uploading directly. With the stone gallery, which is its first user. Done.
+2. **`MadeStore`**, with rocks and stone textures on it. Done.
 3. **`FrameRing` and `Uploads`**; `InstanceBuffer`, `MeshPool` and `TexturePool` move onto them.
 4. **Terrain rings** upload through `Uploads`; **`UniformBlock`** for the camera, the rings and the shadow boxes.
 5. **`world.save`**, and the list of worlds in the pause menu.

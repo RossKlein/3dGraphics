@@ -1,5 +1,8 @@
 package Ross.Modules.texture;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+
 /**
  * Turns a canvas into the bytes of a texture, with its mip levels. A surface that needs colours of its own rather than
  * a tone would be a second kind of packing here.
@@ -33,14 +36,14 @@ public final class TexturePacker {
         }
         float range = Math.max(highest - lowest, 1e-6f);
 
-        byte[][] levels = new byte[Integer.numberOfTrailingZeros(n) + 1][];
+        ByteBuffer[] levels = new ByteBuffer[Integer.numberOfTrailingZeros(n) + 1];
         for (int level = 0, wide = n; level < levels.length; level++, wide /= 2) {
-            byte[] out = levels[level] = new byte[wide * wide * 4];
+            ByteBuffer out = levels[level] = ByteBuffer.allocateDirect(wide * wide * 4).order(ByteOrder.nativeOrder());
             for (int i = 0; i < wide * wide; i++) {
-                out[i * 4]     = unorm(.5f + .5f * sx[i] / maxSlope);
-                out[i * 4 + 1] = unorm(.5f + .5f * sy[i] / maxSlope);
-                out[i * 4 + 2] = unorm(.5f + tone[i]);
-                out[i * 4 + 3] = unorm((high[i] - lowest) / range);
+                out.put(i * 4,     unorm(.5f + .5f * sx[i] / maxSlope));
+                out.put(i * 4 + 1, unorm(.5f + .5f * sy[i] / maxSlope));
+                out.put(i * 4 + 2, unorm(.5f + tone[i]));
+                out.put(i * 4 + 3, unorm((high[i] - lowest) / range));
             }
             if (wide > 1) {
                 // averages of slopes, not of bytes or normals: what is rough becomes flat, as it looks from afar

@@ -7,7 +7,9 @@ import Ross.Instance.features.sea.SeaRenderer;
 import Ross.Instance.features.sky.SkyRenderer;
 import Ross.Instance.features.teapot.TeapotFeature;
 import Ross.Instance.features.terrain.TerrainFeature;
+import Ross.Modules.Job;
 import Ross.Modules.config.SceneConfig;
+import Ross.Modules.made.MadeStore;
 import Ross.Modules.math.Vec3f;
 import Ross.Modules.render.GodRaysPass;
 import Ross.Modules.rock.RockCatalog;
@@ -17,6 +19,7 @@ import Ross.Modules.scene.SceneDefinition;
 import Ross.Modules.scene.SceneFeature;
 import Ross.Modules.view.FreeFly;
 import Ross.Modules.view.Orbit;
+import Ross.Modules.view.Tick;
 import Ross.Modules.world.terrain.TerrainPipeline;
 import Ross.Modules.world.terrain.region.Region;
 import Ross.Modules.world.terrain.region.RegionCoord;
@@ -69,11 +72,34 @@ public final class Worlds {
     /** New each time. The rocks lie where the ground's streaming has them placed, so they share its store. */
     private static List<SceneFeature> overworldFeatures(SceneConfig config) {
         TerrainFeature terrain = new TerrainFeature(config);
+        MadeStore      made    = MadeStore.of(Long.toHexString(config.seed()));
         return List.of(
                 SceneFeature.drawing(new SkyRenderer()),
                 terrain,
-                new RockFeature(config.seed(), terrain.rocks(), terrain.rockTiles(), terrain.drawnGround()),
-                SceneFeature.drawing(new SeaRenderer()));
+                new RockFeature(made, terrain.rocks(), terrain.rockTiles(), terrain.drawnGround()),
+                SceneFeature.drawing(new SeaRenderer()),
+                clearingOut(made));
+    }
+
+    /**
+     * Deletes what the world's store holds that no recipe asked for, at the first tick of the world: by then all of its
+     * loading is done.
+     */
+    private static SceneFeature clearingOut(MadeStore made) {
+        return new SceneFeature() {
+            private boolean done;
+
+            @Override
+            public List<Job> update(Tick tick) {
+                if (done) return List.of();
+                done = true;
+                Job job = new Job() {
+                    @Override public void code() { made.deleteLeftOvers(); }
+                };
+                job.name = "made:left-overs";
+                return List.of(job);
+            }
+        };
     }
 
     // ---- Where to start in an overworld ------------------------------------
@@ -163,7 +189,7 @@ public final class Worlds {
             settings -> new FreeFly(SceneConfig.GALLERY.flySpeed(), settings.mouseSensitivity()),
             () -> List.of(
                     SceneFeature.drawing(new SkyRenderer()),
-                    new RockGalleryFeature(galleryRocks())),
+                    new RockGalleryFeature(galleryStore(), galleryRocks())),
             () -> List.of());
 
     /** Every stone texture on the same rocks, to choose from. */
@@ -173,8 +199,13 @@ public final class Worlds {
             settings -> new FreeFly(SceneConfig.STONES.flySpeed(), settings.mouseSensitivity()),
             () -> List.of(
                     SceneFeature.drawing(new SkyRenderer()),
-                    new StoneGalleryFeature()),
+                    new StoneGalleryFeature(galleryStore())),
             () -> List.of());
+
+    /** Shared by the galleries, which each ask for part of it only and so must not clear anything out. */
+    private static MadeStore galleryStore() {
+        return MadeStore.of("gallery");
+    }
 
     private Worlds() { }
 

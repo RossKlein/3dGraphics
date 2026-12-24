@@ -51,8 +51,10 @@ public final class RockRenderer implements RenderFeature {
      *
      * @param levels finest first
      * @param centre of a sphere that holds every level, from the mesh's origin
+     * @param min    corner of the box round the finest level, from the mesh's origin
+     * @param max    the opposite corner
      */
-    record Rock(List<Level> levels, float[] centre, float radius) {
+    record Rock(List<Level> levels, float[] centre, float radius, float[] min, float[] max) {
 
         /** One level of detail, packed. */
         record Level(ByteBuffer vertices, ByteBuffer indices, double cell) { }
@@ -80,7 +82,15 @@ public final class RockRenderer implements RenderFeature {
                 }
                 levels.add(new Level(RockVertices.vertices(mesh), RockVertices.indices(mesh), mesh.cell()));
             }
-            return new Rock(levels, centre, (float) Math.sqrt(furthest));
+            // The finest alone, which the others stay close to.
+            float[] low  = { Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE };
+            float[] high = { -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE };
+            float[] fine = meshes[0].positions();
+            for (int i = 0; i < fine.length; i++) {
+                low[i % 3]  = Math.min(low[i % 3], fine[i]);
+                high[i % 3] = Math.max(high[i % 3], fine[i]);
+            }
+            return new Rock(levels, centre, (float) Math.sqrt(furthest), low, high);
         }
     }
 
