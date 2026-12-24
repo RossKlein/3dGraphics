@@ -13,15 +13,19 @@ import Ross.Modules.world.terrain.placement.RockTiles;
 import java.util.function.BooleanSupplier;
 
 /**
- * The rocks that lie about a world. The meshes of its library are made on workers while the world loads; where the
- * copies go is looked up every frame in whatever {@link RockTiles} has finished.
+ * The rocks that lie about a world. The meshes of its library are made on workers while the world loads, or read back
+ * from {@link RockFile} if the world has been visited before; where the copies go is looked up every frame in whatever
+ * {@link RockTiles} has finished.
  */
 public final class RockFeature implements SceneFeature {
 
     private final RockCatalog  catalog;
     private final RockRenderer renderer;
+    private final RockFile     files;
 
-    public RockFeature(RockCatalog catalog, RockTiles tiles, DrawnGround ground) {
+    /** @param seed of the world, which names where its rocks are kept */
+    public RockFeature(long seed, RockCatalog catalog, RockTiles tiles, DrawnGround ground) {
+        this.files    = RockFile.of(seed);
         this.catalog  = catalog;
         this.renderer = new RockRenderer(catalog, tiles, ground);
     }
@@ -39,8 +43,14 @@ public final class RockFeature implements SceneFeature {
     }
 
     /** Every level of detail of one rock, packed, or null if cancelled. */
-    private static RockRenderer.Rock make(RockKind kind, BooleanSupplier cancelled) {
+    private RockRenderer.Rock make(RockKind kind, BooleanSupplier cancelled) {
+        RockRenderer.Rock kept = files.read(kind);
+        if (kept != null) return kept;
+
         RockMesh[] meshes = RockLibrary.make(kind, cancelled);
-        return meshes == null ? null : RockRenderer.Rock.of(meshes);
+        if (meshes == null) return null;
+        RockRenderer.Rock rock = RockRenderer.Rock.of(meshes);
+        if (!cancelled.getAsBoolean()) files.write(kind, rock);
+        return rock;
     }
 }

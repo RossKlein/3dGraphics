@@ -71,7 +71,7 @@ public final class Worlds {
         return List.of(
                 SceneFeature.drawing(new SkyRenderer()),
                 terrain,
-                new RockFeature(terrain.rocks(), terrain.rockTiles(), terrain.drawnGround()),
+                new RockFeature(config.seed(), terrain.rocks(), terrain.rockTiles(), terrain.drawnGround()),
                 SceneFeature.drawing(new SeaRenderer()));
     }
 
