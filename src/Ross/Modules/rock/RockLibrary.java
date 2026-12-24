@@ -11,9 +11,9 @@ import java.util.function.BooleanSupplier;
  * off. Each further level has a quarter of the triangles of the one before; the far ones are made from a coarse sample
  * of the rock of their own. A few dozen triangles cut across
  * bumps and lose volume with it, so such a level is grown until it holds as much as the finest, or nearly. Last, where
- * two faces meet at a sharp angle the vertices on the edge are repeated, one with the normal of each side, so that the
- * edge is lit as an edge. The meshes are therefore closed by position rather than by index. Every level then reads how
- * broken it is from the finest sample, so that they agree.
+ * two faces meet at a sharp angle {@link Creasing} repeats the vertices on the edge, one with the normal of each side,
+ * so that the edge is lit as an edge. The meshes are therefore closed by position rather than by index. Every level
+ * then reads how broken it is from the finest sample, so that they agree.
  *
  * <p>Safe to call from several threads at once.
  */
@@ -31,15 +31,6 @@ public final class RockLibrary {
     private static final double MAX_GROWTH = 1.12;
     /** Share of the volume of the finest level that a further level may be off by. */
     private static final double VOLUME_PLAY = .19;
-    /**
-     * Faces that meet at more than this angle, as its cosine, do not share a normal: broken rock is flat faces and sharp
-     * edges. A rounded one would show as facets at that, and takes the wider angle.
-     */
-    private static final double CREASE = .94, ROUNDED_CREASE = .85;
-    /** A triangle of less than this share of the area of a face beside it is a bevel, and takes that face's normal. */
-    private static final double BEVEL = .2;
-    /** The most a bevel may be turned from the face it takes after, as the cosine of the angle. */
-    private static final double BEVEL_TURN = .35;
 
     private RockLibrary() { }
 
@@ -125,11 +116,10 @@ public final class RockLibrary {
                 }
             }
         }
-        double round = kind.settings().body().round();
-        double crease = RockRelief.mix(CREASE, ROUNDED_CREASE, RockRelief.smooth(.2, .4, round));
+        double round = RockRelief.smooth(.15, .25, kind.settings().body().round());
         Brokenness brokenness = rock.brokenness();
         for (int level = 0; level < levels; level++) {
-            RockMesh mesh = creased(meshes[level], crease);
+            RockMesh mesh = Creasing.creased(meshes[level], round);
             // read while the mesh still lies where the sample does
             meshes[level] = new RockMesh(mesh.positions(), mesh.normals(),
                     brokenness.of(mesh.positions(), mesh.indices()), mesh.indices(), mesh.cell());
@@ -176,135 +166,6 @@ public final class RockLibrary {
         int vertices = from.length / 3;
         return new RockMesh(positions, new float[from.length], new float[vertices], rock.surface().indices(),
                 rock.grid().cell());
-    }
-
-    // ---------- sharp edges ----------
-
-    /**
-     * Repeats each vertex once for every side of the sharp edges through it: the triangles around a vertex fall into
-     * runs of nearly one direction, and every run gets the vertex with its own normal. A run is that of its largest
-     * face; small bevel triangles beside it take its normal rather than bending it.
-     */
-    private static RockMesh creased(RockMesh mesh, double crease) {
-        int vertices = mesh.vertices(), triangles = mesh.triangles();
-        int[] indices = mesh.indices();
-        float[] pos = mesh.positions();
-
-        double[] size = new double[triangles], unit = new double[triangles * 3];
-        int[] start = new int[vertices + 1];
-        for (int t = 0; t < triangles; t++) {
-            int a = indices[t * 3] * 3, b = indices[t * 3 + 1] * 3, c = indices[t * 3 + 2] * 3;
-            double ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
-            double vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
-            double x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
-            size[t] = Math.sqrt(x * x + y * y + z * z);
-            if (size[t] > 0) {
-                unit[t * 3]     = x / size[t];
-                unit[t * 3 + 1] = y / size[t];
-                unit[t * 3 + 2] = z / size[t];
-            }
-            for (int e = 0; e < 3; e++) start[indices[t * 3 + e] + 1]++;
-        }
-        for (int v = 0; v < vertices; v++) start[v + 1] += start[v];
-        int[] around = new int[indices.length];
-        int[] filled = new int[vertices];
-        for (int corner = 0; corner < indices.length; corner++) {
-            int v = indices[corner];
-            around[start[v] + filled[v]++] = corner;
-        }
-
-        int[] result = new int[indices.length];
-        int[] source = new int[indices.length];
-        float[] normals = new float[indices.length * 3];
-        int made = 0;
-        for (int v = 0; v < vertices; v++) {
-            int from = start[v], count = start[v + 1] - from;
-            int[] face = new int[count];
-            for (int i = 0; i < count; i++) face[i] = around[from + i] / 3;
-            int[] run = runs(indices, face, v, size, unit, crease);
-
-            double[] sum = new double[count * 3];
-            for (int i = 0; i < count; i++) {
-                int root = run[i], t = face[i];
-                // bevels do not turn the run they belong to; the square lets the large faces decide among the rest
-                if (size[t] < BEVEL * size[face[root]]) continue;
-                for (int d = 0; d < 3; d++) sum[root * 3 + d] += size[t] * size[t] * unit[t * 3 + d];
-            }
-            int[] copy = new int[count];
-            Arrays.fill(copy, -1);
-            for (int i = 0; i < count; i++) {
-                int root = run[i];
-                if (copy[root] < 0) {
-                    copy[root] = made;
-                    double length = Math.sqrt(sum[root * 3] * sum[root * 3] + sum[root * 3 + 1] * sum[root * 3 + 1]
-                            + sum[root * 3 + 2] * sum[root * 3 + 2]);
-                    for (int d = 0; d < 3; d++) {
-                        normals[made * 3 + d] = length == 0 ? d == 1 ? 1 : 0 : (float) (sum[root * 3 + d] / length);
-                    }
-                    source[made++] = v;
-                }
-                result[around[from + i]] = copy[root];
-            }
-        }
-
-        float[] positions = new float[made * 3];
-        for (int i = 0; i < made; i++) System.arraycopy(pos, source[i] * 3, positions, i * 3, 3);
-        return new RockMesh(positions, Arrays.copyOf(normals, made * 3), new float[made], result, mesh.cell());
-    }
-
-    /**
-     * Sorts the triangles around v into runs: per triangle, the place of the largest of its run. The large faces start
-     * runs and spread across edges to those of nearly their direction; then each bevel joins the run beside it that it
-     * is turned least from.
-     */
-    private static int[] runs(int[] indices, int[] face, int v, double[] size, double[] unit, double crease) {
-        int count = face.length;
-        int[] run = new int[count];
-        Arrays.fill(run, -1);
-        double largest = 0;
-        for (int t : face) largest = Math.max(largest, size[t]);
-
-        for (boolean bevels = false; ; ) {
-            // spread the runs there are, the nearest in direction first served by the order of their seeds
-            for (boolean grown = true; grown; ) {
-                grown = false;
-                for (int i = 0; i < count; i++) {
-                    if (run[i] >= 0) continue;
-                    double best = -2;
-                    for (int j = 0; j < count; j++) {
-                        if (run[j] < 0 || !sharesEdge(indices, face[i], face[j], v)) continue;
-                        int seed = face[run[j]], t = face[i];
-                        double cos = unit[seed * 3] * unit[t * 3] + unit[seed * 3 + 1] * unit[t * 3 + 1]
-                                + unit[seed * 3 + 2] * unit[t * 3 + 2];
-                        boolean bevel = size[t] < BEVEL * size[seed];
-                        if (cos > best && (cos > crease || bevel && cos > BEVEL_TURN)) {
-                            best = cos;
-                            run[i] = run[j];
-                            grown = true;
-                        }
-                    }
-                }
-            }
-            int next = -1;
-            for (int i = 0; i < count; i++) {
-                if (run[i] < 0 && (bevels || size[face[i]] >= BEVEL * largest)
-                        && (next < 0 || size[face[i]] > size[face[next]])) {
-                    next = i;
-                }
-            }
-            if (next >= 0) run[next] = next;
-            else if (bevels) return run;
-            else bevels = true;
-        }
-    }
-
-    /** Whether two triangles around v have another vertex in common. */
-    private static boolean sharesEdge(int[] indices, int s, int t, int v) {
-        for (int i = s * 3; i < s * 3 + 3; i++) {
-            if (indices[i] == v) continue;
-            for (int j = t * 3; j < t * 3 + 3; j++) if (indices[i] == indices[j]) return true;
-        }
-        return false;
     }
 
     // ---------- cleaning up ----------
