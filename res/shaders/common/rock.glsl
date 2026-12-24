@@ -4,14 +4,9 @@
 //   ROCK_LIGHT, ROCK_DARK  (vec3)  the stone of humid places
 //   DRY_LIGHT, DRY_DARK    (vec3)  the stone of arid ones
 
-// ---- Value noise ----------------------------------------------------
-// Hashes whole cell numbers as integers: the usual fract(sin()) hash breaks down far from the origin.
+#include "common/hash.glsl"
 
-float rockHash(ivec3 cell) {
-    uint n = uint(cell.x) * 1597334677u ^ uint(cell.y) * 3812015801u ^ uint(cell.z) * 2798796415u;
-    n = (n ^ (n >> 15u)) * 2246822519u;
-    return float(n >> 8u) / 16777216.0;
-}
+// ---- Value noise ----------------------------------------------------
 
 // In [0, 1), one random value per unit cell, smoothly blended.  p is counted from the cell called origin, which keeps
 // its fraction exact however far out that is.

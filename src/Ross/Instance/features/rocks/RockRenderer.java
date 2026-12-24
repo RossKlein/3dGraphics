@@ -80,7 +80,11 @@ public final class RockRenderer implements RenderFeature {
 
     /** A rock of the library on the GPU. */
     private record Kind(MeshPool.Range[] levels, float[] cells,
-                        float x, float y, float z, float radius, float metres) { }
+                        float x, float y, float z, float radius, float metres, boolean plate) {
+
+        /** How much further than its mesh says a placed copy may reach. */
+        float bend() { return plate ? RockShader.BEND : 0; }
+    }
 
     private static final RockSize[] SIZES = RockSize.values();
 
@@ -168,7 +172,8 @@ public final class RockRenderer implements RenderFeature {
             cells[i]  = (float) level.cell();
         }
         float[] c = rock.centre();
-        kinds[kind.id()] = new Kind(levels, cells, c[0], c[1], c[2], rock.radius(), (float) kind.size().metres);
+        kinds[kind.id()] = new Kind(levels, cells, c[0], c[1], c[2], rock.radius(), (float) kind.size().metres,
+                kind.form() == RockKind.Form.PLATE);
         levelCount = Math.max(levelCount, levels.length);
     }
 
@@ -299,9 +304,12 @@ public final class RockRenderer implements RenderFeature {
         RockKey key     = tile.key();
         float   cornerX = (float) (key.minX() - cameraX);
         float   cornerZ = (float) (key.minZ() - cameraZ);
-        float   margin  = 1.5f * largest;
-        if (!boxInView(cornerX - margin, (float) (tile.minY() - cameraY), cornerZ - margin,
-                       cornerX + size.tile + margin, (float) (tile.maxY() - cameraY), cornerZ + size.tile + margin)) {
+        // Plates are of the largest size only, and leave their square and its heights as far as they are bent.
+        float   bend    = size == RockSize.COLOSSAL ? RockShader.BEND : 0;
+        float   margin  = 1.5f * largest + bend;
+        if (!boxInView(cornerX - margin, (float) (tile.minY() - cameraY) - bend, cornerZ - margin,
+                       cornerX + size.tile + margin, (float) (tile.maxY() - cameraY) + bend,
+                       cornerZ + size.tile + margin)) {
             return;
         }
 
@@ -330,8 +338,10 @@ public final class RockRenderer implements RenderFeature {
             float scale = place[at + 3];
             float radius = k.radius * scale;
 
+            float bound = radius + k.bend();
+
             // Cheaply first: most of what is too far is so wherever the rock's middle is turned to.
-            float roughly = reach + radius + (Math.abs(k.x) + Math.abs(k.y) + Math.abs(k.z)) * scale;
+            float roughly = reach + bound + (Math.abs(k.x) + Math.abs(k.y) + Math.abs(k.z)) * scale;
             if (x * x + y * y + z * z > roughly * roughly) continue;
 
             // The middle of the sphere, turned as the rock is.
@@ -346,7 +356,7 @@ public final class RockRenderer implements RenderFeature {
             float mz = z + vz + qw * tz + qx * ty - qy * tx;
 
             float squared = mx * mx + my * my + mz * mz;
-            if (squared >= reach * reach || !sphereInView(mx, my, mz, radius)) continue;
+            if (squared >= reach * reach || !sphereInView(mx, my, mz, bound)) continue;
             float distance = (float) Math.sqrt(squared);
 
             // From the surface, not the middle: the near side of a large rock is what shows its coarseness.
@@ -366,6 +376,11 @@ public final class RockRenderer implements RenderFeature {
             seenFade[seen]   = Math.min(1f, (reach - distance) / fadeLength);
             seen++;
         }
+    }
+
+    /** The size of a record: its sign tells the shader whether it is a plate. */
+    private static float size(Kind kind, float scale) {
+        return (kind.plate ? -kind.metres : kind.metres) * scale;
     }
 
     private void reserve(int rocks) {
@@ -424,7 +439,7 @@ public final class RockRenderer implements RenderFeature {
             MemoryUtil.memPutInt(to + 20, look[at + 1]);
             MemoryUtil.memPutInt(to + 24, look[at + 4]);
             MemoryUtil.memPutFloat(to + 28, seenFade[i]);
-            MemoryUtil.memPutFloat(to + 32, kinds[tile.kind()[rock] & 0xFFFF].metres * scale);
+            MemoryUtil.memPutFloat(to + 32, size(kinds[tile.kind()[rock] & 0xFFFF], scale));
             MemoryUtil.memPutInt(to + 36, look[at + 5]);
         }
     }

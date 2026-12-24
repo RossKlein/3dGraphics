@@ -138,7 +138,8 @@ void main() {
         if (vSize > 0.0) {
             // A rock darkens where the ground keeps the sky from it.
             // Less so where the two run into each other, or the shadow would outline what should have no line.
-            open *= mix(mix(0.65, 0.92, yields), 1.0, smoothstep(0.0, 0.22 * vSize, above));
+            // No further up than the ground is looked up, or the shadow would jump where that ends.
+            open *= mix(mix(0.65, 0.92, yields), 1.0, smoothstep(0.0, min(0.22 * vSize, 1.6 * vBand), above));
             if (lies) {
                 float ragged = (worldNoise(1.0) - 0.5) * 1.3 + (worldNoise(4.0) - 0.5) * 0.7;
                 top = smoothstep(0.76, 0.88, smoothN.y + ragged * 0.14 + (worldNoise(0.25) - 0.5) * 0.2)
