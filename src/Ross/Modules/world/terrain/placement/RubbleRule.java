@@ -22,7 +22,7 @@ public final class RubbleRule implements RockRule {
     /** Metres of the patches the rubble is heaped in. */
     private static final double HEAP = 18;
     /** Boulder, slab, tall, broken, cluster, face. */
-    private static final double[] WEIGHTS = {1.2, 1.5, 0.5, 3, 0.3, 0};
+    private static final double[] WEIGHTS = {1.2, 1.5, 0, 3, 0, 0};
     private static final double SMALLEST = 0.45, LARGEST = 1.25;
     private static final double HIDDEN_LEAST = 0.2, HIDDEN_MOST = 0.4;
 
@@ -48,8 +48,7 @@ public final class RubbleRule implements RockRule {
         // the largest roll the least far
         double scale = SMALLEST + (LARGEST - SMALLEST) * spot.random(24) * spot.random(25);
         double hidden = HIDDEN_LEAST + (HIDDEN_MOST - HIDDEN_LEAST) * spot.random(26);
-        double tip = kind.form() == RockKind.Form.TALL ? 1.5 : 0.7;
-        Laying.lay(spot, kind, Laying.fallen(spot, tip, 27), scale, hidden, out);
+        Laying.lay(spot, kind, Laying.fallen(spot, 0.7, 27), scale, hidden, out);
     }
 
     /** Stones strewn over bare rock that is too gentle for walls, so that a wall does not end in a smooth ramp. */

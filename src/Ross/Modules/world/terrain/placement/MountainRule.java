@@ -67,9 +67,9 @@ public final class MountainRule implements RockRule {
     /** Boulder, slab, tall, broken, cluster, face. */
     private static final double[] ON_PEAK  = {0, 0, 2, 2, 3, 0};
     private static final double[] ON_RIDGE = {0, 0, 0, 2, 2, 1};
-    private static final double[] FALLEN   = {2, 1.5, 0, 3, 0.3, 0};
+    private static final double[] FALLEN   = {2, 1.5, 0, 3, 0, 0};
     /** For large blocks, of which a round one would look set down on the grass. */
-    private static final double[] BROKEN_OFF = {0, 1.5, 0, 3, 0.3};
+    private static final double[] BROKEN_OFF = {0, 3, 0, 1};
     private static final double[] PLATES   = {0, 0, 0, 0, 0, 0, 1};
 
     /* Fallen rock. */
@@ -298,14 +298,14 @@ public final class MountainRule implements RockRule {
         if (spot.random(111) >= share * group * low) return;
 
         double scale = 0.6 + 0.6 * spot.random(112);
-        RockKind kind = Laying.pick(spot, spot.size == RockSize.LARGE ? BROKEN_OFF : FALLEN, 113);
-        double[] turn = Laying.fallen(spot, 0.5, 114);
-        // a large block is seen from below the slope it lies on, so it goes in until its lower part is covered all round
+        // a large block on its own looks set down unless it is low, broad and mostly in the ground
         if (spot.size == RockSize.LARGE) {
-            double middle = spot.height + 0.5 * Laying.half(kind)[1] * scale;
-            Laying.seat(spot, kind, turn, scale, spot.x, middle, spot.z, 0, -1, 0, true, out);
+            if (spot.random(115) < 0.5) return;
+            Laying.layOvergrown(spot, Laying.pick(spot, BROKEN_OFF, 113), Laying.bedded(spot, 0.3, 0.7, 0, 114), scale,
+                    0.66 + 0.12 * spot.random(117), out);
         } else {
-            Laying.lay(spot, kind, turn, scale, 0.3 + 0.15 * spot.random(117), out);
+            Laying.lay(spot, Laying.pick(spot, FALLEN, 113), Laying.fallen(spot, 0.5, 114), scale,
+                    0.3 + 0.15 * spot.random(117), out);
         }
     }
 }

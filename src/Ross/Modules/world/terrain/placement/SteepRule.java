@@ -13,7 +13,8 @@ import static Ross.Modules.world.terrain.noise.Curves.smoothstep;
  *
  * <ul>
  * <li>On a steep coastal bank the large ones stand upright, course upon course, and make a sheer wall of it.
- * <li>A gentler bank has outcrops: rocks that lie along the slope, mostly inside it, with soil over their backs.
+ * <li>A gentler bank has outcrops where it is steeper or bulges: few, broad, low rocks that lie along the slope,
+ *     mostly inside it, with soil over their backs.
  * </ul>
  */
 public final class SteepRule implements RockRule {
@@ -29,7 +30,7 @@ public final class SteepRule implements RockRule {
     private static final double[] ON_GENTLE  = {1.2, 2, 0.5, 3, 1.5, 0.4};
     private static final double[] ON_SHEER   = {0.2, 0.8, 1.5, 2, 2.5, 4};
     private static final double[] IN_WALL    = {0.1, 0.1, 2, 0.6, 3, 5};
-    private static final double[] IN_OUTCROP = {0.3, 3, 0.1, 1.5, 2, 2};
+    private static final double[] IN_OUTCROP = {0, 3, 0, 1.5, 0, 2};
 
     /** Degrees from which a coastal bank is walled, and how much of a coastal cliff the ground must be for it. */
     private static final double WALL = 44, COASTAL = 0.2;
@@ -44,7 +45,13 @@ public final class SteepRule implements RockRule {
     /** Share of a rock below the ground, and of those that stand further out. */
     private static final double HIDDEN_LEAST = 0.38, HIDDEN_MOST = 0.56, PROUD = 0.24, PROUD_SHARE = 0.12;
     /** The same for an outcrop. */
-    private static final double BURIED_LEAST = 0.58, BURIED_MOST = 0.72;
+    private static final double BURIED_LEAST = 0.66, BURIED_MOST = 0.8;
+    /** Degrees from which the whole of a bank may crop out, and not only where it bulges. */
+    private static final double CROPS = 43;
+    /** Share of the outcrops that the cover of a face would give, and how much larger each is. */
+    private static final double OUTCROPS = 0.5, BROADER = 1.2;
+    /** Share of the way from upright to the ground's normal that an outcrop leans. */
+    private static final double ALONG_SLOPE = 0.6;
     /** How far the top of a rock in a wall is above its spot, in half heights. */
     private static final double RAISED_LEAST = 0.8, RAISED_MOST = 1.5;
     /** Radians that the front strays from downhill. */
@@ -81,9 +88,11 @@ public final class SteepRule implements RockRule {
             Laying.stand(spot, kind, turn, scale,
                     RAISED_LEAST + (RAISED_MOST - RAISED_LEAST) * spot.random(4), out);
         } else if (spot.slope < OUTCROP) {
+            // on even ground a rock that the soil does not reach looks set down
+            if (spot.slope < CROPS && spot.prominence <= 0 || spot.random(8) >= OUTCROPS) return;
             RockKind kind = Laying.pick(spot, IN_OUTCROP, 2);
-            double[] turn = Laying.bedded(spot, ALONG_YAW, 0.3, 0, 7);
-            Laying.layOvergrown(spot, kind, turn, scale,
+            double[] turn = Laying.bedded(spot, ALONG_YAW, ALONG_SLOPE, 0, 7);
+            Laying.layOvergrown(spot, kind, turn, BROADER * scale,
                     BURIED_LEAST + (BURIED_MOST - BURIED_LEAST) * spot.random(4), out);
         } else {
             double sheer = smoothstep(GENTLE, SHEER, spot.slope);

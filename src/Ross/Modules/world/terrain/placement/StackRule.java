@@ -6,7 +6,7 @@ import Ross.Modules.rock.RockSize;
 import java.util.List;
 
 /**
- * Sea stacks: here and there off a headland with a sheer cliff, one to three pillars stand in the water, what is left of
+ * Sea stacks: here and there off a headland with a sheer cliff, one or two stout rocks stand in the water, what is left of
  * where the cliff once reached. A few places of the world may have them; whether one does depends on the ground there.
  */
 public final class StackRule implements RockRule {
@@ -27,11 +27,13 @@ public final class StackRule implements RockRule {
     private static final double RING = 48;
     private static final int RING_POINTS = 12, IN_WATER = 7;
     /** Share of the spots there that get a stack. */
-    private static final double SHARE = 0.7;
+    private static final double SHARE = 0.4;
     /** Metres a stack reaches above the sea. */
-    private static final double LOWEST_TOP = 20, HIGHEST_TOP = 40;
+    private static final double LOWEST_TOP = 9, HIGHEST_TOP = 34;
     /** Boulder, slab, tall, broken, cluster, face. */
-    private static final double[] WEIGHTS = {0, 0, 5, 0, 1, 0};
+    private static final double[] WEIGHTS = {3, 0, 0, 1, 2, 0};
+    /** The most that a stack is broader than it is thick. */
+    private static final double FLATTEST = 2;
     /** Share of its height by which a stack is set into the sea bed. */
     private static final double FOOTED = 0.08;
 
@@ -43,9 +45,11 @@ public final class StackRule implements RockRule {
         if (cliff < APART || cliff > NEAR || !offHeadland(spot)) return;
 
         RockKind kind = Laying.pick(spot, WEIGHTS, 92);
-        double half = Laying.half(kind)[1];
-        double top = LOWEST_TOP + (HIGHEST_TOP - LOWEST_TOP) * spot.random(93) * spot.random(94);
-        double scale = Math.max(0.6, Math.min(1.6, (top - spot.height) / (2 * half * (1 - FOOTED))));
+        double[] sides = Laying.half(kind);
+        if (Math.max(sides[0], sides[2]) > FLATTEST * Math.min(sides[0], sides[2])) return;
+        double half = sides[1];
+        double top = LOWEST_TOP + (HIGHEST_TOP - LOWEST_TOP) * spot.random(93);
+        double scale = Math.max(0.45, Math.min(1.4, (top - spot.height) / (2 * half * (1 - FOOTED))));
         double[] turn = Laying.fallen(spot, 0.06, 95);
         Laying.set(spot, kind, turn, scale, spot.height + half * scale * (1 - 2 * FOOTED), Laying.soil(spot), out);
     }
