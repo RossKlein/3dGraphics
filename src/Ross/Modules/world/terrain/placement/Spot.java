@@ -11,6 +11,9 @@ public final class Spot {
 
     /** How far off steep ground is looked for, in metres, and how steep it has to be: the rise per metre. */
     static final double FOOT_REACH = 36;
+
+    /** The square being made: a rule laying by cells need not work out a rock whose middle is outside it. */
+    double minX, minZ, maxX, maxZ;
     private static final double FOOT_SLOPE = 0.85;
     /** Metres between the distances at which it is looked for. */
     private static final double FOOT_STEP = 6;

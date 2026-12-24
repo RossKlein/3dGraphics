@@ -140,7 +140,7 @@ on a spot:
 | Rule | Puts |
 |---|---|
 | `SteepRule` | walls of upright rock on steep coasts, outcrops along gentler banks |
-| `MountainRule` | all rock of mountains: courses at the feet of steep faces, crags leaning into their edges, deep rocks on summits and ridges, fallen rock only low down |
+| `MountainRule` | all rock of mountains: a skin of plates over the steep faces, which the shader bends onto the ground, deep rocks on summits and ridges, fallen rock only low down |
 | `RimRule` | broken rims and outcrops set back behind them |
 | `RubbleRule` | fallen rock below steep ground, and where a wall runs out |
 | `ShoreRule` | groups of boulders along the water |

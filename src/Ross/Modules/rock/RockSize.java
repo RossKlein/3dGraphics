@@ -6,7 +6,7 @@ package Ross.Modules.rock;
  */
 public enum RockSize {
 
-    COLOSSAL(90, 96, 55,   8192, 1024),
+    COLOSSAL(90, 96, 55,   4096, 1024),
     HUGE  (36,   64, 22,   4096, 1024),
     LARGE (16,   40, 10,   1536,  256),
     MEDIUM(7,    32,  4.5,  448,  128),

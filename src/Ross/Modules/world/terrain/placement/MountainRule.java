@@ -8,14 +8,11 @@ import java.util.List;
 import static Ross.Modules.world.terrain.noise.Curves.smoothstep;
 
 /**
- * All the rock of mountains. The ground there already reads as rock, so the placed rocks only add bold accents, in
- * three kinds of place, and most of a mountain stays bare. Every one of them has its lower edge in the ground, so that
- * no underside shows.
+ * All the rock of mountains.
  *
  * <ul>
- * <li>Feet of walls: where a steep face rises from gentler ground, courses of rock stand in that ground and go up the
- *     face, for some hundred metres at a time, stepping down at the ends.
- * <li>Crags: in patches along the broken edges of the faces, rock leaning back into the slope, mostly inside it.
+ * <li>Steep faces: a skin of plates in courses, each turned to the plane of the ground under it. The shader bends them
+ *     onto the ground and sinks them where it is gentle, so they are neither seated nor sunk here.
  * <li>Summits and sharp ridges: broad rocks deep in the crest, along its line.
  * </ul>
  *
@@ -24,32 +21,30 @@ import static Ross.Modules.world.terrain.noise.Curves.smoothstep;
 public final class MountainRule implements RockRule {
 
     /*
-     * Feet of walls. Degrees of slope: of the line that counts as the foot, and what must lie above and below it.
+     * Plates. Metres a side of a cell, each of which holds one column of them: along a face that is at an angle to the
+     * grid they stand further apart than this.
      */
-    private static final double FOOT = 42, FACE_ABOVE = 48, GENTLE_BELOW = 36;
-    /** Metres between the slopes that are looked at, how far to either side, and how far above and below the foot. */
-    private static final double STEP = 6, SEARCH = 36, TELL = 18;
-    /** Metres that a face rises over the first {@link #SEARCH} of them behind its foot, at least. */
-    private static final double FACE_RISE = 34;
-    /** Metres uphill of the foot that the second course stands. */
-    private static final double SECOND = 28;
-    /** Metres over which walled stretches and bare ones take turns. */
-    private static final double STRETCH = 300;
-    /** Degrees from level of the front of a rock in a wall. */
-    private static final double WALL_FRONT = 82;
-
-    /* Crags. */
-    private static final double CRAG_SLOPE = 40;
-    /** Metres that the ground stands above its surroundings on an edge or a rib. */
-    private static final double EDGE = 2.5;
-    /** Metres over which patches of crags come and go. */
-    private static final double PATCH = 140;
-    /** Degrees that a crag's front is steeper than the slope it leans in, and the steepest it gets. */
-    private static final double STEEPER = 30, STEEPEST = 88;
-    /** Metres that the middle of its front stands out of the ground at first. */
-    private static final double OUT_LEAST = 8, OUT_MOST = 16;
-    /** Share of the spots on an edge, in a patch, that get one: the largest class and huge. */
-    private static final double CRAG_LARGEST = 0.7, CRAG_HUGE = 0.3;
+    private static final double COLUMN = 85;
+    /** Metres of height between the courses, which is 69 m along a face of 57 degrees. */
+    private static final double COURSE = 58;
+    /** Degrees of slope around a cell's middle from which its plates are looked at, and over how far to either side. */
+    private static final double CELL_SLOPE = 30, BROAD = 32;
+    /** Degrees from which ground counts as steep, and the least share of the ground under a plate that must be. */
+    private static final double STEEP = 45, LEAST_STEEP = 0.15;
+    /** Metres to either side over which that slope is taken. */
+    private static final double NEAR = 20;
+    /** Points across and along a plate at which the ground is looked at. */
+    private static final int ACROSS = 5, ALONG = 5;
+    /**
+     * Metres along a plate's normal that the ground under it may be from its plane: beyond, the shader does not reach
+     * it, and two plates meet instead, one from each side.
+     */
+    private static final double OFF_PLANE = 66;
+    private static final double SMALLEST_PLATE = 1.6, LARGEST_PLATE = 1.95;
+    /** Share of its size that a plate has where the ground is too rugged for all of it. */
+    private static final double RUGGED = 0.7;
+    /** Radians that the beds are tipped at the most, and the metres over which that changes. */
+    private static final double BEDS_TIP = Math.toRadians(5), MASSIF = 3000;
 
     /* Summits and ridges. */
     private static final double AROUND = 36, PEAK_HIGH = 6, RIDGE_HIGH = 10, RIDGE_SLOPE = 45;
@@ -64,15 +59,18 @@ public final class MountainRule implements RockRule {
     /** Share of a crest rock's height that is below the crest before it is seated. */
     private static final double CREST_HIDDEN = 0.6;
 
+    /** Metres over which patches of rock on ridges come and go. */
+    private static final double PATCH = 140;
     /** Radians that a front strays from where it should face. */
     private static final double YAW = Math.toRadians(8);
 
     /** Boulder, slab, tall, broken, cluster, face. */
-    private static final double[] IN_WALL  = {0, 0, 0, 1.5, 2, 4};
-    private static final double[] IN_CRAG  = {0, 0, 0, 2, 2, 3};
     private static final double[] ON_PEAK  = {0, 0, 2, 2, 3, 0};
     private static final double[] ON_RIDGE = {0, 0, 0, 2, 2, 1};
     private static final double[] FALLEN   = {2, 1.5, 0, 3, 0.3, 0};
+    /** For large blocks, of which a round one would look set down on the grass. */
+    private static final double[] BROKEN_OFF = {0, 1.5, 0, 3, 0.3};
+    private static final double[] PLATES   = {0, 0, 0, 0, 0, 0, 1};
 
     /* Fallen rock. */
     /** Metres above the sea from which fallen rock gets rarer, and above which there is none. */
@@ -92,104 +90,112 @@ public final class MountainRule implements RockRule {
         boolean largest = spot.size == RockSize.values()[0];
         if (!largest && spot.size != RockSize.HUGE) {
             fallen(spot, out);
-        } else if (!summit(spot, out) && !foot(spot, largest, out)) {
-            if (spot.prominence > RIDGE_HIGH && spot.slope < RIDGE_SLOPE && spot.height > BARE_FROM) ridge(spot, largest, out);
-            else if (spot.prominence > EDGE && spot.slope > CRAG_SLOPE) crag(spot, largest, out);
+        } else if (!summit(spot, out)
+                && spot.prominence > RIDGE_HIGH && spot.slope < RIDGE_SLOPE && spot.height > BARE_FROM) {
+            ridge(spot, largest, out);
         }
     }
 
-    // ---------- feet of walls ----------
+    // ---------- plates ----------
+
+    @Override public boolean celled(RockSize size) { return size == RockSize.values()[0]; }
+
+    @Override public double cellSpan(RockSize size) { return COLUMN; }
 
     /**
-     * The largest rocks make the first course, huge ones the second and the low ends.
-     *
-     * @return whether a foot passes here, built on or not
+     * Lays the plates of the courses that cross the cell. Each cell holds one column of them, along whichever axis the
+     * ground falls more, so that the columns of a face stand side by side.
      */
-    private boolean foot(Spot spot, boolean largest, List<PlacedRock> out) {
-        double flat = Math.sqrt(spot.nx * spot.nx + spot.nz * spot.nz);
-        if (flat < 0.3) return false;
-        double upX = -spot.nx / flat, upZ = -spot.nz / flat;
-        double above = largest ? 0 : SECOND;
-        // metres uphill to the foot, looked for where this spot's rock would stand on it
-        double at = Double.NaN;
-        for (double d = -SEARCH - above; d <= SEARCH - above; d += STEP) {
-            if (slope(spot, spot.x + upX * d, spot.z + upZ * d) < FOOT
-                    && slope(spot, spot.x + upX * (d + STEP), spot.z + upZ * (d + STEP)) >= FOOT) {
-                at = d + STEP / 2;
-                break;
-            }
+    @Override
+    public void cell(Spot spot, long i, long j, List<PlacedRock> out) {
+        double x = (i + 0.5) * COLUMN, z = (j + 0.5) * COLUMN;
+        double gx = (spot.ground.height(x + BROAD, z) - spot.ground.height(x - BROAD, z)) / (2 * BROAD);
+        double gz = (spot.ground.height(x, z + BROAD) - spot.ground.height(x, z - BROAD)) / (2 * BROAD);
+        if (Math.hypot(gx, gz) < Math.tan(Math.toRadians(CELL_SLOPE))) return;
+        boolean alongX = Math.abs(gx) >= Math.abs(gz);
+        double rise = alongX ? gx : gz;
+        double reach = Math.abs(rise) * COLUMN / 2;
+        double height = spot.ground.height(x, z);
+        for (long course = (long) Math.ceil((height - reach) / COURSE); course * COURSE < height + reach; course++) {
+            long hash = Hash.of(spot.seed, 140 + course, i, j);
+            spot.key = Hash.mix(hash + 1);
+            double along = (course * COURSE - height) / rise;
+            // joints of one course lie between those of the next
+            double across = ((course & 1) == 0 ? -0.25 : 0.25) * COLUMN;
+            plate(spot, x + (alongX ? along : across), z + (alongX ? across : along), out);
         }
-        if (Double.isNaN(at)) return false;
-        double footX = spot.x + upX * at, footZ = spot.z + upZ * at;
-        if (slope(spot, footX + upX * TELL, footZ + upZ * TELL) < FACE_ABOVE
-                || slope(spot, footX - upX * TELL, footZ - upZ * TELL) > GENTLE_BELOW
-                // a face and not just a steep step
-                || spot.ground.height(footX + upX * SEARCH, footZ + upZ * SEARCH)
-                        - spot.ground.height(footX, footZ) < FACE_RISE) {
-            return false;
-        }
+    }
 
-        double stretch = smoothstep(0.38, 0.54, Hash.noise(spot.seed, 130, footX, footZ, STRETCH));
-        // one spot of the cells along the line builds there
-        double away = at + above;
-        if (Math.abs(away) > spot.size.spacing * spot.ny / 2 || stretch == 0) return true;
-        // the second course only along the middle of a stretch; huge rocks on the line only make its ends
-        double x = footX + upX * above, z = footZ + upZ * above;
-        if (!largest && spot.random(101) >= (stretch > 0.9 ? 0.6 : 0)) return true;
+    /**
+     * One plate with its middle at {@code x, z}: a smaller one where the ground is too rugged for a whole one.
+     */
+    private void plate(Spot spot, double x, double z, List<PlacedRock> out) {
+        if (x < spot.minX || x >= spot.maxX || z < spot.minZ || z >= spot.maxZ) return;
+        spot.moveTo(x, z);
+        if (spot.mountain <= SteepRule.MOUNTAIN) return;
+        double scale = SMALLEST_PLATE + (LARGEST_PLATE - SMALLEST_PLATE) * spot.random(120);
+        if (!fit(spot, x, z, scale, out)) fit(spot, x, z, RUGGED * scale, out);
+    }
 
-        RockKind kind = Laying.pick(spot, IN_WALL, 104);
-        double scale = (0.8 + 0.4 * stretch) * (0.85 + 0.25 * spot.random(103));
+    /**
+     * Lays a plate on the plane that comes nearest to the ground under all of it, if enough of that ground is steep.
+     *
+     * @return false if some of the ground is too far off the plane for a plate of this scale
+     */
+    private boolean fit(Spot spot, double x, double z, double scale, List<PlacedRock> out) {
+        RockKind kind = Laying.pick(spot, PLATES, 121);
         double[] half = Laying.half(kind);
-        double[] turn = leaning(spot, upX, upZ, Math.toRadians(WALL_FRONT), 102);
-        // its front stands in the gentler ground, the rest goes into the face
-        double in = 0.5 * half[2] * scale;
-        x += upX * in;
-        z += upZ * in;
-        // on a spur there is no face for it to back into, and it would stand there by itself
-        double back = 2 * half[2] * scale;
-        if (spot.ground.height(x + upX * back, z + upZ * back) < spot.ground.height(footX, footZ) + half[1] * scale) {
-            return true;
+
+        // uphill, first as the ground around the middle has it
+        double gx = (spot.ground.height(x + BROAD, z) - spot.ground.height(x - BROAD, z)) / (2 * BROAD);
+        double gz = (spot.ground.height(x, z + BROAD) - spot.ground.height(x, z - BROAD)) / (2 * BROAD);
+        double rise = Math.hypot(gx, gz);
+        if (rise < 0.1) return true;
+        double upX = gx / rise, upZ = gz / rise;
+
+        // the plate is shorter on the map than on the slope
+        double wide = half[0] * scale, deep = half[1] * scale / Math.sqrt(1 + rise * rise);
+        double[] heights = new double[ACROSS * ALONG], slopesX = new double[ACROSS * ALONG];
+        double[] slopesZ = new double[ACROSS * ALONG];
+        double middle = 0, across = 0, along = 0, acrossSquares = 0, alongSquares = 0;
+        int steep = 0;
+        for (int n = 0; n < heights.length; n++) {
+            double u = wide * (2.0 * (n % ACROSS) / (ACROSS - 1) - 1), w = deep * (2.0 * (n / ACROSS) / (ALONG - 1) - 1);
+            double px = x - upZ * u + upX * w, pz = z + upX * u + upZ * w;
+            double h = spot.ground.height(px, pz);
+            heights[n] = h;
+            middle += h / heights.length;
+            across += u * h;
+            along += w * h;
+            acrossSquares += u * u;
+            alongSquares += w * w;
+            double sx = spot.ground.height(px + NEAR, pz) - spot.ground.height(px - NEAR, pz);
+            double sz = spot.ground.height(px, pz + NEAR) - spot.ground.height(px, pz - NEAR);
+            slopesX[n] = sx / (2 * NEAR);
+            slopesZ[n] = sz / (2 * NEAR);
+            if (Math.hypot(sx, sz) > 2 * NEAR * Math.tan(Math.toRadians(STEEP))) steep++;
         }
-        double middle = spot.ground.height(footX, footZ) + half[1] * scale;
-        if (!largest) middle = spot.ground.height(x, z) + 0.6 * half[1] * scale;
-        Laying.seat(spot, kind, turn, scale, x, middle, z, 0, -1, 0, false, out);
+        if (steep < LEAST_STEEP * heights.length) return true;
+
+        double sideways = across / acrossSquares, forward = along / alongSquares;
+        gx = -upZ * sideways + upX * forward;
+        gz = upX * sideways + upZ * forward;
+        double fitted = Math.hypot(gx, gz);
+        if (fitted < 0.1) return true;
+        double normal = 1 / Math.sqrt(1 + fitted * fitted);
+        for (int n = 0; n < heights.length; n++) {
+            double u = wide * (2.0 * (n % ACROSS) / (ACROSS - 1) - 1), w = deep * (2.0 * (n / ACROSS) / (ALONG - 1) - 1);
+            double plane = middle + sideways * u + forward * w;
+            // metres along the plate's normal to the ground, which is how the shader looks for it
+            double nearing = normal * (1 + Math.max(0, gx * slopesX[n] + gz * slopesZ[n]));
+            if (Math.abs(heights[n] - plane) > OFF_PLANE * nearing) return false;
+        }
+
+        // the front downhill and leaning back by as much as the plane does, which leaves x level
+        double[] turn = Laying.turn(Math.atan2(-gx, -gz), gx / (fitted * fitted), gz / (fitted * fitted));
+        double tip = BEDS_TIP * (2 * Hash.noise(spot.seed, 141, x, z, MASSIF) - 1);
+        out.add(new PlacedRock(kind, x, middle, z, Laying.rolled(turn, tip), scale, Laying.soil(spot)));
         return true;
-    }
-
-    /** Degrees of the slope over some twenty metres, the same whatever the size of rock. */
-    private static double slope(Spot spot, double x, double z) {
-        double side = 9;
-        double dx = spot.ground.height(x + side, z) - spot.ground.height(x - side, z);
-        double dz = spot.ground.height(x, z + side) - spot.ground.height(x, z - side);
-        return Math.toDegrees(Math.atan(Math.hypot(dx, dz) / (2 * side)));
-    }
-
-    // ---------- crags ----------
-
-    private void crag(Spot spot, boolean largest, List<PlacedRock> out) {
-        double patch = smoothstep(0.46, 0.6, Hash.noise(spot.seed, 131, spot.x, spot.z, PATCH));
-        if (spot.random(105) >= (largest ? CRAG_LARGEST : CRAG_HUGE) * patch) return;
-
-        double flat = Math.sqrt(spot.nx * spot.nx + spot.nz * spot.nz);
-        double upX = -spot.nx / flat, upZ = -spot.nz / flat;
-        RockKind kind = Laying.pick(spot, IN_CRAG, 106);
-        double scale = (largest ? 0.6 : 0.8) + 0.4 * spot.random(107);
-        double front = Math.toRadians(Math.min(STEEPEST, spot.slope + STEEPER));
-        double[] turn = leaning(spot, upX, upZ, front, 108);
-        double[] ahead = Laying.rotate(turn, 0, 0, Laying.half(kind)[2] * scale);
-        double stands = OUT_LEAST + (OUT_MOST - OUT_LEAST) * spot.random(109);
-        Laying.seat(spot, kind, turn, scale,
-                spot.x + spot.nx * stands - ahead[0],
-                spot.height + spot.ny * stands - ahead[1],
-                spot.z + spot.nz * stands - ahead[2],
-                -spot.nx, -spot.ny, -spot.nz, false, out);
-    }
-
-    /** A turn with the front downhill, leaning back so that it rises at {@code front} radians from level. */
-    private static double[] leaning(Spot spot, double upX, double upZ, double front, int n) {
-        double heading = Math.atan2(-upX, -upZ) + YAW * (2 * spot.random(n) - 1);
-        double back = 1 / Math.tan(front);
-        return Laying.turn(heading, upX * back, upZ * back);
     }
 
     // ---------- summits and ridges ----------
@@ -292,7 +298,14 @@ public final class MountainRule implements RockRule {
         if (spot.random(111) >= share * group * low) return;
 
         double scale = 0.6 + 0.6 * spot.random(112);
-        Laying.lay(spot, Laying.pick(spot, FALLEN, 113), Laying.fallen(spot, 0.5, 114), scale,
-                0.3 + 0.15 * spot.random(117), out);
+        RockKind kind = Laying.pick(spot, spot.size == RockSize.LARGE ? BROKEN_OFF : FALLEN, 113);
+        double[] turn = Laying.fallen(spot, 0.5, 114);
+        // a large block is seen from below the slope it lies on, so it goes in until its lower part is covered all round
+        if (spot.size == RockSize.LARGE) {
+            double middle = spot.height + 0.5 * Laying.half(kind)[1] * scale;
+            Laying.seat(spot, kind, turn, scale, spot.x, middle, spot.z, 0, -1, 0, true, out);
+        } else {
+            Laying.lay(spot, kind, turn, scale, 0.3 + 0.15 * spot.random(117), out);
+        }
     }
 }

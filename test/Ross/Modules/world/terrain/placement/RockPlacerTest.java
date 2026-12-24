@@ -75,14 +75,14 @@ public final class RockPlacerTest {
         if (!condition) throw new AssertionError(message);
     }
 
-    /** The middle of a rock is half its height up its own upright axis from the origin of its mesh. */
+    /** The middle of a rock is half its height up its own upright axis from the origin of its mesh; a plate's is its origin. */
     private static void checkMiddles(TerrainPipeline pipeline, RockTile tile) {
         int side = tile.key().size().tile;
         for (int i = 0; i < tile.count(); i++) {
             int at = i * RockTile.PLACE, to = i * RockTile.LOOK;
             int xy = tile.look()[to], zw = tile.look()[to + 1];
             double[] turn = {(short) xy / 32767.0, (xy >> 16) / 32767.0, (short) zw / 32767.0, (zw >> 16) / 32767.0};
-            double up = Laying.half(pipeline.rocks.kinds().get(tile.kind()[i]))[1] * tile.place()[at + 3];
+            double up = Laying.rise(pipeline.rocks.kinds().get(tile.kind()[i])) * tile.place()[at + 3];
             double[] middle = Laying.rotate(turn, 0, up, 0);
             double x = tile.place()[at] + middle[0], z = tile.place()[at + 2] + middle[2];
             // the turn is packed into 16 bits a part, which moves a tall rock's middle by millimetres

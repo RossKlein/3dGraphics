@@ -1,6 +1,7 @@
 package Ross.Modules.world.terrain.placement;
 
 import Ross.Modules.rock.RockCatalog;
+import Ross.Modules.rock.RockKind;
 import Ross.Modules.rock.RockSize;
 import Ross.Modules.world.terrain.region.Regions;
 import Ross.Modules.world.terrain.surface.Surface;
@@ -22,10 +23,14 @@ import java.util.function.BooleanSupplier;
 public final class RockPlacer {
 
     /** How far beyond a square the ground is looked at, in metres. Regions must be present that far out. */
-    public static final double MARGIN = 192;
+    public static final double MARGIN = 288;
 
     /** How far beyond a square points are asked about: the rest of {@link #MARGIN} is what the surface looks at. */
     private static final double SAMPLED = MARGIN - 48;
+    /** Metres that bending onto the ground may take a plate beyond its own size. */
+    private static final float BENT = 75;
+    /** Cells outside a square whose rocks can reach into it. */
+    private static final int CELLS_OUT = 1;
     /** Metres between the points of the ground at most: wider, and the reach around a spot would leave what is sampled. */
     private static final double WIDEST_GRID = 9;
     /** The most spots that one cell of the grid gets on steep ground. */
@@ -111,7 +116,42 @@ public final class RockPlacer {
                 }
             }
         }
+        for (RockRule rule : rules) {
+            if (rule.celled(size) && !cells(which, rule, spot, survey, packer, cancelled)) return null;
+        }
         return packer.tile();
+    }
+
+    /** What a rule lays by cells. False if cancelled. */
+    private static boolean cells(RockKey which, RockRule rule, Spot spot, Survey survey, Packer packer,
+                                 BooleanSupplier cancelled) {
+        RockSize size = which.size();
+        double spacing = rule.cellSpan(size);
+        double minX = which.minX(), minZ = which.minZ(), maxX = minX + size.tile, maxZ = minZ + size.tile;
+        List<PlacedRock> found = new ArrayList<>(2);
+        spot.minX = minX;
+        spot.minZ = minZ;
+        spot.maxX = maxX;
+        spot.maxZ = maxZ;
+        long fromX = (long) Math.floor(minX / spacing) - CELLS_OUT, toX = (long) Math.floor(maxX / spacing) + CELLS_OUT;
+        long fromZ = (long) Math.floor(minZ / spacing) - CELLS_OUT, toZ = (long) Math.floor(maxZ / spacing) + CELLS_OUT;
+        for (long j = fromZ; j <= toZ; j++) {
+            if (cancelled.getAsBoolean()) return false;
+            for (long i = fromX; i <= toX; i++) {
+                if (!survey.busy((i + 0.5) * spacing, (j + 0.5) * spacing)) continue;
+                rule.cell(spot, i, j, found);
+                for (PlacedRock rock : found) {
+                    double[] up = Laying.rotate(rock.turn(), 0, Laying.rise(rock.kind()) * rock.scale(), 0);
+                    double x = rock.x() + up[0], z = rock.z() + up[2];
+                    if (x < minX || x >= maxX || z < minZ || z >= maxZ) continue;
+                    // the ground that soil and foot are taken from is that under the middle
+                    spot.moveTo(x, z);
+                    packer.add(rock, spot);
+                }
+                found.clear();
+            }
+        }
+        return true;
     }
 
     /**
@@ -199,7 +239,8 @@ public final class RockPlacer {
             // the meshes are only about as large as their settings say, so room is left
             float reach = (float) (1.2 * rock.scale()
                     * Math.sqrt(half[0] * half[0] + half[1] * half[1] + half[2] * half[2]));
-            double middleY = rock.y() + Laying.rotate(rock.turn(), 0, half[1] * rock.scale(), 0)[1];
+            if (rock.kind().form() == RockKind.Form.PLATE) reach += BENT;
+            double middleY = rock.y() + Laying.rotate(rock.turn(), 0, Laying.rise(rock.kind()) * rock.scale(), 0)[1];
 
             kind[count] = (short) rock.kind().id();
             int at = count * RockTile.PLACE;

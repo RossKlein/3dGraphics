@@ -45,6 +45,9 @@ final class Laying {
      */
     private static final double GRIP = 0.4, LEAST_GRIP = 0.3;
 
+    /** Metres that the front of a plate stands out of its plane at the most. */
+    private static final double PLATE_DEPTH = 9;
+
     private Laying() { }
 
     /** Half the width, height and depth of a rock's mesh in metres, about. */
@@ -58,7 +61,14 @@ final class Laying {
             case SLAB    -> new double[] {s, 0.85 * s * tall, s * deep};
             case BROKEN  -> new double[] {s, s * tall, s * deep};
             case BOULDER, TALL -> new double[] {0.92 * s, 0.88 * s * tall, 0.92 * s * deep};
+            // about its origin, which is in its middle, so its front is no deeper than this either way
+            case PLATE   -> new double[] {s, s * tall, PLATE_DEPTH};
         };
+    }
+
+    /** Metres from a mesh's origin up its own upright axis to the middle of the rock. */
+    static double rise(RockKind kind) {
+        return kind.form() == RockKind.Form.PLATE ? 0 : half(kind)[1];
     }
 
     /**
@@ -69,7 +79,8 @@ final class Laying {
      */
     static RockKind pick(Spot spot, double[] weights, int n) {
         List<RockKind> group = spot.catalog.kinds(spot.size, style(spot));
-        int[] count = new int[weights.length];
+        // a rule names only the forms up to the last that it wants
+        int[] count = new int[RockKind.Form.values().length];
         for (RockKind kind : group) count[kind.form().ordinal()]++;
         double total = 0;
         for (int form = 0; form < weights.length; form++) if (count[form] > 0) total += weights[form];
@@ -77,6 +88,7 @@ final class Laying {
         double left = spot.random(n) * total;
         for (RockKind kind : group) {
             int form = kind.form().ordinal();
+            if (form >= weights.length) continue;
             left -= weights[form] / count[form];
             if (left < 0) return kind;
         }
@@ -111,6 +123,13 @@ final class Laying {
         aw /= norm;
         double by = Math.sin(heading / 2), bw = Math.cos(heading / 2);
         return new double[] {ax * bw - az * by, aw * by, ax * by + az * bw, aw * bw};
+    }
+
+    /** {@code turn} after a turn of {@code roll} radians about the mesh's own z axis. */
+    static double[] rolled(double[] turn, double roll) {
+        double s = Math.sin(roll / 2), c = Math.cos(roll / 2);
+        return new double[] {turn[0] * c + turn[1] * s, turn[1] * c - turn[0] * s,
+                             turn[2] * c + turn[3] * s, turn[3] * c - turn[2] * s};
     }
 
     /**
