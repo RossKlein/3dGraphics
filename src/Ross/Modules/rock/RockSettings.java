@@ -28,14 +28,15 @@ public record RockSettings(Shape shape, int seed, double size, Body body, Relief
         /** One upright wall. */
         CLIFF,
         /** A few boulders grown together, side by side and on top of each other. */
-        CLUSTER
+        CLUSTER,
+        /** A thin plate of bedded rock with a flat back, to lie on a mountain side. */
+        PLATE
     }
 
     /**
      * Proportions of the big form. Each value matters only to the shapes it names.
      *
-     * @param lean  cliffs: how far the top hangs over, 0 is upright. Single boulders with a top face: how steeply
-     *              that face is tipped
+     * @param lean  cliffs: how far the top hangs over, 0 is upright
      * @param fade  width of the border over which the relief dies out, 0 for none
      * @param count stacks and clusters: number of boulders, 2 to 5 for a cluster
      * @param merge stacks and clusters: width of the soft fillet between two boulders

@@ -22,6 +22,11 @@ public record RockKind(int id, RockSize size, Style style, Form form, RockSettin
         /** Several boulders grown together. */
         CLUSTER,
         /** A piece of wall with a flat back. Its front is towards +z. */
-        FACE
+        FACE,
+        /**
+         * A thin plate of bedded rock to be bent onto a mountain. Its mesh has x across the face, y up along it and z
+         * out of it; the origin is the middle of the plate, and z = 0 is the ground.
+         */
+        PLATE
     }
 }

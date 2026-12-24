@@ -6,6 +6,7 @@ package Ross.Modules.rock;
  * <p>Meshes from {@link RockLibrary} have their origin in the middle of the footprint: x and z are 0 halfway across the
  * rock and y is 0 at its lowest point, the same for every level of detail. Those of {@link RockGenerator} keep the
  * origin of the shape, which lies a little above the lowest point.
+ * A plate is the exception in both, see {@link RockKind.Form#PLATE}.
  *
  * <p>Where {@link RockLibrary} has a sharp edge, the vertices along it are repeated with a normal for each side, so
  * neighbouring triangles meet in the same positions without sharing indices.

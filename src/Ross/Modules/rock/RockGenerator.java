@@ -77,8 +77,9 @@ public final class RockGenerator {
                 for (int i0 = 0; i0 < nx; i0 += BLOCK) {
                     double middle = shape.inside(originX + (i0 + 1.5) * cell, originY + (j0 + 1.5) * cell,
                             originZ + (k0 + 1.5) * cell);
-                    // the top of a wall is cut after the shape, so being deep inside the shape says nothing there
-                    boolean passed = middle < -far || middle > far && !wall;
+                    // the top of a wall is cut after the shape, so being deep inside the shape says nothing there, and
+                    // the steps of a finished shape may be higher than a block can tell from its middle
+                    boolean passed = !shape.finished() && (middle < -far || middle > far && !wall);
                     for (int k = k0; k < Math.min(k0 + BLOCK, nz); k++) {
                         for (int j = j0; j < Math.min(j0 + BLOCK, ny); j++) {
                             for (int i = i0; i < Math.min(i0 + BLOCK, nx); i++) {
@@ -94,7 +95,8 @@ public final class RockGenerator {
             }
         }
         // the jumps of broken rock leave slivers and pinholes a cell wide, which no simplifying can take out again
-        if (jointed) soften(density, nx, ny, nz);
+        // a finished shape has its edges where it wants them, and averaging would turn its blocks into pillows
+        if (jointed && !shape.finished()) soften(density, nx, ny, nz);
         DensityGrid grid = new DensityGrid(density, nx, ny, nz, originX, originY, originZ, cell);
         return new Sampled(grid, SurfaceNets.extract(grid, !jointed), settings, shape, relief);
     }
@@ -127,6 +129,7 @@ public final class RockGenerator {
     private static double density(RockSettings settings, RockShape shape, RockRelief relief, double reach, double cell,
                                   double x, double y, double z) {
         double d = shape.inside(x, y, z);
+        if (shape.finished()) return d;
         // read before flatTopCalm() asks the shape about another point
         double shift = shape.shift();
         // relief only near the surface: elsewhere it could not change which side a point is on
@@ -189,7 +192,12 @@ public final class RockGenerator {
         float[] crack = new float[vertices];
         for (int i = 0; i < vertices; i++) {
             double x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
-            shape.inside(x, y, z);                    // only for the layer shift here
+            shape.inside(x, y, z);                    // only for the layer shift here, or the colouring
+            if (shape.finished()) {
+                tone[i]  = (float) shape.tone();
+                crack[i] = (float) shape.crack();
+                continue;
+            }
             relief.offset(x, y + shape.shift(), z);   // only for tone and crack here
             tone[i]  = (float) RockRelief.mix(.5, relief.tone(), contrast);
             crack[i] = (float) (relief.crack() * shape.fade(x, y) * contrast);

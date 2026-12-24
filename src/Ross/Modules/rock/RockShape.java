@@ -24,7 +24,7 @@ abstract class RockShape {
     final double minX, minY, minZ;
     final double maxX, maxY, maxZ;
 
-    private RockShape(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+    RockShape(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
         this.minX = minX;
         this.minY = minY;
         this.minZ = minZ;
@@ -40,6 +40,7 @@ abstract class RockShape {
             case OUTCROP -> Outcrop.of(settings);
             case CLIFF   -> Cliff.of(settings);
             case CLUSTER -> Cluster.of(settings);
+            case PLATE   -> PlateShape.of(settings);
         };
     }
 
@@ -53,6 +54,21 @@ abstract class RockShape {
 
     /** How far up or down the layers lie at the point of the last {@link #inside}. */
     double shift() {
+        return 0;
+    }
+
+    /** Whether the shape is the rock as it is, to have no relief put on it. */
+    boolean finished() {
+        return false;
+    }
+
+    /** Of the point of the last {@link #inside}, for a finished shape: as {@link RockRelief#tone}. */
+    double tone() {
+        return .5;
+    }
+
+    /** Of the point of the last {@link #inside}, for a finished shape: as {@link RockRelief#crack}. */
+    double crack() {
         return 0;
     }
 

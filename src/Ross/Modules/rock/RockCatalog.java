@@ -8,6 +8,7 @@ import static Ross.Modules.rock.RockKind.Form.BOULDER;
 import static Ross.Modules.rock.RockKind.Form.BROKEN;
 import static Ross.Modules.rock.RockKind.Form.CLUSTER;
 import static Ross.Modules.rock.RockKind.Form.FACE;
+import static Ross.Modules.rock.RockKind.Form.PLATE;
 import static Ross.Modules.rock.RockKind.Form.SLAB;
 import static Ross.Modules.rock.RockKind.Form.TALL;
 
@@ -29,6 +30,9 @@ public final class RockCatalog {
     private static final RockKind.Form[] HUGE_FORMS   = {CLUSTER, FACE, CLUSTER, TALL, CLUSTER, FACE, CLUSTER, BOULDER};
     private static final RockKind.Form[] MIDDLE_FORMS = {BOULDER, CLUSTER, SLAB, BROKEN, TALL};
     private static final RockKind.Form[] SMALL_FORMS  = {BOULDER, BROKEN, BOULDER, SLAB, BOULDER, BROKEN};
+
+    /** Plates among the largest rocks of each style. */
+    private static final int PLATES = 2;
 
     private final RockCharacter        character;
     private final List<RockKind>       kinds;
@@ -55,9 +59,12 @@ public final class RockCatalog {
                 int share = count(size) / 4, count = style == character.lead() ? share * 2 : share;
                 List<RockKind> group = new ArrayList<>();
                 for (int i = 0; i < count; i++) {
-                    RockKind.Form form = forms[i % forms.length];
+                    // every style's stretches of a mountain need plates, two of them each
+                    boolean plate = size == RockSize.COLOSSAL && i < PLATES;
+                    RockKind.Form form = plate ? PLATE : forms[i % forms.length];
                     RockKind kind = new RockKind(all.size(), size, style, form,
-                            settings(size, style, form, world, size == RockSize.COLOSSAL ? largest : random));
+                            plate ? plate(largest.nextInt(SEEDS))
+                                    : settings(size, style, form, world, size == RockSize.COLOSSAL ? largest : random));
                     all.add(kind);
                     group.add(kind);
                 }
@@ -145,7 +152,7 @@ public final class RockCatalog {
                 // next to no fillet, so that the boulders meet in a crease
                 merge = between(random, .004, .012);
             }
-            case FACE -> throw new AssertionError();
+            case FACE, PLATE -> throw new AssertionError();
         }
 
         // the measure of a class is across the largest side of its rocks, which for a tall one is its height
@@ -159,6 +166,16 @@ public final class RockCatalog {
         if (form == BROKEN) relief = broken(relief, between(random, 10, 35) * (random.nextBoolean() ? 1 : -1));
         return new RockSettings(form == CLUSTER ? RockSettings.Shape.CLUSTER : RockSettings.Shape.BOULDER, seed, across,
                 new RockSettings.Body(0, 0, count, merge * across, 0, 0, round, tall, deep, faces), relief);
+    }
+
+    /**
+     * A plate of a mountain side, see {@link PlateShape}. All have the same level beds of slate whatever their style, as
+     * they are laid side by side and turned to the slope as they are placed.
+     */
+    private static RockSettings plate(int seed) {
+        return new RockSettings(RockSettings.Shape.PLATE, seed, 104,
+                new RockSettings.Body(0, 0, 0, 0, 0, 0, 0, .8, 0, 0),
+                new RockSettings.Relief(0, 1, 2.9, 10, 0, 1.6, 25, 2.6, 2.6, 0, 1, 1, true));
     }
 
     /** A piece of wall, which is a stack of boulders against a flat back. */

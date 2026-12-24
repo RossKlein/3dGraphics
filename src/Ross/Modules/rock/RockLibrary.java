@@ -32,6 +32,8 @@ public final class RockLibrary {
     private static final double VOLUME_PLAY = .19;
     /** Faces that meet at more than this angle, as its cosine, do not share a normal. */
     private static final double CREASE = .8;
+    /** The same for plates, which are flat faces that meet in hard edges. */
+    private static final double PLATE_CREASE = .93;
 
     private RockLibrary() { }
 
@@ -47,6 +49,9 @@ public final class RockLibrary {
         };
     }
 
+    /** Of the finest level of a plate, which is more face than other rocks of its size have. */
+    private static final int PLATE_TRIANGLES = 9000;
+
     /** Of the finest level. */
     private static int triangles(RockSize size) {
         return switch (size) {
@@ -61,7 +66,7 @@ public final class RockLibrary {
     /**
      * All levels of detail of one rock, finest first. There is one for the resolution of its size class and one for
      * each halving of it, and each has the cell of that resolution. The origin of every level is the middle of the
-     * footprint of the finest, see {@link RockMesh}.
+     * footprint of the finest, see {@link RockMesh}; a plate's is where {@link RockKind.Form#PLATE} says.
      *
      * @param cancelled polled now and then; once true the result is null
      */
@@ -72,7 +77,9 @@ public final class RockLibrary {
         if (rock == null) return null;
 
         MeshSimplifier first = new MeshSimplifier(largestPiece(bare(rock)));
-        first.reduceTo(triangles(kind.size()));
+        boolean plate = kind.form() == RockKind.Form.PLATE;
+        int most = plate ? PLATE_TRIANGLES : triangles(kind.size());
+        first.reduceTo(most);
         RockMesh finest = coloured(rock, first.mesh(0), rock.grid().cell() * finer);
 
         int levels = 1;
@@ -82,16 +89,18 @@ public final class RockLibrary {
         MeshSimplifier simplifier = new MeshSimplifier(finest);
         for (int level = 1; level < levels; level++) {
             if (cancelled.getAsBoolean()) return null;
-            if (level == FAR) {
-                RockMesh far = far(kind, triangles(kind.size()) >> 2 * level, cancelled);
+            // a plate is large flat faces already, which simplify as they are; a coarser sample would lose its beds
+            if (level == FAR && !plate) {
+                RockMesh far = far(kind, most >> 2 * level, cancelled);
                 if (far == null) return null;
                 simplifier = new MeshSimplifier(far);
             }
-            int target = Math.max(FEWEST_TRIANGLES, triangles(kind.size()) >> 2 * level);
+            int target = Math.max(FEWEST_TRIANGLES, most >> 2 * level);
             double cell = finest.cell() * (1 << level), wanted = volume(finest);
             simplifier.reduceTo(target);
             meshes[level] = withCell(simplifier.mesh(0), cell);
-            grow(meshes[level], wanted);
+            // growing a plate would move its front and back off the ground they are measured from
+            if (!plate) grow(meshes[level], wanted);
             // the coarse sample, or a few dozen triangles, can miss much of a thin or ragged rock; such a level is made
             // from the one before instead, with as many more triangles as it takes
             while (!holdsAbout(meshes[level], wanted)) {
@@ -105,13 +114,14 @@ public final class RockLibrary {
                     simplifier = new MeshSimplifier(before);
                     simplifier.reduceTo(target);
                     meshes[level] = withCell(simplifier.mesh(0), cell);
-                    grow(meshes[level], wanted);
+                    if (!plate) grow(meshes[level], wanted);
                     target *= 2;
                 }
             }
         }
-        centre(meshes);
-        for (int level = 0; level < levels; level++) meshes[level] = creased(meshes[level]);
+        if (plate) move(meshes, new float[] {0, (float) PlateShape.MIDDLE, 0});
+        else centre(meshes);
+        for (int level = 0; level < levels; level++) meshes[level] = creased(meshes[level], plate ? PLATE_CREASE : CREASE);
         return meshes;
     }
 
@@ -171,7 +181,7 @@ public final class RockLibrary {
      * Repeats each vertex once for every side of the sharp edges through it: the triangles around a vertex fall into
      * runs, each joined to the next across an edge that is not sharp, and every run gets the vertex with its own normal.
      */
-    private static RockMesh creased(RockMesh mesh) {
+    private static RockMesh creased(RockMesh mesh, double crease) {
         int vertices = mesh.vertices(), triangles = mesh.triangles();
         int[] indices = mesh.indices();
         float[] pos = mesh.positions();
@@ -212,7 +222,7 @@ public final class RockLibrary {
                     int t = around[from + j] / 3;
                     double cos = unit[s * 3] * unit[t * 3] + unit[s * 3 + 1] * unit[t * 3 + 1]
                             + unit[s * 3 + 2] * unit[t * 3 + 2];
-                    if (cos > CREASE && sharesEdge(indices, s, t, v)) run[find(run, i)] = find(run, j);
+                    if (cos > crease && sharesEdge(indices, s, t, v)) run[find(run, i)] = find(run, j);
                 }
             }
             int[] copy = new int[count];
@@ -344,7 +354,11 @@ public final class RockLibrary {
     /** Moves all levels so that the origin is in the middle of the footprint of the finest, at its lowest point. */
     private static void centre(RockMesh[] meshes) {
         float[] box = box(meshes[0]);
-        float[] shift = { (box[0] + box[3]) / 2, box[1], (box[2] + box[5]) / 2 };
+        move(meshes, new float[] { (box[0] + box[3]) / 2, box[1], (box[2] + box[5]) / 2 });
+    }
+
+    /** Takes the given point to the origin, in all levels. */
+    private static void move(RockMesh[] meshes, float[] shift) {
         for (RockMesh mesh : meshes) {
             float[] positions = mesh.positions();
             for (int i = 0; i < positions.length; i++) positions[i] -= shift[i % 3];
