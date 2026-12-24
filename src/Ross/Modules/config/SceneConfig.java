@@ -1,0 +1,54 @@
+package Ross.Modules.config;
+
+import Ross.Modules.math.Vec3f;
+
+/**
+ * Everything that makes one world different from another.
+ *
+ * @param seed        terrain is fully determined by this
+ * @param timeOfDay   at the start: 0 = midnight, 0.25 = dawn, 0.5 = noon, 0.75 = dusk
+ * @param hazeStart   distance in world units where haze begins
+ * @param hazeDensity how quickly haze thickens beyond {@code hazeStart}
+ * @param nearPlane   closest visible distance. Depth precision far away is proportional to it, so keep it as large
+ *                    as the world allows
+ * @param startPosition where the camera starts
+ * @param flySpeed    camera speed in world units per second
+ */
+public record SceneConfig(
+        long       seed,
+        float      timeOfDay,
+        float      hazeStart,
+        float      hazeDensity,
+        float      nearPlane,
+        Vec3f      startPosition,
+        float      flySpeed) {
+
+    /** The same world made from another seed. */
+    public SceneConfig withSeed(long seed) {
+        return new SceneConfig(seed, timeOfDay, hazeStart, hazeDensity, nearPlane, startPosition, flySpeed);
+    }
+
+    /** The same world, entered somewhere else. */
+    public SceneConfig withStartPosition(Vec3f startPosition) {
+        return new SceneConfig(seed, timeOfDay, hazeStart, hazeDensity, nearPlane, startPosition, flySpeed);
+    }
+
+    /** Starts over a bay, facing a beach, cliffs of several kinds and mountains. */
+    public static final SceneConfig OVERWORLD =
+            new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.42f, 1000f, 0.001f, 1f,
+                    new Vec3f(-2048f, 90f, -9092f), 50f);
+
+    /** No haze. {@code flySpeed} is unused: this world is viewed by orbiting. */
+    public static final SceneConfig TEAPOT =
+            new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.45f, 1500f, 0f, 1f,
+                    new Vec3f(0f, 0f, 30f), 50f);
+
+    /** No haze. Starts a little above and before the small rocks of the first row, looking along -z over them all. */
+    public static final SceneConfig GALLERY =
+            new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.42f, 1500f, 0f, 0.3f,
+                    new Vec3f(0f, 7f, 18f), 25f);
+
+    /** The stone gallery, lit as the other one, starting before its first stones. */
+    public static final SceneConfig STONES =
+            new SceneConfig(0L, 0.42f, 1500f, 0f, 0.3f, new Vec3f(-84f, 6f, 34f), 12f);
+}

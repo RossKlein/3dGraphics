@@ -1,54 +1,23 @@
 <rml>
 <head>
     <title>Controls</title>
+    <link type="text/rcss" href="/res/ui/style.rcss"/>
     <style>
-        body {
-            font-family: Roboto;
-            font-size: 14dp;
-            color: #ffffff;
-            width: 100%;
-            height: 100%;
-            margin: 0;
-        }
-
         /* ---- Controls panel (top-left) ---- */
         #controls-panel {
             position: absolute;
             top: 14dp;
             left: 14dp;
-            background-color: rgba(0, 0, 0, 0.55);
-            padding: 10dp 14dp 12dp 14dp;
-            border-radius: 6dp;
+            width: 230dp;
         }
 
-        #controls-panel .title {
-            font-size: 12dp;
-            color: #888888;
-            letter-spacing: 1dp;
-            margin-bottom: 8dp;
+        #controls-panel .key {
+            width: 92dp;
+            flex-shrink: 0;
         }
 
-        .row {
-            display: flex;
-            margin-bottom: 4dp;
-        }
-
-        .key {
-            color: #ffcc44;
-            font-size: 13dp;
-            width: 130dp;
-            min-width: 130dp;
-        }
-
-        .desc {
+        #controls-panel .desc {
             color: #cccccc;
-            font-size: 13dp;
-        }
-
-        .separator {
-            height: 1dp;
-            background-color: rgba(255, 255, 255, 0.12);
-            margin: 6dp 0;
         }
 
         /* ---- Live info panel (top-right) ---- */
@@ -56,54 +25,71 @@
             position: absolute;
             top: 14dp;
             right: 14dp;
-            background-color: rgba(0, 0, 0, 0.55);
-            padding: 10dp 14dp;
-            border-radius: 6dp;
-            text-align: right;
+            /* Fixed, so that nothing moves as the numbers change. */
+            width: 200dp;
         }
 
-        #live-panel .stat {
-            font-size: 13dp;
+        #live-panel .title {
+            color: #ffcc44;
+        }
+
+        #live-panel .label {
             color: #aaaaaa;
-            margin-bottom: 3dp;
+            width: 44dp;
+            flex-shrink: 0;
         }
 
-        #live-panel .stat span {
-            color: #ffffff;
+        #live-panel .value {
+            flex-grow: 1;
+            text-align: right;
         }
     </style>
 </head>
-<body>
+<body data-model="hud">
 
-    <!-- Static controls reference -->
-    <div id="controls-panel">
+    <!-- Controls reference. The rows that differ between flying and orbiting follow the world. -->
+    <div id="controls-panel" class="panel" data-if="ready">
         <p class="title">CONTROLS</p>
 
-        <div class="row"><span class="key">W / A / S / D</span><span class="desc">Move</span></div>
-        <div class="row"><span class="key">Q / E</span>        <span class="desc">Down / Up</span></div>
-        <div class="row"><span class="key">Mouse</span>        <span class="desc">Rotate camera</span></div>
-        <div class="row"><span class="key">Ctrl + Mouse</span> <span class="desc">Slow rotate</span></div>
-        <div class="row"><span class="key">Scroll</span>       <span class="desc">Zoom (FOV)</span></div>
+        <div data-if="!orbits">
+            <div class="row"><span class="key">W A S D</span><span class="desc">Move</span></div>
+            <div class="row"><span class="key">Q / E</span><span class="desc">Up / down</span></div>
+            <div class="row"><span class="key">Mouse</span><span class="desc">Look around</span></div>
+            <div class="row"><span class="key">Wheel</span><span class="desc">Zoom</span></div>
+        </div>
+        <div data-if="orbits">
+            <div class="row"><span class="key">Mouse</span><span class="desc">Circle the model</span></div>
+            <div class="row"><span class="key">Wheel</span><span class="desc">Closer / further</span></div>
+        </div>
 
         <div class="separator"/>
 
-        <div class="row"><span class="key">- / =</span>        <span class="desc">Time of day</span></div>
+        <div class="row"><span class="key">- / =</span><span class="desc">Time of day</span></div>
+        <div class="row"><span class="key">F6</span><span class="desc">Shadows</span></div>
+        <div class="row"><span class="key">Esc</span><span class="desc">Pause menu</span></div>
 
         <div class="separator"/>
 
-        <div class="row"><span class="key">Enter</span>        <span class="desc">Capture profiler</span></div>
-        <div class="row"><span class="key">Backspace</span>    <span class="desc">Reset profiler</span></div>
+        <!-- world-rows -->
+
+        <div class="separator"/>
+
+        <div class="row"><span class="key">Enter (hold)</span><span class="desc">Capture profiler</span></div>
+        <div class="row"><span class="key">Backspace</span><span class="desc">Reset profiler</span></div>
     </div>
 
-    <!-- Live camera data, bound to "camera" data model -->
-    <div id="live-panel" data-model="camera">
-        <p class="stat">FPS  <span>{{fps}}</span></p>
-        <p class="stat">Heap <span>{{mem}}</span></p>
-        <p class="stat">Time <span>{{timeOfDay}}</span></p>
-        <p class="stat">FOV  <span>{{fov}}</span></p>
-        <p class="stat">X    <span>{{posX}}</span></p>
-        <p class="stat">Y    <span>{{posY}}</span></p>
-        <p class="stat">Z    <span>{{posZ}}</span></p>
+    <!-- Live values -->
+    <div id="live-panel" class="panel" data-if="ready">
+        <p class="title">{{world}}</p>
+        <div class="row" data-if="seeded"><span class="label">Seed</span><span class="value">{{seed}}</span></div>
+        <div class="row" data-if="stoned"><span class="label">Stone</span><span class="value">{{stone}}</span></div>
+        <div class="row"><span class="label">FPS</span><span class="value">{{fps}}</span></div>
+        <div class="row"><span class="label">Heap</span><span class="value">{{mem}}</span></div>
+        <div class="row"><span class="label">Time</span><span class="value">{{timeOfDay}}</span></div>
+        <div class="row"><span class="label">FOV</span><span class="value">{{fov}}</span></div>
+        <div class="row"><span class="label">X</span><span class="value">{{posX}}</span></div>
+        <div class="row"><span class="label">Y</span><span class="value">{{posY}}</span></div>
+        <div class="row"><span class="label">Z</span><span class="value">{{posZ}}</span></div>
     </div>
 
 </body>

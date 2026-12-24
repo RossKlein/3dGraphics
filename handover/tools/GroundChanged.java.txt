@@ -1,0 +1,41 @@
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import javax.imageio.ImageIO;
+
+/** Portrait pages of the versions that changed, each large with the one before it small beside it. */
+public class Changed {
+    static final int[] LIST = {1, 2, 3, 4, 5, 9, 10, 11, 12, 15, 16, 19, 21, 22, 23, 24};
+    static final String OLD = "/tmp/claude-0/s/261906850980/scratchpad/rock/ground/tex/work/";
+
+    public static void main(String[] args) throws Exception {
+        new File(Preview.DIR + "pages/phone").mkdirs();
+        String now = Preview.from;
+        for (int page = 0; page * 2 < LIST.length; page++) {
+            var out = new BufferedImage(1080, 2 * 820 + 10, 1);
+            var g = Preview.text(out);
+            for (int k = 0; k < 2; k++) {
+                int n = LIST[page * 2 + k], y = 10 + k * 820;
+                g.setColor(Color.WHITE);
+                g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 80));
+                g.drawString(String.valueOf(n), 10, y + 68);
+                g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 30));
+                g.drawString(Ross.Modules.soil.SoilRecipes.LIST.get(n - 1).name(), 120, y + 56);
+                Preview.from = now;
+                g.drawImage(Preview.panel(n - 1, 730, 1), 10, y + 82, null);
+                Preview.from = OLD;
+                g.drawImage(Preview.panel(n - 1, 320, 1), 750, y + 82, null);
+                g.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 28));
+                g.setColor(Color.LIGHT_GRAY);
+                g.drawString("new (left): 1 x 1 m", 750, y + 450);
+                g.drawString("above: before", 750, y + 486);
+            }
+            ImageIO.write(out, "jpg", new File(Preview.DIR + "pages/phone/changed_" + (page + 1) + ".jpg"));
+        }
+        Preview.from = now;
+        var out = new BufferedImage(4 * 410 + 10, 4 * 450 + 10, 1);
+        var g = Preview.text(out);
+        for (int i = 0; i < LIST.length; i++) Preview.tile(g, LIST[i] - 1, 10 + i % 4 * 410, i / 4 * 450, 400, 4);
+        ImageIO.write(out, "jpg", new File(Preview.DIR + "pages/repeat_4m_changed.jpg"));
+    }
+}

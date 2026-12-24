@@ -65,7 +65,7 @@ class PhysicsWorld {
     // Sweep a sphere from 'from' to 'to', returns hit fraction (0-1) or 1.0 = no hit
     public float sweepSphere(float radius, Vector3 from, Vector3 to) { ... }
 
-    // Add/remove rigid bodies (called by TerrainLayer as chunks load/unload)
+    // Add/remove rigid bodies (called by the terrain feature as chunks load/unload)
     public void addBody(btRigidBody body)    { world.addRigidBody(body); }
     public void removeBody(btRigidBody body) { world.removeRigidBody(body); }
 
@@ -88,7 +88,7 @@ The update thread already owns `PhysicsWorld.step()`. Sweep tests run in the sam
 Bullet's `btHeightfieldTerrainShape` takes a float[] array directly. This is exactly what `HeightmapGenerator` produces — no conversion needed.
 
 ```java
-// Called by TerrainLayer when a chunk finishes generating (still on update thread)
+// Called by the terrain feature when a chunk finishes generating (still on update thread)
 public btRigidBody buildTerrainBody(float[] heights, int sizeX, int sizeZ,
                                      float chunkWorldX, float chunkWorldZ) {
     btHeightfieldTerrainShape shape = new btHeightfieldTerrainShape(
@@ -194,7 +194,7 @@ for each activeThermal in world:
         liftForce.y += thermal.strength * influence
 ```
 
-`GameState` exposes a `List<Thermal> nearbyThermals` updated by `WorldLayer` when terrain chunks load. Thermals are data objects, not physics bodies.
+`GameState` exposes a `List<Thermal> nearbyThermals` updated by the terrain feature when terrain chunks load. Thermals are data objects, not physics bodies.
 
 ---
 
@@ -224,7 +224,7 @@ Quaternion orientation = Quaternion.lookRotation(forward, Vec3f.UP)
 
 ## Per-Frame Integration Order
 
-All of this runs on the **update thread** inside `BirdLayer.update()`:
+All of this runs on the **update thread** inside `BirdFeature.update()`:
 
 ```
 1. FlightController.read(inputHandler)
@@ -272,15 +272,17 @@ Ross/Modules/
     Thermal.java            — data: position, radius, strength, terrain type
 ```
 
-`PhysicsWorld` is created in `Main` alongside `GameState` and passed to layers that need it:
+`PhysicsWorld` and `GameState` belong to one world. Its recipe creates them each time it is loaded and passes them to the features
+that need them:
 
 ```java
-PhysicsWorld physics = new PhysicsWorld();
-GameState    state   = new GameState();
-
-lm.push(new TerrainLayer(state, physics), jobs);   // adds/removes chunk bodies
-lm.push(new BirdLayer(state, physics),   jobs);    // runs AirPhysics + sweep tests
-lm.push(new HudLayer(state),             jobs);    // reads state only
+() -> {
+    PhysicsWorld physics = new PhysicsWorld();
+    GameState    state   = new GameState();
+    return List.of(
+            new TerrainFeature(config, physics),   // adds/removes chunk bodies
+            new BirdFeature(state, physics));      // runs AirPhysics + sweep tests
+}
 ```
 
 ---

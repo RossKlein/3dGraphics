@@ -1,261 +1,126 @@
-# v4 Scene and Layer System
+# v4 Scene System
 
-## Core Concept
+> **Status:** implemented in `Ross.Modules.scene` and `Ross.Modules.render`. It replaced the `Layer` stack.
 
-The `Layer` replaces `Scene` as the fundamental unit of game logic and rendering. Multiple layers are active simultaneously, each contributing update jobs and render calls every frame.
-
-A "scene" in the traditional sense (main menu, gameplay) is just a named set of layers pushed together. Transitioning between scenes means swapping layer stacks.
-
----
-
-## Render Target Groups
-
-Every layer belongs to one of two render target groups. This is the most important property a layer has, because it determines whether the layer goes through post-processing.
-
-```
-WORLD       → renders to offscreen FBO
-                      ↓
-              post-process chain
-              (FBO → FBO → screen)
-                      ↓
-SCREEN      → renders directly to screen, on top of everything
-```
-
-**World-space layers** — 3D perspective camera, output to FBO, affected by all post-processing (god rays, bloom, tone mapping, atmospheric haze). Examples: sky, terrain, bird, world particles.
-
-**Screen-space layers** — 2D orthographic camera (or no camera at all), render directly to the screen after post-processing. Never affected by world effects. Examples: HUD, pause menu, main menu, debug overlay.
-
-The post-process chain is not a layer — it's a fixed pipeline stage between the two groups. It reads the world FBO and writes to the screen. How many shader passes it runs internally is invisible to the layer system.
-
----
-
-## `Layer` Interface
+A **world** is a recipe that can be loaded, swapped and unloaded while the engine runs. The recipes are in
+`Instance/Worlds.java`:
 
 ```java
-interface Layer {
+public static final SceneDefinition OVERWORLD = new SceneDefinition(
+        "overworld",
+        SceneConfig.OVERWORLD,                                       // seed, haze, start position, biomes
+        settings -> new FreeFly(..., settings.mouseSensitivity()),   // how the camera moves
+        () -> List.of(sky, terrain, rocks, sea),                     // what is in it
+        () -> List.of(new GodRaysPass()));                           // effects on the finished picture
+```
 
-    enum Group { WORLD, SCREEN }
-    enum State { ACTIVE, PAUSED, HIDDEN }
+F1 loads the overworld, F2 the teapot world, F3 the rock gallery, F4 an overworld made from a new random seed, F5 the stone gallery.
+`WorldKeys.WORLDS` lists these choices for the keys, the HUD and the pause menu.
 
-    Group getGroup();          // WORLD or SCREEN — determines render target
-    int getOrder();            // draw order within the group (lower = first)
-    String getName();
+`Worlds.overworld(seed)` is the overworld of any seed. The seed is shown on screen in hex and printed when a new one is
+made, and `seed=<hex>` as an argument to `Main` opens it again.
 
-    // Called by LayerManager when this layer is pushed
-    List<Job> onPush(JobModule jobs);
+### Recipes that have to be prepared
 
-    // Called by LayerManager when this layer is popped
-    List<Job> onPop(JobModule jobs);
+A seed other than the usual one needs a place to start that shows something, which takes a few seconds of looking at its
+regions. Such a recipe has a `prepare` step: it runs on a worker and returns the recipe, start position included, that
+is loaded in its place. `Worlds.startPlace` picks a spot over open water with coastal cliffs ahead.
 
-    // state == ACTIVE: both run
-    // state == PAUSED: render runs, update does not
-    // state == HIDDEN: neither runs
-    List<Job> update(JobModule module);
-    List<Job> render(JobModule module, RenderTarget target, double deltaTime);
+The overworld's rocks share the terrain's streaming: `TerrainFeature` hands `RockFeature` the placed rocks and the drawn
+ground. `RockFeature` loads one mesh set for each kind of rock, so the loading bar moves, and must come after the terrain in
+the recipe, as its shaders read the ground the terrain has just placed.
+
+## Who does what
+
+| Type | Role |
+|---|---|
+| `SceneDefinition` | The recipe. Makes new objects each time, so a world can be loaded again |
+| `Scene` | One running recipe. Owns its `WorldView`, `JobGroup`, `GpuScope`, features and post passes |
+| `SceneManager` | One active scene, at most one loading, and old ones waiting to be freed. Runs the update tick |
+| `SceneFeature` | One thing in a world: `load`, `update`, `renderer`. No OpenGL |
+| `RenderFeature` | Its GL half: `stage`, `init`, `draw` |
+| `Renderer` | Draws a list of render features. Knows nothing about scenes |
+| `GpuScope` | Remembers how to free what a scene created on the GPU |
+
+## Adding a feature
+
+```java
+public final class GrassFeature implements SceneFeature {
+    private final GrassRenderer renderer = new GrassRenderer();
+
+    @Override public RenderFeature renderer() { return renderer; }
+
+    @Override public void load(FeatureLoader loader) {
+        loader.load("grass", cancelled -> makeBlades(), renderer::upload);   // worker, then GL thread
+    }
+}
+
+public final class GrassRenderer implements RenderFeature {
+    @Override public RenderStage stage() { return RenderStage.OPAQUE; }
+
+    @Override public void init(GpuScope gpu) {
+        this.gpu = gpu;
+        shader = gpu.own(new GrassShader(), GrassShader::exit);
+    }
+
+    void upload(MeshData mesh) { model = gpu.own(build(mesh), Model::dispose); }
+
+    @Override public void draw(RenderFrame frame) { ... }
 }
 ```
 
-The `RenderTarget` passed to `render()` is the appropriate FBO for WORLD layers, or the screen framebuffer for SCREEN layers. Layers don't manage their own render targets — the `LayerManager` handles that.
+Then add `new GrassFeature()` to a recipe. `SceneFeature.drawing(renderer)` wraps something that only draws, like the sky.
 
----
+- The world is not shown until everything `load` asked for has arrived, so `draw` needs no "is it ready" check.
+- A load that is dropped halfway throws its result away without freeing it. Return arrays or `BufferUtils` buffers, not
+  memory that must be freed by hand.
+- Each GL object goes into the `GpuScope` as it is created. That is why render features have no dispose method.
 
-## `LayerManager`
+## One frame
 
-Owns the active layer stack and drives the per-frame pipeline.
-
-```java
-class LayerManager {
-    List<Layer> layers = new ArrayList<>();   // ordered by Layer.getOrder()
-
-    void push(Layer layer);      // calls layer.onPush(), inserts in order
-    void pop(Layer layer);       // calls layer.onPop(), removes
-    void pop(String name);
-    void setState(String name, Layer.State state);
-
-    // Called each update frame:
-    List<Job> collectUpdateJobs(JobModule jobs) {
-        return layers.stream()
-            .filter(l -> l.getState() == ACTIVE)
-            .flatMap(l -> l.update(jobs).stream())
-            .toList();
-    }
-
-    // Called each render frame — implements the two-group pipeline:
-    void renderFrame(JobModule jobs, double dt) {
-        // 1. Render all WORLD layers to world FBO
-        worldFBO.bind();
-        glClear(COLOR | DEPTH);
-        layers.stream()
-            .filter(l -> l.getGroup() == WORLD && l.getState() != HIDDEN)
-            .sorted(by order)
-            .forEach(l -> collectRenderJobs(l, worldFBO, jobs, dt));
-
-        // 2. Run post-process chain: worldFBO → screen
-        postProcessChain.run(worldFBO);
-
-        // 3. Render all SCREEN layers directly to screen, on top
-        glBindFramebuffer(DEFAULT);
-        layers.stream()
-            .filter(l -> l.getGroup() == SCREEN && l.getState() != HIDDEN)
-            .sorted(by order)
-            .forEach(l -> collectRenderJobs(l, screenTarget, jobs, dt));
-    }
-}
+```
+BACKGROUND, OPAQUE, TRANSPARENT  -> world buffer -> post passes -> screen
+UI                                                 -> screen, on top
 ```
 
----
+`RenderStage` sets the depth and blend state, so features do not. Within a stage, features draw in recipe order.
+A `TRANSPARENT` feature writes two colours: the light it adds, and how much of what is behind still shows. It reads the depth of the
+solid world from `RenderFrame.depthTexture`. A `Cutout` stage will be added with the first feature that needs one.
 
-## Layer States
+## Swapping worlds
 
-Layers have two logically independent concerns — updating and rendering — expressed as three states:
+| | Update thread | Render thread |
+|---|---|---|
+| 1 | Takes the request, creates the new `Scene`, submits its jobs | Keeps drawing the old scene; runs the new one's uploads, about 2 ms per frame |
+| 2 | Every load is done: makes it active, runs the tick, publishes scene and snapshot together | |
+| 3 | Hands the old scene over to be freed | Cancels its jobs, and keeps drawing the new scene until none is in flight |
+| 4 | | Frees the old `GpuScope` |
 
-| State | Updates | Renders | Use case |
-|-------|---------|---------|----------|
-| `ACTIVE` | Yes | Yes | Normal |
-| `PAUSED` | No | Yes | Game paused — world visible but frozen behind menu |
-| `HIDDEN` | No | No | Layer exists but is completely inactive |
+- The scene is handed over only after its replacement is published, and the render thread frees scenes before it reads
+  what to draw. A freed scene can therefore never be drawn.
+- A new request while a world is loading drops that load and starts the new one.
+- If a load fails, the error is printed and the current world stays.
+- A world always starts fresh: camera, clock and pause state are not remembered.
 
-When the pause menu is opened:
-```java
-layerManager.setState("world", PAUSED);   // world freezes but stays visible
-layerManager.push(new PauseMenuLayer());   // menu renders on top
-```
+## The first world
 
-When resumed:
-```java
-layerManager.pop("pause-menu");
-layerManager.setState("world", ACTIVE);
-```
+It loads like every other, while frames are drawn. Until it is ready an empty world stands in (`SceneManager.EMPTY`): a
+dark background with the loading bar and no panels. A world that needs nothing but its GL objects is shown at once. If
+the first world cannot be loaded there is nothing to stay in, so `freeRetired` throws on the GL thread and the program
+ends.
 
----
+The 2 ms upload budget per frame stays as it is while the empty world is up. Terrain tiles are not uploaded as jobs at
+all, and a few hundred meshes of a couple of hundred kB fit into the budget within a few dozen frames.
 
-## Particle Placement
+## Overlays
 
-Particles belong to whichever group matches their nature:
+The HUD (with the pause menu and loading bar), the flamegraph and the world keys are `SceneFeature`s that belong to the engine and stay when worlds change.
+They are added in `Main` with `SceneManager.addOverlay`. The HUD can move into the recipes once a world needs its own;
+until then this avoids restarting the UI library on every swap.
 
-| Particle type | Group | Reason |
-|--------------|-------|--------|
-| Leaves, feathers, dust | WORLD | In 3D space, should have god rays and haze applied |
-| Atmospheric haze particles | WORLD | Part of the sky/environment |
-| UI sparkle, loading effects | SCREEN | 2D, should be crisp, not post-processed |
+Pause and time of day belong to the active world's `WorldClock`.
 
-For this game, nearly all particles are world-space. A `ParticleLayer` (Group: WORLD) renders before the bird so particles can appear around it naturally.
+## Open questions
 
----
-
-## Shared Game State
-
-Layers cannot be fully isolated — the HUD layer needs the bird's speed and altitude from the world layer. Rather than layers holding references to each other, they share a `GameState` object owned by the scene.
-
-```java
-class GameState {
-    volatile Vec3f birdPosition;
-    volatile float birdSpeed;
-    volatile float birdAltitude;
-    volatile float birdHeading;
-    volatile float timeOfDay;
-    // written by WorldLayer update jobs, read by HudLayer render jobs
-}
-```
-
-Marked `volatile` for the same reason as `JobModule`'s shared fields in v3 — update thread writes, render thread reads, volatile provides the memory barrier.
-
----
-
-## Scene Definitions
-
-A scene is a method that pushes a set of layers:
-
-```java
-class Scenes {
-
-    static void loadMainMenu(LayerManager lm, JobModule jobs) {
-        lm.push(new MainMenuLayer());      // SCREEN, order 0
-    }
-
-    static void loadGameplay(LayerManager lm, JobModule jobs, GameState state) {
-        lm.push(new SkyLayer(state));          // WORLD, order 0
-        lm.push(new WorldLayer(state, jobs));  // WORLD, order 1 (terrain, bird, assets)
-        lm.push(new ParticleLayer(state));     // WORLD, order 2
-        lm.push(new HudLayer(state));          // SCREEN, order 0
-    }
-
-    static void pushPauseMenu(LayerManager lm) {
-        lm.setState("world", PAUSED);
-        lm.setState("hud", HIDDEN);
-        lm.push(new PauseMenuLayer());         // SCREEN, order 10
-    }
-
-    static void popPauseMenu(LayerManager lm) {
-        lm.pop("pause-menu");
-        lm.setState("world", ACTIVE);
-        lm.setState("hud", ACTIVE);
-    }
-}
-```
-
-Transitioning from menu to gameplay:
-```java
-lm.pop("main-menu");
-Scenes.loadGameplay(lm, jobs, gameState);
-```
-
-No special "scene manager" class needed — it's just push/pop on the layer stack.
-
----
-
-## Post-Process Chain
-
-The post-process chain is not part of the layer system. It is a fixed pipeline stage in `LayerManager.renderFrame()`, between the world FBO and the screen.
-
-```java
-class PostProcessChain {
-    List<PostProcessPass> passes;    // god rays, bloom, tone map, etc.
-    Framebuffer[] pingPong;          // alternating FBOs for multi-pass
-
-    void run(Framebuffer worldFBO) {
-        Framebuffer input = worldFBO;
-        for (PostProcessPass pass : passes) {
-            Framebuffer output = nextPingPong();
-            pass.run(input, output);
-            input = output;
-        }
-        // blit final result to screen
-        blit(input, screen);
-    }
-}
-```
-
-Each `PostProcessPass` is a fullscreen quad draw with its own shader. Passes can be added, removed, or reordered without touching the layer system.
-
----
-
-## Layer Inventory (Planned)
-
-| Layer | Group | Order | State when paused |
-|-------|-------|-------|------------------|
-| `SkyLayer` | WORLD | 0 | PAUSED |
-| `WorldLayer` | WORLD | 1 | PAUSED |
-| `ParticleLayer` | WORLD | 2 | PAUSED |
-| `HudLayer` | SCREEN | 0 | HIDDEN |
-| `PauseMenuLayer` | SCREEN | 10 | — (is the pause) |
-| `MainMenuLayer` | SCREEN | 0 | — (separate scene) |
-| `LoadingLayer` | SCREEN | 5 | — (transient) |
-| `DebugLayer` | SCREEN | 99 | ACTIVE (always) |
-
----
-
-## How This Connects to the Job System
-
-Each active layer returns update jobs and render jobs, exactly as the current `Scene` interface does. `LayerManager.collectUpdateJobs()` merges them all into one list for the `JobQueue`.
-
-The existing `JobModule.updateJobs()` and `JobModule.renderJobs()` calls are unchanged — they just call into the `LayerManager` instead of a single `Scene`.
-
----
-
-## Open Questions
-
-- [ ] Does `WorldLayer` own the `World` (chunks, instance batches) or does `World` live on `GameState`? The latter makes it accessible to the `HudLayer` for things like minimap rendering.
-- [ ] Loading transition: does `WorldLayer` push itself after initial chunks are ready, or does a `LoadingLayer` block until `WorldLayer` reports ACTIVE?
-- [ ] Should post-process passes be toggleable at runtime (e.g., disable bloom on low-end hardware)? Probably yes — a settings flag per pass.
-- [ ] The flamegraph overlay: it currently renders as an overlay in the existing scene. It becomes `DebugLayer` (SCREEN, order 99) — always visible regardless of other layer states.
+- Flight will need shared values such as the bird's speed for the HUD. `GameState` holds the planned fields; nothing uses
+  it yet.

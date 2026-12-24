@@ -21,18 +21,4 @@ public class SunMaskShader extends Shader {
     protected void bindAttributes() {
         bindAttributeLocation(0, "aPos");
     }
-
-    public void loadSunPos(float x, float y) {
-        uniform2f("uSunPos", x, y);
-    }
-
-    /** 0 when the sun is below the horizon — fades the disc to black. */
-    public void loadIntensity(float intensity) {
-        uniform1f("uIntensity", intensity);
-    }
-
-    /** screenWidth / screenHeight — keeps the disc circular on non-square viewports. */
-    public void loadAspect(float aspect) {
-        uniform1f("uAspect", aspect);
-    }
 }

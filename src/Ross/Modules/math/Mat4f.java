@@ -247,25 +247,23 @@ public class Mat4f {
         return result;
     }
 
-    public Mat4f projection(float FOV, float aspectRatio, float zNear, float zFar) {
+    /**
+     * Perspective projection with no far plane: nothing is ever clipped by distance, and depth precision far away
+     * depends only on the near plane.
+     *
+     * @param fov    vertical field of view in degrees
+     * @param aspect width divided by height
+     * @param near   distance to the near plane, greater than zero
+     */
+    public Mat4f infinitePerspective(float fov, float aspect, float near) {
         Mat4f result = new Mat4f().empty();
 
-        float zm = zFar - zNear;
-        float zp = zFar + zNear;
-        double fovInRadians = Math.toRadians((double) FOV/2);
+        double fovInRadians = Math.toRadians((double) fov/2);
         result.m11 = (1/((float) Math.tan(fovInRadians)));
-        result.m00 = (1/((float) Math.tan(fovInRadians)))/aspectRatio;
-        result.m22 = -1*zp/zm;
-        result.m23 = (-2*zFar*zNear)/zm;
+        result.m00 = (1/((float) Math.tan(fovInRadians)))/aspect;
+        result.m22 = -1;
+        result.m23 = -2*near;
         result.m32 = -1;
-
-        //infinite projection matrix
-//        result.m22(-1);
-//        result.m23(-1);
-//        result.m32(-2*zNear);
-
-
-
 
         return result;
     }
@@ -287,25 +285,6 @@ public class Mat4f {
 
         return result;
     }
-
-    public Mat4f view(Camera camera) {
-
-        Vec3f cameraPos = camera.getPosition();
-        Vec3f rotation = camera.getRotation();
-
-        Mat4f m = this;
-
-        Mat4f matrix = new Mat4f();
-        Mat4f matrix2 = new Mat4f();
-        m = m.rotate(rotation.x, 1, 0, 0);
-        matrix.rotate(rotation.y, 0, 1, 0);
-        m = m.dot(m, matrix);
-        matrix2 = matrix2.translation(-cameraPos.x, -cameraPos.y, -cameraPos.z);
-        m = m.dot(m, matrix2);
-
-        return m;
-    }
-
 
     /**
      * BANISHED FROM USING

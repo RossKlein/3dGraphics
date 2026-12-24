@@ -1,0 +1,116 @@
+package Ross.Modules.world.terrain.placement;
+
+import Ross.Modules.rock.RockKind;
+import Ross.Modules.rock.RockSize;
+
+import java.util.List;
+
+import static Ross.Modules.world.terrain.noise.Curves.smoothstep;
+
+/**
+ * Covers the steep ground of coasts and hills with rocks that become the face of it. Mountains are
+ * {@link MountainRule}'s.
+ *
+ * <ul>
+ * <li>On a steep coastal bank the large ones stand upright, course upon course, and make a sheer wall of it.
+ * <li>A gentler bank has outcrops where it is steeper or bulges: few, broad, low rocks that lie along the slope,
+ *     mostly inside it, with soil over their backs.
+ * </ul>
+ */
+public final class SteepRule implements RockRule {
+
+    /** Degrees: the first rocks, and from where on every spot has one. */
+    private static final double SPARSE = 37, COMPLETE = 47;
+    /** Degrees up to which a bank that is not walled has outcrops, not faces. */
+    private static final double OUTCROP = 47;
+    /** Degrees over which gentle rock, in boulders and slabs, gives way to sheer walls and pillars. */
+    private static final double GENTLE = 46, SHEER = 60;
+
+    /** How much of each form is wanted: boulder, slab, tall, broken, cluster, face. */
+    private static final double[] ON_GENTLE  = {1.2, 2, 0.5, 3, 1.5, 0.4};
+    private static final double[] ON_SHEER   = {0.2, 0.8, 1.5, 2, 2.5, 4};
+    private static final double[] IN_WALL    = {0.1, 0.1, 2, 0.6, 3, 5};
+    private static final double[] IN_OUTCROP = {0, 3, 0, 1.5, 0, 2};
+
+    /** Degrees from which a coastal bank is walled, and how much of a coastal cliff the ground must be for it. */
+    private static final double WALL = 44, COASTAL = 0.2;
+    /** Metres from the coastline beyond which a hill is inland. */
+    private static final double INLAND = 150;
+    /** Share of the spots that get a rock on complete cover: huge, large, medium. Few small, so the large ones read. */
+    private static final double HUGE_COVER = 0.6, LARGE_COVER = 0.5, MEDIUM_COVER = 0.1;
+    /** The same in the courses of a wall: huge and large. */
+    private static final double HUGE_WALL = 0.9, LARGE_WALL = 0.65;
+    /** Scales of the copies. */
+    private static final double SMALLEST = 0.8, LARGEST = 1.5;
+    /** Share of a rock below the ground, and of those that stand further out. */
+    private static final double HIDDEN_LEAST = 0.38, HIDDEN_MOST = 0.56, PROUD = 0.24, PROUD_SHARE = 0.12;
+    /** The same for an outcrop. */
+    private static final double BURIED_LEAST = 0.66, BURIED_MOST = 0.8;
+    /** Degrees from which the whole of a bank may crop out, and not only where it bulges. */
+    private static final double CROPS = 43;
+    /** Share of the outcrops that the cover of a face would give, and how much larger each is. */
+    private static final double OUTCROPS = 0.5, BROADER = 1.2;
+    /** Share of the way from upright to the ground's normal that an outcrop leans. */
+    private static final double ALONG_SLOPE = 0.6;
+    /** How far the top of a rock in a wall is above its spot, in half heights. */
+    private static final double RAISED_LEAST = 0.8, RAISED_MOST = 1.5;
+    /** Radians that the front strays from downhill. */
+    private static final double FACE_YAW = Math.toRadians(14), YAW = Math.toRadians(55), WALL_YAW = Math.toRadians(28),
+            ALONG_YAW = Math.toRadians(12);
+
+    /** How much of a mountain the ground must be for {@link MountainRule} to have it, and no other rule. */
+    static final double MOUNTAIN = 0.1;
+
+    @Override
+    public void place(Spot spot, List<PlacedRock> out) {
+        if (spot.slope <= SPARSE || spot.height < -5 || spot.mountain > MOUNTAIN) return;
+        coast(spot, smoothstep(SPARSE, COMPLETE, spot.slope), out);
+    }
+
+    private void coast(Spot spot, double steep, List<PlacedRock> out) {
+        boolean large = spot.size == RockSize.HUGE || spot.size == RockSize.LARGE;
+        boolean wall = large && spot.coastCliff > COASTAL && spot.slope > WALL;
+        // inland, away from any cliff of the coast, a large rock on a gentle hill looks dropped there
+        if (large && spot.coastCliff <= 0 && spot.shore > INLAND && spot.slope < OUTCROP) return;
+        double share = switch (spot.size) {
+            case HUGE   -> wall ? HUGE_WALL : HUGE_COVER;
+            case LARGE  -> wall ? LARGE_WALL : LARGE_COVER;
+            case MEDIUM -> MEDIUM_COVER;
+            default     -> 0;
+        };
+        double cover = share * steep * steep;
+        if (spot.random(1) >= cover) return;
+
+        double scale = SMALLEST + (LARGEST - SMALLEST) * spot.random(5);
+        if (wall) {
+            RockKind kind = Laying.pick(spot, IN_WALL, 2);
+            double[] turn = Laying.bedded(spot, yaw(kind, WALL_YAW), 0, 0, 7);
+            Laying.stand(spot, kind, turn, scale,
+                    RAISED_LEAST + (RAISED_MOST - RAISED_LEAST) * spot.random(4), out);
+        } else if (spot.slope < OUTCROP) {
+            // on even ground a rock that the soil does not reach looks set down
+            if (spot.slope < CROPS && spot.prominence <= 0 || spot.random(8) >= OUTCROPS) return;
+            RockKind kind = Laying.pick(spot, IN_OUTCROP, 2);
+            double[] turn = Laying.bedded(spot, ALONG_YAW, ALONG_SLOPE, 0, 7);
+            Laying.layOvergrown(spot, kind, turn, BROADER * scale,
+                    BURIED_LEAST + (BURIED_MOST - BURIED_LEAST) * spot.random(4), out);
+        } else {
+            double sheer = smoothstep(GENTLE, SHEER, spot.slope);
+            RockKind kind = Laying.pick(spot, between(ON_GENTLE, ON_SHEER, sheer), 2);
+            boolean proud = spot.random(3) < PROUD_SHARE && spot.size != RockSize.HUGE;
+            double hidden = proud ? PROUD : HIDDEN_LEAST + (HIDDEN_MOST - HIDDEN_LEAST) * spot.random(4);
+            double[] turn = Laying.bedded(spot, yaw(kind, YAW), 0.3 * spot.random(6), 0, 7);
+            Laying.lay(spot, kind, turn, scale, hidden, out);
+        }
+    }
+
+    private static double yaw(RockKind kind, double other) {
+        return kind.form() == RockKind.Form.FACE ? FACE_YAW : other;
+    }
+
+    private static double[] between(double[] from, double[] to, double share) {
+        double[] weights = new double[from.length];
+        for (int i = 0; i < weights.length; i++) weights[i] = from[i] + (to[i] - from[i]) * share;
+        return weights;
+    }
+}

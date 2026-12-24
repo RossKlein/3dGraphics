@@ -1,0 +1,80 @@
+package Ross.Instance.features.rocks;
+
+import Ross.Modules.made.MadeStore;
+import Ross.Modules.render.DrawnGround;
+import Ross.Modules.render.RenderFeature;
+import Ross.Modules.rock.RockCatalog;
+import Ross.Modules.rock.RockKind;
+import Ross.Modules.scene.FeatureLoader;
+import Ross.Modules.scene.SceneFeature;
+import Ross.Modules.world.terrain.placement.RockTiles;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+
+/**
+ * The rocks that lie about a world. The meshes of its library are made on workers while the world loads, or read back
+ * from the world's {@link MadeStore} if it has been visited before; where the copies go is looked up every frame in
+ * whatever {@link RockTiles} has finished.
+ */
+public final class RockFeature implements SceneFeature {
+
+    /** How the files began that rocks were kept in before there was a {@link MadeStore}. */
+    private static final int OLD_MAGIC = 0x524F434B;
+
+    private final MadeStore    store;
+    private final RockCatalog  catalog;
+    private final RockRenderer renderer;
+
+    /** @param store of the world, which keeps its rocks */
+    public RockFeature(MadeStore store, RockCatalog catalog, RockTiles tiles, DrawnGround ground) {
+        this.store    = store;
+        this.catalog  = catalog;
+        this.renderer = new RockRenderer(catalog, tiles, ground);
+    }
+
+    @Override public RenderFeature renderer() { return renderer; }
+
+    @Override
+    public void load(FeatureLoader loader) {
+        loader.load("rocks:old", cancelled -> {
+            deleteOldFiles(store.world().resolve("rocks"));
+            return null;
+        }, nothing -> { });
+
+        // One load per rock, so that the loading bar moves.
+        for (RockKind kind : catalog.kinds()) {
+            loader.load("rocks:" + kind.id(),
+                    cancelled -> store.get(new RockRecipe(kind), cancelled),
+                    rock -> renderer.upload(kind, rock));
+        }
+    }
+
+    /** Only the files that are known by how they begin, and the folder only if nothing else is in it. */
+    private static void deleteOldFiles(Path folder) {
+        if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) return;
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(folder, "*.bin")) {
+            for (Path file : files) {
+                if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) continue;
+                byte[] start;
+                try (InputStream in = Files.newInputStream(file)) {
+                    start = in.readNBytes(Integer.BYTES);
+                }
+                if (start.length == Integer.BYTES
+                        && ByteBuffer.wrap(start).order(ByteOrder.LITTLE_ENDIAN).getInt() == OLD_MAGIC) {
+                    Files.delete(file);
+                }
+            }
+            // Fails, and rightly, if anything is left in it.
+            Files.delete(folder);
+        } catch (IOException | RuntimeException e) {
+            // What stays only takes up room.
+        }
+    }
+}

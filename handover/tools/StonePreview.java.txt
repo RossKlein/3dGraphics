@@ -1,0 +1,209 @@
+import Ross.Modules.stone.*;
+import Ross.Modules.stone.StoneRecipe.Part;
+import Ross.Modules.texture.Texture;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.io.*;
+import java.util.*;
+import java.util.List;
+import java.util.concurrent.*;
+import javax.imageio.ImageIO;
+import java.nio.ByteBuffer;
+
+/** Lights the textures as the game would and writes sheets of them. */
+public class Preview {
+    static final String DIR = "/tmp/claude-0/s/261906850980/scratchpad/rock/stone/";
+    static final int SEED = 12;
+
+    public static void main(String[] args) throws Exception {
+        String what = args[0];
+        Set<String> only = new HashSet<>();
+        for (int i = 1; i < args.length; i++) only.add(args[i]);
+        var all = StoneRecipes.ALL;
+        if (what.equals("make")) {
+            var pool = Executors.newFixedThreadPool(2);
+            List<Future<?>> jobs = new ArrayList<>();
+            for (int i = 0; i < all.size(); i++) {
+                if (!only.isEmpty() && !only.contains(all.get(i).number())) continue;
+                StoneRecipe r = all.get(i);
+                for (Part p : Part.values()) {
+                    if (p == Part.ACROSS && r.across() == null) continue;
+                    int n = i;
+                    jobs.add(pool.submit(() -> {
+                        long t = System.nanoTime();
+                        save(StoneMaker.make(r, p, SEED, 1024), file(n, p, 1024));
+                        System.out.printf("%3s %-20s %-7s %.1f s%n", r.number(), r.name(), p, (System.nanoTime() - t) / 1e9);
+                    }));
+                }
+            }
+            for (var j : jobs) j.get();
+            pool.shutdown();
+        } else if (what.equals("phone")) phone(args);
+        else if (what.equals("page")) page(args);
+    }
+
+    static File file(int i, Part p, int n) { return new File(DIR + "work/" + folder + "/" + StoneRecipes.ALL.get(i).number() + "_" + p + "_" + n); }
+
+    static void save(Texture t, File f) {
+        f.getParentFile().mkdirs();
+        try (var out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(f)))) {
+            out.writeInt(t.texels()); out.writeFloat(t.metres()); out.writeFloat(t.maxSlope());
+            out.writeFloat(t.lowest()); out.writeFloat(t.highest()); out.writeInt(t.levels().length);
+            for (ByteBuffer l : t.levels()) { byte[] b = new byte[l.capacity()]; l.duplicate().get(b); out.write(b); }
+        } catch (IOException e) { throw new UncheckedIOException(e); }
+    }
+
+    static Texture load(int i, Part p, int n) throws IOException {
+        if (p == Part.ACROSS && StoneRecipes.ALL.get(i).across() == null) p = Part.DETAIL;
+        try (var in = new DataInputStream(new BufferedInputStream(new FileInputStream(file(i, p, n))))) {
+            int texels = in.readInt(); float m = in.readFloat(), s = in.readFloat(), lo = in.readFloat(), hi = in.readFloat();
+            ByteBuffer[] l = new ByteBuffer[in.readInt()];
+            for (int k = 0, w = texels; k < l.length; k++, w /= 2) { byte[] b = new byte[w * w * 4]; in.readFully(b); l[k] = ByteBuffer.wrap(b); }
+            return new Texture(texels, m, s, lo, hi, l);
+        }
+    }
+
+    /** Adds slope x, slope y and tone at a point in metres, seen with pixels of the given size. */
+    static void sample(Texture t, double x, double y, double pixel, double[] out) {
+        double lod = Math.max(0, Math.min(t.levels().length - 1, Math.log(pixel / (t.metres() / t.texels())) / Math.log(2)));
+        int a = (int) lod;
+        double f = lod - a;
+        level(t, a, x, y, 1 - f, out);
+        if (f > 0) level(t, a + 1, x, y, f, out);
+    }
+
+    static void level(Texture t, int l, double x, double y, double weight, double[] out) {
+        int w = t.texels() >> l;
+        byte[] d = t.levels()[l].array();
+        double px = x / t.metres() * w - .5, py = y / t.metres() * w - .5;
+        int ix = (int) Math.floor(px), iy = (int) Math.floor(py);
+        double fx = px - ix, fy = py - iy;
+        for (int k = 0; k < 4; k++) {
+            int i = 4 * (Math.floorMod(iy + (k >> 1), w) * w + Math.floorMod(ix + (k & 1), w));
+            double q = weight * ((k & 1) == 0 ? 1 - fx : fx) * ((k >> 1) == 0 ? 1 - fy : fy);
+            out[0] += q * ((d[i] & 255) / 255.0 * 2 - 1) * t.maxSlope();
+            out[1] += q * ((d[i + 1] & 255) / 255.0 * 2 - 1) * t.maxSlope();
+            out[2] += q * ((d[i + 2] & 255) / 255.0 - .5);
+        }
+    }
+
+    // ---- light, as common/light.glsl has it
+    static double[] norm(double x, double y, double z) { double l = Math.sqrt(x*x+y*y+z*z); return new double[]{x/l,y/l,z/l}; }
+    static final double[] SUN = norm(-.62, .55, .45);
+
+    static int shade(double sx, double sy, double tone, boolean dark) {
+        double[] n = norm(-sx, -sy, 1);
+        double day = 1, up = 1;
+        double k = smooth(0, .5, SUN[1]);
+        double[] warm = {1.0, .76 + (.97 - .76) * k, .5 + (.9 - .5) * k};
+        double hl = Math.hypot(SUN[0], SUN[2]);
+        double facing = n[0]*SUN[0] + n[1]*SUN[1] + n[2]*SUN[2];
+        double direct = facing > .09 ? facing : Math.pow(Math.max(facing + .09, 0), 2) / (4 * .09);
+        double skyAmount = .6 + .26 * n[1] + .14 * (n[0] * SUN[0] / hl + n[2] * SUN[2] / hl);
+        double[] sky = {.47, .52, .62}, ground = {.075, .07, .055};
+        int[] light = dark ? new int[]{0x808892} : new int[]{0xC4C6C3}, shadeC = dark ? new int[]{0x515964} : new int[]{0x868A8B};
+        int out = 0;
+        for (int c = 0; c < 3; c++) {
+            double l = sky[c] * skyAmount * day + warm[c] * .75 * direct * up + ground[c] * (1 - .5 * n[1]);
+            double lc = (light[0] >> (16 - 8 * c) & 255) / 255.0, dc = (shadeC[0] >> (16 - 8 * c) & 255) / 255.0;
+            double v = (dc + (lc - dc) * .55) * (1 + tone * .16) * Math.pow(l, 1 / 1.45);
+            out = out << 8 | (int) Math.max(0, Math.min(255, Math.round(v * 255)));
+        }
+        return out;
+    }
+    static double smooth(double a, double b, double x) { double t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t*t*(3-2*t); }
+
+    /** A square of {@code metres}, the layers laid on each other. */
+    static BufferedImage panel(int px, double metres, boolean dark, Texture... layers) {
+        BufferedImage img = new BufferedImage(px, px, BufferedImage.TYPE_INT_RGB);
+        double pixel = metres / px;
+        double[] s = new double[3];
+        for (int y = 0; y < px; y++) {
+            for (int x = 0; x < px; x++) {
+                int rgb = 0, r = 0, g = 0, b = 0;
+                for (int k = 0; k < 4; k++) {
+                    s[0] = s[1] = s[2] = 0;
+                    compose(layers, (x + .25 + .5 * (k & 1)) * pixel, (px - y - .75 + .5 * (k >> 1)) * pixel, pixel * .75, metres < 2 ? .5 : 1, s);
+                    rgb = shade(s[0], s[1], s[2], dark);
+                    r += rgb >> 16; g += rgb >> 8 & 255; b += rgb & 255;
+                }
+                img.setRGB(x, y, r / 4 << 16 | g / 4 << 8 | b / 4);
+            }
+        }
+        return img;
+    }
+
+    /** Layers are large then detail: the large one is looked up where the grain bends it, and counts less close by. */
+    static void compose(Texture[] layers, double x, double y, double pixel, double near, double[] s) {
+        Texture fine = null, large = null;
+        for (Texture t : layers) if (t.metres() > 5) large = t; else fine = t;
+        if (fine != null) sample(fine, x, y, pixel, s);
+        if (large == null) return;
+        double[] l = new double[3];
+        double bx = Math.max(-1, Math.min(1, s[0])), by = Math.max(-1, Math.min(1, s[1]));
+        sample(large, x + BEND * bx, y + BEND * by, pixel, l);
+        s[0] += near * l[0]; s[1] += near * l[1]; s[2] += l[2];
+    }
+    static final double BEND = .018;
+
+    static String folder = "cache_final";
+
+    static int find(String number) {
+        for (int i = 0; i < StoneRecipes.ALL.size(); i++) if (StoneRecipes.ALL.get(i).number().equals(number)) return i;
+        throw new IllegalArgumentException(number);
+    }
+
+    /** phone <outdir> <boulder dir before> <after> <numbers...>: a portrait page a stone, before beside after. */
+    static void phone(String[] args) throws IOException {
+        ImageIO.setUseCache(false);
+        String[] heads = {"1 m pane", "8 x 8 m of wall", "boulder and large wall"};
+        for (int k = 4; k < args.length; k++) {
+            String n = args[k];
+            int i = find(n);
+            var r = StoneRecipes.ALL.get(i);
+            BufferedImage out = new BufferedImage(1080, 90 + 3 * 575, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = out.createGraphics();
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g.setColor(new Color(30, 30, 34));
+            g.fillRect(0, 0, out.getWidth(), out.getHeight());
+            g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 40));
+            g.setColor(new Color(170, 170, 170));
+            g.drawString(n + "  before", 10, 50);
+            g.setColor(Color.WHITE);
+            g.drawString(n + "  NEW", 545, 50);
+            for (int row = 0; row < 3; row++) {
+                int y = 90 + row * 575;
+                g.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 28));
+                g.setColor(Color.WHITE);
+                g.drawString(heads[row], 10, y + 28);
+                for (int side = 0; side < 2; side++) {
+                    int x = 10 + side * 535;
+                    folder = side == 0 ? "cache_old" : "cache_final";
+                    BufferedImage img = row == 0 ? panel(525, 1, r.dark(), load(i, Part.DETAIL, 1024), load(i, Part.LARGE, 1024))
+                            : row == 1 ? panel(525, 8, r.dark(), load(i, Part.LARGE, 1024), load(i, Part.DETAIL, 1024))
+                            : ImageIO.read(new File(args[2 + side], "s" + n + ".png"));
+                    g.drawImage(img, x, y + 40, 525, 525, null);
+                }
+            }
+            File file = new File(args[1], "stone_" + n + ".jpg");
+            ImageIO.write(out, "jpg", file);
+            System.out.println(file);
+        }
+    }
+
+    /** page <file> <numbers...>: the far views side by side, to judge by. */
+    static void page(String[] args) throws IOException {
+        ImageIO.setUseCache(false);
+        int count = args.length - 2;
+        BufferedImage out = new BufferedImage(1830, (count + 1) / 2 * 975, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = out.createGraphics();
+        g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 50));
+        for (int k = 0; k < count; k++) {
+            int i = find(args[k + 2]), x = 10 + (k % 2) * 910, y = k / 2 * 975;
+            var r = StoneRecipes.ALL.get(i);
+            g.drawString(r.number() + "  " + r.name(), x, y + 52);
+            g.drawImage(panel(900, 8, r.dark(), load(i, Part.LARGE, 1024), load(i, Part.DETAIL, 1024)), x, y + 68, null);
+        }
+        ImageIO.write(out, "png", new File(args[1]));
+    }
+}

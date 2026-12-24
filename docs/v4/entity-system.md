@@ -1,5 +1,9 @@
 # v4 Entity System
 
+> **Status:** history. Not implemented, and partly replaced by [architecture.md](architecture.md) section 3.
+> Kept: game code never creates jobs directly. Changed: objects do not own jobs or draw themselves; an `Entity` is
+> plain data, and features draw entities in batches. Render layer numbers become named render stages.
+
 ## Core Principle
 
 **Game code never creates jobs directly.** Jobs are an implementation detail of the engine. When you add an object to the world, the object knows what jobs it needs — you just add it.
@@ -64,7 +68,7 @@ abstract class GameObject {
 ```java
 void add(GameObject obj) {
     objects.add(obj);
-    obj.onAdd(jobModule).forEach(j -> jobModule.updateQueue.assign(j));
+    obj.onAdd(jobModule).forEach(j -> jobModule.scheduler.submit(j));
 }
 ```
 
@@ -97,10 +101,11 @@ class TerrainChunk extends GameObject {
     List<Job> onAdd(JobModule jobs) {
         state = State.LOADING;
 
-        Job generate = new Job(Priority.NORMAL) {{
-            cancelToken = TerrainChunk.this.cancelToken;
-        }
-            void code() {
+        Job generate = new Job() {
+            {
+                cancelToken = TerrainChunk.this.cancelToken;
+            }
+            public void code() {
                 heightmap = world.heightmapGen.generate(cx, cz);
                 if (cancelToken.isCancelled()) return;
                 meshData = new MeshData[5];
@@ -113,12 +118,13 @@ class TerrainChunk extends GameObject {
             }
         };
 
-        Job upload = new Job(Priority.NORMAL) {{
-            glThread = true;
-            dependsOn.add(generate);
-            cancelToken = TerrainChunk.this.cancelToken;
-        }
-            void code() {
+        Job upload = new Job() {
+            {
+                glThread = true;
+                dependsOn.add(generate);
+                cancelToken = TerrainChunk.this.cancelToken;
+            }
+            public void code() {
                 if (cancelToken.isCancelled()) return;
                 models = new Model[5];
                 for (int lod = 0; lod < 5; lod++) {
@@ -181,18 +187,19 @@ class Prop extends GameObject {
         state = State.LOADING;
         MeshData[] raw = new MeshData[1];
 
-        Job load = new Job(Priority.NORMAL) {
-            void code() {
+        Job load = new Job() {
+            public void code() {
                 // AssimpLoader replaces OBJLoader — handles OBJ, FBX, GLTF, etc.
                 raw[0] = AssimpLoader.loadStatic(modelPath);
             }
         };
 
-        Job upload = new Job(Priority.NORMAL) {{
-            glThread = true;
-            dependsOn.add(load);
-        }
-            void code() {
+        Job upload = new Job() {
+            {
+                glThread = true;
+                dependsOn.add(load);
+            }
+            public void code() {
                 model = ModelBuilder.buildModel(raw[0]);
                 ModelCache.set(modelPath, model);
                 state = State.ACTIVE;
@@ -314,14 +321,20 @@ class Sky extends GameObject {{
         state = State.LOADING;
         MeshData[] mesh = new MeshData[1];
 
-        Job build = new Job(Priority.HIGH) {
-            void code() { mesh[0] = MeshBuilder.skydome(500f, 32); }
+        Job build = new Job() {
+            {
+                priority = Priority.HIGH;
+            }
+            public void code() { mesh[0] = MeshBuilder.skydome(500f, 32); }
         };
 
-        Job upload = new Job(Priority.HIGH) {{
-            glThread = true; dependsOn.add(build);
-        }
-            void code() {
+        Job upload = new Job() {
+            {
+                priority = Priority.HIGH;
+                glThread = true;
+                dependsOn.add(build);
+            }
+            public void code() {
                 skydome = ModelBuilder.buildModel(mesh[0]);
                 state = State.ACTIVE;
             }
@@ -355,25 +368,27 @@ class Bird extends DynamicEntity {
     FlightPhysics physics;
     FlightCamera camera;
     Model mesh;
+    Job physicsJob;
 
     List<Job> onAdd(JobModule jobs) {
         // Mesh loading is same as Prop (load → upload job chain)
-        // Additionally registers a CRITICAL priority update job that runs every frame
+        // Additionally creates a CRITICAL priority update job that runs every frame
         state = State.LOADING;
         ... load/upload mesh jobs ...
 
-        // The physics update is not a one-shot job — it re-queues itself
-        Job physicsJob = new RepeatingJob(Priority.CRITICAL) {
-            void code() {
+        // A field, so the same job runs again every tick
+        physicsJob = new Job() {
+            {
+                priority = Priority.CRITICAL;
+            }
+            public void code() {
                 if (state != State.ACTIVE) return;
                 physics.update(deltaTime);
                 camera.update(deltaTime);
             }
         };
-        jobs.updateQueue.assign(physicsJob);
 
         return List.of(loadJob, uploadJob);
-        // physicsJob is assigned directly, not returned — it manages itself
     }
 
     void render(Renderer renderer, Camera camera) {
@@ -382,7 +397,7 @@ class Bird extends DynamicEntity {
 }
 ```
 
-A `RepeatingJob` is a small extension to `Job` — when `postCode()` is called it re-adds itself to the queue for the next frame. This keeps the physics loop running without the scene having to manage it.
+A reused job such as `physicsJob` is returned from `update()` each tick; it cannot resubmit itself.
 
 ---
 
@@ -475,12 +490,12 @@ class World {
 
     void add(GameObject obj) {
         objects.add(obj);
-        obj.onAdd(jobModule).forEach(j -> jobModule.updateQueue.assign(j));
+        obj.onAdd(jobModule).forEach(j -> jobModule.scheduler.submit(j));
     }
 
     void remove(GameObject obj) {
         objects.remove(obj);
-        obj.onRemove(jobModule).forEach(j -> jobModule.updateQueue.assign(j));
+        obj.onRemove(jobModule).forEach(j -> jobModule.scheduler.submit(j));
     }
 
     // Called each update frame — manages chunk streaming
@@ -523,7 +538,6 @@ class World {
 
 ## Open Questions
 
-- [ ] `RepeatingJob` design: re-queue in `postCode()`, or does `JobModule` have a concept of standing/recurring jobs?
 - [ ] When two Props share a model and one is removed, who decides when the VAO is freed? Reference counting in `ModelCache`?
 - [ ] `Transform` copy for dynamic entities: double-buffer (write one, read other) or volatile + snapshot in render?
 - [ ] `InstanceBatch` dirty rebuild: if 50 chunks load in one frame, should the rebuild job be deferred to the next frame or done immediately?
