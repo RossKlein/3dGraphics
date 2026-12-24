@@ -1,0 +1,1301 @@
+diff --git a/src/Ross/Instance/features/rocks/StoneGalleryFeature.java b/src/Ross/Instance/features/rocks/StoneGalleryFeature.java
+index 102a860..f717538 100644
+--- a/src/Ross/Instance/features/rocks/StoneGalleryFeature.java
++++ b/src/Ross/Instance/features/rocks/StoneGalleryFeature.java
+@@ -59,7 +59,8 @@ public final class StoneGalleryFeature implements SceneFeature {
+                 nearest = i;
+             }
+         }
+-        return (nearest + 1) + " " + StoneRecipes.ALL.get(nearest).name();
++        StoneRecipe stone = StoneRecipes.ALL.get(nearest);
++        return stone.number() + " " + stone.name();
+     }
+ 
+     // ---- Loading (workers, then the GL thread) -----------------------------
+@@ -98,7 +99,7 @@ public final class StoneGalleryFeature implements SceneFeature {
+     private static TextureRecipe texture(int stone, StoneRecipe.Part part) {
+         StoneRecipe recipe = StoneRecipes.ALL.get(stone);
+         // Named by their values: the recipe itself holds functions, which spell out differently in every run.
+-        return new TextureRecipe("stone", (stone + 1) + "-" + part.name().toLowerCase(Locale.ROOT),
++        return new TextureRecipe("stone", recipe.number() + "-" + part.name().toLowerCase(Locale.ROOT),
+                 StoneMaker.VERSION, List.of(recipe.name(), part, STONE_SEED, StoneMaker.TEXELS),
+                 // a worker cannot be stopped within one texture, which is a few seconds
+                 cancelled -> cancelled.getAsBoolean() ? null
+diff --git a/src/Ross/Modules/stone/LimestoneRecipes.java b/src/Ross/Modules/stone/LimestoneRecipes.java
+index 54f3ea0..cd586d2 100644
+--- a/src/Ross/Modules/stone/LimestoneRecipes.java
++++ b/src/Ross/Modules/stone/LimestoneRecipes.java
+@@ -1,5 +1,6 @@
+ package Ross.Modules.stone;
+ 
++import Ross.Modules.texture.Conchoids;
+ import Ross.Modules.texture.Cracks;
+ import Ross.Modules.texture.Fractal;
+ import Ross.Modules.texture.Marks;
+@@ -11,30 +12,30 @@ final class LimestoneRecipes {
+ 
+     private LimestoneRecipes() { }
+ 
+-    static final StoneRecipe CHALK = new StoneRecipe("Chalk spall", false, false, false, canvas -> {
++    static final StoneRecipe CHALK = new StoneRecipe("6", "Chalk spall", false, false, false, canvas -> {
+         Surfaces.lumps(canvas, .16f, .008f);
+-        Marks.spalls(canvas, 30, .22f, .018f, .3f);
+-        Marks.spalls(canvas, 200, .05f, .007f, .35f);
+-        Steps.flakes(canvas, .35f, .008f, .12f);
++        Conchoids breaks = new Conchoids(canvas, .1f, .018f);
++        breaks.field(220, .12f, .03f, .1f);
++        breaks.apply(.001f, .005f, .08f, 0, 0);
++        Steps.flakes(canvas, .35f, .006f, .14f);
+         Cracks cracks = new Cracks(canvas);
+-        cracks.crescents(60, .035f, .003f, .006f, .003f);
+-        cracks.branching(30, .1f, .0022f, .003f, 1.2f, 1.6f);
+-        cracks.apply(.08f);
++        cracks.branching(28, .11f, .0022f, .003f, 1.2f, 1.6f);
++        cracks.apply(.05f);
+         Marks.pits(canvas, 500, .003f, .012f, .6f);
+         Surfaces.chalk(canvas, .6f);
+     }, null, canvas -> {
+         Surfaces.lumps(canvas, 2.5f, .2f);
+-        Marks.spalls(canvas, 40, 1.8f, .14f, .3f);
+-        Marks.spalls(canvas, 250, .45f, .045f, .35f);
+-        Steps.flakes(canvas, 2f, .045f, .14f);
++        Conchoids breaks = new Conchoids(canvas, 1f, .22f);
++        breaks.knots(16, 10, 1.6f, .18f, .12f);
++        breaks.apply(.015f, .05f, .2f, .06f, .1f);
++        Steps.flakes(canvas, 2f, .035f, .14f);
+         Cracks cracks = new Cracks(canvas);
+-        cracks.crescents(60, .45f, .028f, .07f, .035f);
+-        cracks.branching(12, 2f, .014f, .022f, 1.2f, 1.5f);
+-        cracks.apply(.08f);
++        cracks.branching(18, 1.5f, .022f, .028f, 1.2f, 1.5f);
++        cracks.apply(.06f);
+         Surfaces.clouds(canvas, .14f);
+     });
+ 
+-    static final StoneRecipe GULLIED = new StoneRecipe("Gullied chalk", true, false, false, canvas -> {
++    static final StoneRecipe GULLIED = new StoneRecipe("7", "Gullied chalk", true, false, false, canvas -> {
+         Fractal body = canvas.fractal(.25f, .55);
+         canvas.add((u, v) -> .04f * body.damped(u, v, .35f));
+         Cracks cracks = new Cracks(canvas);
+@@ -51,7 +52,7 @@ final class LimestoneRecipes {
+         Surfaces.clouds(canvas, .14f);
+     });
+ 
+-    static final StoneRecipe FLAKED = new StoneRecipe("Flaked limestone", true, false, false, canvas -> {
++    static final StoneRecipe FLAKED = new StoneRecipe("8", "Flaked limestone", true, false, false, canvas -> {
+         Fractal body = canvas.fractal(.4f, .48);
+         canvas.add((u, v) -> .018f * body.hybrid(u, v));
+         Steps.flakes(canvas, .55f, .012f, .06f);
+@@ -75,7 +76,7 @@ final class LimestoneRecipes {
+         Surfaces.clouds(canvas, .14f);
+     });
+ 
+-    static final StoneRecipe PITTED = new StoneRecipe("Pitted limestone", true, false, false, canvas -> {
++    static final StoneRecipe PITTED = new StoneRecipe("9", "Pitted limestone", true, false, false, canvas -> {
+         Fractal body = canvas.fractal(.3f, .55);
+         canvas.add((u, v) -> .018f * body.hetero(u, v));
+         Marks.pits(canvas, 2800, .003f, .016f, .7f);
+@@ -89,7 +90,7 @@ final class LimestoneRecipes {
+         Surfaces.clouds(canvas, .16f);
+     });
+ 
+-    static final StoneRecipe RAINWORN = new StoneRecipe("Rain-grooved", true, false, true, canvas -> {
++    static final StoneRecipe RAINWORN = new StoneRecipe("10", "Rain-grooved", true, false, true, canvas -> {
+         Surfaces.lumps(canvas, .3f, .02f);
+         Weathering.rain(canvas, 30000, .6f);
+         Cracks cracks = new Cracks(canvas);
+diff --git a/src/Ross/Modules/stone/MassiveRecipes.java b/src/Ross/Modules/stone/MassiveRecipes.java
+index ceca5c1..e3ad86b 100644
+--- a/src/Ross/Modules/stone/MassiveRecipes.java
++++ b/src/Ross/Modules/stone/MassiveRecipes.java
+@@ -1,11 +1,11 @@
+ package Ross.Modules.stone;
+ 
+-import Ross.Modules.texture.Marks;
++import Ross.Modules.texture.Blocks;
+ import Ross.Modules.texture.Canvas;
+ import Ross.Modules.texture.Cells;
+-import Ross.Modules.texture.Cracks;
+-import Ross.Modules.texture.Faults;
++import Ross.Modules.texture.Conchoids;
+ import Ross.Modules.texture.Fractal;
++import Ross.Modules.texture.Grain;
+ import Ross.Modules.texture.Noise;
+ import Ross.Modules.texture.Weathering;
+ 
+@@ -14,28 +14,7 @@ final class MassiveRecipes {
+ 
+     private MassiveRecipes() { }
+ 
+-    static final StoneRecipe LUMPY = new StoneRecipe("Lumpy pale", true, false, false, canvas -> {
+-        Fractal lumps = canvas.fractal(.18f, .55), wx = canvas.fractal(.2f, .55), wy = canvas.fractal(.2f, .55);
+-        canvas.add((u, v) -> .03f * lumps.fbm(u + .02f * wx.fbm(u, v), v + .02f * wy.fbm(u, v)) * 2);
+-        Cracks cracks = new Cracks(canvas);
+-        cracks.branching(34, .18f, .0022f, .004f, 1.9f, .8f);
+-        cracks.apply(.1f);
+-        Surfaces.coarse(canvas, .6f);
+-    }, null, canvas -> {
+-        Fractal body = canvas.fractal(4f, .5), lumps = canvas.fractal(1.5f, .55);
+-        Fractal wx = canvas.fractal(4f, .55), wy = canvas.fractal(4f, .55);
+-        canvas.add((u, v) -> {
+-            float x = u + .07f * wx.fbm(u, v), y = v + .07f * wy.fbm(u, v);
+-            return .7f * body.fbm(x, y) + .16f * lumps.ridged(x, y);
+-        });
+-        Cracks cracks = new Cracks(canvas);
+-        cracks.branching(8, 5f, .016f, .03f, 1.9f, .5f);
+-        cracks.branching(24, 1.4f, .01f, .016f, .5f, 1.5f);
+-        cracks.apply(.1f);
+-        Surfaces.clouds(canvas, .14f);
+-    });
+-
+-    static final StoneRecipe CRAG = new StoneRecipe("Ridged crag", true, false, false, canvas -> {
++    static final StoneRecipe CRAG = new StoneRecipe("12", "Ridged crag", true, false, false, canvas -> {
+         Fractal ridges = canvas.fractal(.25f, .5), warp = canvas.fractal(.15f, .55);
+         canvas.add((u, v) -> {
+             float w = .03f * warp.fbm(u, v);
+@@ -53,19 +32,85 @@ final class MassiveRecipes {
+         Surfaces.clouds(canvas, .14f);
+     });
+ 
+-    static final StoneRecipe FAULTED = new StoneRecipe("Faulted block", true, false, false, canvas -> {
+-        Surfaces.lumps(canvas, .2f, .004f);
+-        Faults.cut(canvas, 800, .11f, .015f, .035f, .014f);
+-        Weathering.crumble(canvas, 2.2f, 2);
++    static final StoneRecipe JOINTED = new StoneRecipe("13a", "Shifted blocks", true, false, false,
++            MassiveRecipes::blockGrain, null, canvas -> {
++                Surfaces.lumps(canvas, 3f, .12f);
++                Blocks.shift(canvas, 5, 5, .22f, .5f, .026f, .2f, .18f);
++                Surfaces.clouds(canvas, .12f);
++            });
++
++    static final StoneRecipe STACKED = new StoneRecipe("13b", "Stacked blocks", true, false, false,
++            MassiveRecipes::blockGrain, null, canvas -> {
++                Surfaces.lumps(canvas, 3f, .1f);
++                Blocks.shift(canvas, 3, 6, .28f, .4f, .03f, .55f, .36f);
++                Blocks.shift(canvas, 8, 8, .045f, .09f, 0, .06f, .08f);
++                Surfaces.clouds(canvas, .12f);
++            });
++
++    static final StoneRecipe SLABBED = new StoneRecipe("13c", "Leaning slabs", true, false, false,
++            MassiveRecipes::blockGrain, null, canvas -> {
++                Surfaces.lumps(canvas, 2f, .09f);
++                Blocks.shift(canvas, 3, 3, .35f, 1.3f, .045f, .9f, .5f);
++                Surfaces.clouds(canvas, .14f);
++            });
++
++    static final StoneRecipe FLINT_BOLD = new StoneRecipe("15a", "Shell: bold bowls", true, false, false,
++            MassiveRecipes::flintGrain, null, canvas -> {
++                Surfaces.lumps(canvas, 4f, .1f);
++                Conchoids bowls = new Conchoids(canvas, 2.2f, .42f);
++                bowls.field(85, 3.2f, 1.1f, .19f);
++                bowls.apply(.032f, .075f, .42f, .14f, .14f);
++                Surfaces.clouds(canvas, .1f);
++            });
++
++    static final StoneRecipe FLINT_QUIET = new StoneRecipe("15c", "Shell: quiet", true, false, false,
++            MassiveRecipes::flintGrain, null, canvas -> {
++                Surfaces.lumps(canvas, 3f, .16f);
++                Conchoids bowls = new Conchoids(canvas, 1.3f, .22f);
++                bowls.knots(12, 9, 1.3f, .24f, .19f);
++                bowls.apply(.025f, .06f, .4f, .14f, .14f);
++                loneCracks(canvas, .036f, .065f);
++                Surfaces.clouds(canvas, .1f);
++            });
++
++    /** The grain of the jointed stones, with nothing in it that could be known again. */
++    private static void blockGrain(Canvas canvas) {
++        Surfaces.lumps(canvas, .2f, .006f);
+         Surfaces.coarse(canvas, .45f);
+-    }, null, canvas -> {
+-        Surfaces.lumps(canvas, 3f, .15f);
+-        Faults.cut(canvas, 300, 4f, .4f, .03f, .06f);
+-        Weathering.crumble(canvas, 2f, 4);
+-        Surfaces.clouds(canvas, .12f);
+-    });
++    }
+ 
+-    static final StoneRecipe CRAZED = new StoneRecipe("Crazed rock", true, false, false,
++    /** A smooth, fine-grained face with small faint scars, all much alike so that none is known again. */
++    private static void flintGrain(Canvas canvas) {
++        Surfaces.lumps(canvas, .25f, .003f);
++        Conchoids chips = new Conchoids(canvas, .12f, .012f);
++        chips.field(420, .14f, .04f, .04f);
++        chips.apply(.0004f, .005f, .05f, 0, 0);
++        Grain.rough(canvas, .005f, .16f, .35f);
++        Grain.speckle(canvas, .006f, .2f);
++        Grain.stain(canvas, .2f, .1f);
++    }
++
++    /** One or two long cracks, of the shape of those of the crazed rock, with nothing branching from them. */
++    private static void loneCracks(Canvas canvas, float width, float depth) {
++        Cells   cells = new Cells(2, 2, canvas.next());
++        Fractal wx = canvas.fractal(2.5f, .62), wy = canvas.fractal(2.5f, .62), gaps = canvas.fractal(6f, .55);
++        float   block = canvas.metres / 2, stray = .5f / canvas.metres;
++        for (int y = 0, i = 0; y < canvas.texels; y++) {
++            float v = (y + .5f) / canvas.texels;
++            for (int x = 0; x < canvas.texels; x++, i++) {
++                float u = (x + .5f) / canvas.texels;
++                float here = Noise.smooth(.02f, .2f, gaps.fbm(u, v));
++                if (here <= 0) continue;
++                cells.at(u + stray * wx.fbm(u, v), v + stray * wy.fbm(u, v));
++                float near = 1 - cells.border * block / (width * (.4f + here));
++                if (near <= 0) continue;
++                canvas.height[i] -= depth * here * near;
++                canvas.tone[i] -= .08f * here * near;
++            }
++        }
++    }
++
++    static final StoneRecipe CRAZED = new StoneRecipe("14", "Crazed rock", true, false, false,
+             canvas -> {
+                 Surfaces.lumps(canvas, .2f, .007f);
+                 crazed(canvas, .16f, .0025f, .005f);
+@@ -77,35 +122,6 @@ final class MassiveRecipes {
+                 Surfaces.clouds(canvas, .12f);
+             });
+ 
+-    static final StoneRecipe CONCHOID = new StoneRecipe("Shell fracture", false, false, false, canvas -> {
+-        facets(canvas, .6f, .075f, .16f, .014f);
+-        Marks.spalls(canvas, 22, .2f, .014f, .12f);
+-        Cracks cracks = new Cracks(canvas);
+-        cracks.branching(9, .3f, .0024f, .006f, 1.3f, 1.2f);
+-        cracks.crescents(10, .1f, .0026f, .006f, .002f);
+-        cracks.apply(.08f);
+-        Surfaces.coarse(canvas, .25f);
+-    }, null, canvas -> {
+-        facets(canvas, 3.5f, .4f, 1.2f, .1f);
+-        Marks.spalls(canvas, 60, 1.1f, .09f, .15f);
+-        Cracks cracks = new Cracks(canvas);
+-        cracks.branching(9, 4f, .016f, .035f, 1.3f, .8f);
+-        cracks.apply(.08f);
+-        Surfaces.clouds(canvas, .12f);
+-    });
+-
+-    /** Shell-shaped breaks at two sizes. */
+-    private static void facets(Canvas canvas, float size, float high, float small, float smallHigh) {
+-        Cells   large = new Cells(canvas.cells(size), canvas.cells(size), canvas.next());
+-        Cells   fine  = new Cells(canvas.cells(small), canvas.cells(small), canvas.next());
+-        Fractal warp  = canvas.fractal(size * .7f, .6), rough = canvas.fractal(small, .6);
+-        canvas.add((u, v) -> {
+-            float w = .7f * size / canvas.metres * warp.fbm(u, v), z = .7f * small / canvas.metres * rough.fbm(v, u);
+-            return high * large.faces(u + w, v - w, .9f, 1f, .7f)
+-                    + smallHigh * fine.faces(u + z, v + w, .8f, .8f, .6f);
+-        });
+-    }
+-
+     /**
+      * Cracks along cell borders at three sizes, the smaller only near the larger ones.
+      *
+diff --git a/src/Ross/Modules/stone/OtherRecipes.java b/src/Ross/Modules/stone/OtherRecipes.java
+index e9c97fc..4018b9f 100644
+--- a/src/Ross/Modules/stone/OtherRecipes.java
++++ b/src/Ross/Modules/stone/OtherRecipes.java
+@@ -2,25 +2,19 @@ package Ross.Modules.stone;
+ 
+ import Ross.Modules.texture.Canvas;
+ import Ross.Modules.texture.Cells;
++import Ross.Modules.texture.Conchoids;
+ import Ross.Modules.texture.Cracks;
+ import Ross.Modules.texture.Fractal;
+ import Ross.Modules.texture.Grain;
+ import Ross.Modules.texture.Marks;
+ import Ross.Modules.texture.Noise;
+ 
+-/** Stones that are none of the four: basalt and granite. */
++/** Stones that are none of the four: granite. */
+ final class OtherRecipes {
+ 
+     private OtherRecipes() { }
+ 
+-    static final StoneRecipe BASALT = new StoneRecipe("Columnar basalt", false, true, true,
+-            OtherRecipes::dense, null,
+-            canvas -> {
+-                columns(canvas);
+-                Surfaces.clouds(canvas, .14f);
+-            });
+-
+-    static final StoneRecipe GRANITE = new StoneRecipe("Weathered granite", false, false, false, canvas -> {
++    static final StoneRecipe GRANITE = new StoneRecipe("20", "Weathered granite", false, false, false, canvas -> {
+         Surfaces.lumps(canvas, .18f, .006f);
+         // crystals that weather at different rates: each stands or sinks, and leans its own way
+         Cells   crystal = new Cells(canvas.cells(.014f), canvas.cells(.014f), canvas.next());
+@@ -44,7 +38,9 @@ final class OtherRecipes {
+         });
+         for (int i = 0; i < mica.length; i++) canvas.tone[i] += mica[i];
+         Marks.pits(canvas, 900, .006f, .014f, .7f);
+-        Marks.spalls(canvas, 20, .25f, .018f, .2f);
++        Conchoids chips = new Conchoids(canvas, .1f, .016f);
++        chips.field(200, .12f, .03f, .09f);
++        chips.apply(.001f, .005f, .08f, 0, 0);
+         Cracks cracks = new Cracks(canvas);
+         cracks.branching(8, .4f, .003f, .008f, .4f, 1.4f);
+         cracks.apply(.07f);
+@@ -52,56 +48,14 @@ final class OtherRecipes {
+         Grain.stain(canvas, .2f, .1f);
+     }, null, canvas -> {
+         Surfaces.lumps(canvas, 4f, .28f);
+-        Marks.spalls(canvas, 35, 1.8f, .12f, .15f);
+-        Marks.spalls(canvas, 90, .6f, .045f, .2f);
+-        Marks.pits(canvas, 500, .03f, .12f, .6f);
++        Conchoids breaks = new Conchoids(canvas, 1.3f, .28f);
++        breaks.knots(15, 10, 1.8f, .2f, .14f);
++        breaks.apply(.025f, .06f, .35f, .08f, .14f);
++        Marks.pits(canvas, 160, .025f, .06f, .9f);
+         Cracks cracks = new Cracks(canvas);
+         cracks.branching(5, 6f, .018f, .035f, .15f, .25f);
+         cracks.branching(5, 5f, .015f, .03f, 1.7f, .25f);
+         cracks.apply(.08f);
+         Surfaces.clouds(canvas, .16f);
+     });
+-
+-    /** Basalt columns from the side: upright, parted by deep joints and broken here and there across. */
+-    private static void columns(Canvas canvas) {
+-        int     count = canvas.cells(1.1f), seed = canvas.next();
+-        Fractal stray = canvas.fractal(2f, .6), body = canvas.fractal(1.5f, .55);
+-        float   wide = canvas.metres / count;
+-        canvas.add((u, v) -> {
+-            // columns of unequal width
+-            float x = count * u + 1.1f * stray.fbm(u, v) + .8f * Noise.gradient(u, .3f, count / 2, 1, seed);
+-            int   i = Noise.floor(x), k = Math.floorMod(i, count);
+-            float f = x - i;
+-            // each column a flat or two, standing out its own way
+-            float turn = Noise.unit(k, 1, seed) - .5f;
+-            float z = wide * (.16f * Noise.unit(k, 2, seed) + .3f * turn * (f - .5f)
+-                    + .1f * Math.min(1, Math.min(f * 3, (1 - f) * 3)));
+-            float joint = Math.min(f, 1 - f) * wide;
+-            z -= .08f * (1 - Noise.smooth(0, .05f, joint));
+-            float s = 7 * v + Noise.unit(k, 3, seed) + .6f * stray.fbm(v, u);
+-            int   j = Noise.floor(s);
+-            float g = s - j;
+-            int   broke = Noise.hash(k, Math.floorMod(j, 7), seed);
+-            z += .24f * ((broke & 255) / 255f - .5f) * Noise.smooth(0, .006f, g) * Noise.smooth(0, .006f, 1 - g);
+-            return z + .09f * body.fbm(u, v);
+-        });
+-        Marks.spalls(canvas, 60, .6f, .08f, .3f);
+-        Cracks cracks = new Cracks(canvas);
+-        cracks.branching(30, 1f, .012f, .025f, .1f, 1.6f);
+-        cracks.apply(.08f);
+-    }
+-
+-    /** The fine-grained, pocked surface of a lava. */
+-    private static void dense(Canvas canvas) {
+-        Fractal rough = canvas.fractal(.08f, .65);
+-        canvas.add((u, v) -> .009f * rough.fbm(u, v));
+-        Marks.spalls(canvas, 24, .2f, .016f, .2f);
+-        Marks.pits(canvas, 500, .003f, .022f, .7f);
+-        Cracks cracks = new Cracks(canvas);
+-        cracks.branching(14, .3f, .0024f, .006f, 1.57f, .5f);
+-        cracks.apply(.08f);
+-        Grain.rough(canvas, .006f, .25f, .5f);
+-        Grain.speckle(canvas, .006f, .2f);
+-        Grain.stain(canvas, .2f, .14f);
+-    }
+ }
+diff --git a/src/Ross/Modules/stone/SandstoneRecipes.java b/src/Ross/Modules/stone/SandstoneRecipes.java
+index afca1fb..43f8816 100644
+--- a/src/Ross/Modules/stone/SandstoneRecipes.java
++++ b/src/Ross/Modules/stone/SandstoneRecipes.java
+@@ -1,18 +1,20 @@
+ package Ross.Modules.stone;
+ 
+ import Ross.Modules.texture.Canvas;
++import Ross.Modules.texture.Cells;
++import Ross.Modules.texture.Conchoids;
+ import Ross.Modules.texture.Cracks;
+ import Ross.Modules.texture.Fractal;
+-import Ross.Modules.texture.Marks;
+ import Ross.Modules.texture.Noise;
+ import Ross.Modules.texture.Steps;
++import Ross.Modules.texture.Strata;
+ 
+ /** Sandstones: flowing laminae, stepped torn edges and a fine sandy grain. */
+ final class SandstoneRecipes {
+ 
+     private SandstoneRecipes() { }
+ 
+-    static final StoneRecipe LAMINAE = new StoneRecipe("Cream laminae", false, false, true,
++    static final StoneRecipe LAMINAE = new StoneRecipe("1", "Cream laminae", false, false, true,
+             canvas -> {
+                 Surfaces.lumps(canvas, .2f, .005f);
+                 Steps.flakes(canvas, .45f, .009f, .1f);
+@@ -21,20 +23,18 @@ final class SandstoneRecipes {
+             },
+             canvas -> {
+                 Surfaces.lumps(canvas, .2f, .004f);
+-                Steps.laminae(canvas, 24, .04f, .3f, .009f, .005f);
+-                Steps.laminae(canvas, 73, .04f, .4f, .0016f, .0008f);
++                Strata.lay(canvas, .13f, .008f, .35f, .02f);
+                 Surfaces.sand(canvas, .5f);
+             },
+             canvas -> {
+                 Surfaces.lumps(canvas, 2.5f, .16f);
+-                Steps.laminae(canvas, 19, .09f, .3f, .04f, .03f);
+-                Steps.laminae(canvas, 47, .09f, .3f, .012f, .006f);
+-                Steps.flakes(canvas, 3f, .06f, .1f);
++                Strata.lay(canvas, 1.15f, .085f, 2.4f, .22f);
++                Strata.lay(canvas, .4f, .016f, .8f, .1f);
+                 Steps.flakes(canvas, 1f, .025f, .14f);
+                 Surfaces.clouds(canvas, .14f);
+             });
+ 
+-    static final StoneRecipe FLAGSTONE = new StoneRecipe("Torn flagstone", true, false, true,
++    static final StoneRecipe FLAGSTONE = new StoneRecipe("2", "Torn flagstone", true, false, true,
+             canvas -> {
+                 Steps.nested(canvas, .65f, .012f);
+                 Cracks cracks = new Cracks(canvas);
+@@ -55,50 +55,53 @@ final class SandstoneRecipes {
+                 Surfaces.clouds(canvas, .12f);
+             });
+ 
+-    static final StoneRecipe WARPED = new StoneRecipe("Flowing bed", true, false, true,
+-            canvas -> flowing(canvas, 13, .007f, 1f), canvas -> flowing(canvas, 22, .01f, 1.6f),
++    static final StoneRecipe WARPED = new StoneRecipe("3", "Flowing bed", true, false, true,
++            canvas -> flowing(canvas, 13, .007f, 1f),
+             canvas -> {
+-                Surfaces.lumps(canvas, 4f, .2f);
+-                flowing(canvas, 8, .11f, 1.5f);
+-                Marks.spalls(canvas, 40, .8f, .05f, .2f);
++                Surfaces.lumps(canvas, .25f, .006f);
++                Strata.lay(canvas, .1f, .009f, .5f, .045f);
++                Surfaces.sand(canvas, .45f);
++            },
++            canvas -> {
++                Surfaces.lumps(canvas, 4f, .25f);
++                Strata.lay(canvas, .85f, .075f, 3f, .5f);
++                Strata.lay(canvas, .3f, .014f, 1.1f, .4f);
+                 Surfaces.clouds(canvas, .14f);
+             });
+ 
+-    static final StoneRecipe CROSS = new StoneRecipe("Cross-bedded", false, false, true,
++    static final StoneRecipe CROSS = new StoneRecipe("4", "Cross-bedded", false, false, true,
+             canvas -> {
+                 Surfaces.lumps(canvas, .2f, .005f);
+-                Steps.flakes(canvas, .4f, .008f, .1f);
+-                Steps.flakes(canvas, .15f, .004f, .1f);
++                chips(canvas, 130);
+                 Surfaces.sand(canvas, .55f);
+             },
+             canvas -> {
+-                crossBeds(canvas, 4, 36, .007f, .004f);
++                Surfaces.lumps(canvas, .25f, .006f);
++                lenses(canvas, 2, 3, .09f, .006f);
+                 Surfaces.sand(canvas, .5f);
+             },
+             canvas -> {
+-                Surfaces.lumps(canvas, 3f, .14f);
+-                crossBeds(canvas, 7, 56, .03f, .08f);
+-                Steps.flakes(canvas, 2f, .04f, .12f);
++                Surfaces.lumps(canvas, 2.5f, .2f);
++                lenses(canvas, 3, 5, .46f, .075f);
++                Conchoids breaks = new Conchoids(canvas, 1.2f, .22f);
++                breaks.knots(12, 9, 1.1f, .2f, .1f);
++                breaks.apply(.012f, .05f, .2f, .1f, .1f);
+                 Surfaces.clouds(canvas, .12f);
+             });
+ 
+-    static final StoneRecipe SPALLED = new StoneRecipe("Spalled freestone", false, false, false,
++    static final StoneRecipe SPALLED = new StoneRecipe("5", "Spalled freestone", false, false, false,
+             canvas -> {
+                 Surfaces.lumps(canvas, .2f, .007f);
+-                Marks.spalls(canvas, 25, .24f, .014f, .22f);
+-                Marks.spalls(canvas, 170, .06f, .006f, .28f);
+-                Cracks cracks = new Cracks(canvas);
+-                cracks.crescents(30, .04f, .0026f, .004f, .0015f);
+-                cracks.apply(.06f);
++                chips(canvas, 260);
+                 Surfaces.sand(canvas, .55f);
+             }, null,
+             canvas -> {
+                 Surfaces.lumps(canvas, 2.5f, .18f);
+-                Marks.spalls(canvas, 45, 1.5f, .13f, .2f);
+-                Marks.spalls(canvas, 200, .5f, .045f, .25f);
++                Conchoids breaks = new Conchoids(canvas, 1.1f, .24f);
++                breaks.knots(17, 11, 1.5f, .16f, .14f);
++                breaks.apply(.025f, .06f, .35f, .12f, .14f);
+                 Steps.flakes(canvas, 2.5f, .035f, .12f);
+                 Cracks cracks = new Cracks(canvas);
+-                cracks.crescents(40, .5f, .025f, .045f, .02f);
+                 cracks.branching(7, 4f, .03f, .06f, 1.5f, .35f);
+                 cracks.apply(.08f);
+                 Surfaces.clouds(canvas, .12f);
+@@ -109,6 +112,7 @@ final class SandstoneRecipes {
+         Fractal[] f = new Fractal[6];
+         for (int i = 0; i < f.length; i++) f[i] = canvas.fractal(canvas.metres * (i < 2 ? .45f : .3f), .5);
+         float face = 2.4f / 1024 * count;
++        Fractal patch = canvas.fractal(canvas.metres * .5f, .55);
+         canvas.add((u, v) -> {
+             float ax = .06f * f[0].fbm(u, v), ay = .12f * f[1].fbm(u, v);
+             float bx = .05f * f[2].fbm(u + ax, v + ay), by = .09f * f[3].fbm(u + ax, v + ay);
+@@ -119,7 +123,8 @@ final class SandstoneRecipes {
+             // shelving layers, each ending in a step whose height comes and goes
+             float high = step * Math.max(0, .7f + 2 * f[5].fbm(u + .3f, v + .6f));
+             float ramp = t < 1 - face ? t / (1 - face) : (1 - t) / face;
+-            return high * ramp;
++            // strong in places and all but gone in others
++            return high * ramp * (.15f + 1.35f * Noise.smooth(-.15f, .2f, patch.fbm(u, v)));
+         });
+         if (canvas.metres < 5) {
+             Surfaces.lumps(canvas, .2f, .005f);
+@@ -127,33 +132,45 @@ final class SandstoneRecipes {
+         }
+     }
+ 
++    /** Small ragged breaks, all much alike so that none is known again where the texture repeats. */
++    private static void chips(Canvas canvas, int count) {
++        Conchoids chips = new Conchoids(canvas, .1f, .016f);
++        chips.field(count, .1f, .03f, .09f);
++        chips.apply(.001f, .005f, .08f, 0, 0);
++    }
++
+     /**
+-     * Sets of laminae lying one on the other at their own angles, each cut off by the next.
++     * Sets of laminae in lens-shaped bodies of unequal size, each dipping and curving its own way, cut off by its
++     * neighbours and worn.
+      *
+-     * @param sets  of laminae up the tile
+-     * @param lines laminae up the tile
+-     * @param step  height of one lamina's edge, metres
+-     * @param ledge height by which the sets differ, metres
++     * @param across  sets across the tile, and {@code up} up it
++     * @param spacing metres between the laminae of a set, about
++     * @param step    height of one lamina's edge, metres
+      */
+-    private static void crossBeds(Canvas canvas, int sets, int lines, float step, float ledge) {
+-        Fractal bound = canvas.fractal(canvas.metres * .4f, .5), tear = canvas.fractal(canvas.metres / lines * 2, .62);
+-        int     seed = canvas.next(), along = 5;
+-        float   face = 2.4f / 1024 * lines;
++    private static void lenses(Canvas canvas, int across, int up, float spacing, float step) {
++        Cells   sets = new Cells(across, up, canvas.next());
++        Fractal bend = canvas.fractal(canvas.metres * .25f, .5), tear = canvas.fractal(spacing * 2, .6);
++        float   wide = canvas.metres / across, tall = canvas.metres / up;
++        float   texel = canvas.metres / canvas.texels;
++        int     seed = canvas.next(), patches = canvas.cells(spacing * 4);
+         canvas.add((u, v) -> {
+-            float rough = tear.fbm(u, v);
+-            float at = sets * (v + .07f * bound.fbm(u, v)) + .12f * rough;
+-            int   set = Noise.floor(at);
+-            int   k = Math.floorMod(set, sets);
+-            // each set leans its own way: a whole number of laminae are gained over the tile's width
+-            int   lean = (Noise.hash(k, 1, seed) & 1) == 0 ? 9 : -6;
+-            float s = lines * v + lean * u + .5f * rough + 1.2f * bound.fbm(u + .5f, v);
+-            float t = s - Noise.floor(s);
+-            float strong = Math.max(0, .2f + 2.2f * Noise.fbm(u, v, along, along * 2, 3, .6f, seed + 2));
+-            float ramp = t < 1 - face ? t / (1 - face) : (1 - t) / face;
+-            float within = at - set;
+-            float here = ledge * (Noise.unit(k, 5, seed) - .5f);
+-            float below = ledge * (Noise.unit(Math.floorMod(set - 1, sets), 5, seed) - .5f);
+-            return step * strong * ramp + below + (here - below) * Noise.smooth(0, sets * .0025f, within);
++            sets.at(u + .09f * bend.fbm(u, v), v + .09f * bend.fbm(v, u));
++            int   id = sets.id;
++            float x = sets.fromX * wide, y = sets.fromY * tall;
++            float dip = (((id & 255) / 255f) - .5f) * 1.1f;
++            float curve = (((id >>> 8 & 255) / 255f) - .5f) * 2.2f / wide;
++            float s = (y + dip * x + curve * x * x) / spacing;
++            // no two laminae as far apart, and none straight for long
++            s += 1.3f * Noise.gradient(.37f, v + (id & 15) / 16f, 1, canvas.cells(spacing * 2.3f), seed)
++                    + .5f * tear.fbm(u, v) + 1.6f * bend.fbm(u + .3f, v + .7f);
++            int   i = Noise.floor(s);
++            float t = s - i;
++            float strong = Math.max(0, Noise.fbm(u, v, patches, patches, 3, .55f, seed + 1) * 3f
++                    + Noise.unit(i, id & 1023, seed) - .25f);
++            float face = 5 * texel / spacing;
++            float ledge = Noise.smooth(0, face, t) * (1 - t) * (1 - t);
++            float inside = Noise.smooth(0, .09f, sets.border);
++            return inside * (step * Math.min(1.5f, strong) * ledge
++                    + 2.5f * step * ((id >>> 16 & 255) / 255f - .5f));
+         });
+-    }
+-}
++    }}
+diff --git a/src/Ross/Modules/stone/SlateRecipes.java b/src/Ross/Modules/stone/SlateRecipes.java
+index cbcdbc2..63af0bd 100644
+--- a/src/Ross/Modules/stone/SlateRecipes.java
++++ b/src/Ross/Modules/stone/SlateRecipes.java
+@@ -1,12 +1,13 @@
+ package Ross.Modules.stone;
+ 
+ import Ross.Modules.texture.Canvas;
++import Ross.Modules.texture.Cells;
+ import Ross.Modules.texture.Cracks;
+-import Ross.Modules.texture.Faults;
+ import Ross.Modules.texture.Fractal;
+ import Ross.Modules.texture.Grain;
+ import Ross.Modules.texture.Noise;
+ import Ross.Modules.texture.Steps;
++import Ross.Modules.texture.Strata;
+ import Ross.Modules.texture.Weathering;
+ 
+ /** Slates: smooth cleavage faces with scalloped steps, and from the side many thin ragged layers. */
+@@ -14,48 +15,26 @@ final class SlateRecipes {
+ 
+     private SlateRecipes() { }
+ 
+-    static final StoneRecipe BLUE = new StoneRecipe("Blue slate", false, true, true,
++    static final StoneRecipe CALM = new StoneRecipe("16", "Blue slate, calm", false, true, true,
+             canvas -> {
+-                Steps.scallops(canvas, .9f, .018f, -.02f);
+-                Steps.scallops(canvas, .55f, .013f, .04f);
+-                Steps.scallops(canvas, .3f, .006f, .14f);
++                Surfaces.lumps(canvas, .4f, .004f);
+                 skin(canvas, .12f);
+-                flecks(canvas, .55f);
++                flecks(canvas, .12f);
+             },
+-            canvas -> leaves(canvas, 38, .006f),
+             canvas -> {
+-                Surfaces.lumps(canvas, 4f, .1f);
+-                Steps.scallops(canvas, 5f, .035f, .0f);
+-                Steps.scallops(canvas, 2.2f, .024f, .06f);
+-                Steps.scallops(canvas, .9f, .016f, .1f);
+-                Surfaces.clouds(canvas, .14f);
+-            });
+-
+-    static final StoneRecipe RIVEN = new StoneRecipe("Riven slate", false, true, true,
+-            canvas -> {
+-                Steps.laminae(canvas, 5, .12f, .4f, .007f, .002f);
+-                Steps.scallops(canvas, .5f, .009f, .1f);
+-                Cracks cracks = new Cracks(canvas);
+-                cracks.branching(30, .12f, .0016f, .0016f, .35f, .12f);
+-                cracks.apply(-.2f);
+-                skin(canvas, .18f);
+-                flecks(canvas, .2f);
+-            },
+-            canvas -> {
+-                leaves(canvas, 21, .011f);
+-                Faults.cut(canvas, 700, .08f, .015f, .03f, .004f);
++                Surfaces.lumps(canvas, .3f, .006f);
++                Strata.lay(canvas, .24f, .008f, .7f, .03f);
++                skin(canvas, .16f);
+             },
+             canvas -> {
+-                Surfaces.lumps(canvas, 3f, .14f);
+-                Steps.laminae(canvas, 9, .24f, .45f, .045f, .012f);
+-                Steps.laminae(canvas, 29, .24f, .45f, .015f, .004f);
+-                Cracks cracks = new Cracks(canvas);
+-                cracks.branching(40, 2f, .01f, .012f, .35f, .12f);
+-                cracks.apply(-.12f);
+-                Surfaces.clouds(canvas, .14f);
++                Surfaces.lumps(canvas, 4f, .1f);
++                Strata.runs(canvas, 17, .38f, 11f, .08f);
++                veins(canvas);
++                rust(canvas);
++                Surfaces.clouds(canvas, .1f);
+             });
+ 
+-    static final StoneRecipe PHYLLITE = new StoneRecipe("Wrinkled phyllite", true, true, true,
++    static final StoneRecipe PHYLLITE = new StoneRecipe("18", "Wrinkled phyllite", true, true, true,
+             canvas -> wrinkled(canvas, 1f),
+             canvas -> {
+                 wrinkled(canvas, .5f);
+@@ -122,4 +101,31 @@ final class SlateRecipes {
+         skin(canvas, .2f);
+         flecks(canvas, .25f);
+     }
++
++    /** A few pale veins of quartz, wandering and branching, standing a little proud. */
++    private static void veins(Canvas canvas) {
++        Fractal wx = canvas.fractal(2.5f, .6), wy = canvas.fractal(2.5f, .6), where = canvas.fractal(5f, .5);
++        int     across = canvas.cells(5f);
++        Cells   cells = new Cells(across, across, canvas.next());
++        float   block = canvas.metres / across, stray = .5f / canvas.metres;
++        for (int y = 0, i = 0; y < canvas.texels; y++) {
++            float v = (y + .5f) / canvas.texels;
++            for (int x = 0; x < canvas.texels; x++, i++) {
++                float u = (x + .5f) / canvas.texels;
++                float strong = Noise.smooth(.08f, .24f, where.fbm(u, v) + .1f);
++                if (strong <= 0) continue;
++                cells.at(u + stray * wx.fbm(u, v), v + stray * wy.fbm(u, v));
++                float near = 1 - cells.border * block / (.09f * strong);
++                if (near <= 0) continue;
++                canvas.height[i] += .022f * Math.min(1, near * 2) * strong;
++                canvas.tone[i] += .5f * Math.min(1, near * 2) * strong;
++            }
++        }
++    }
++
++    /** Patches where iron has weathered out, darker than the stone. */
++    private static void rust(Canvas canvas) {
++        Fractal patch = canvas.fractal(1.8f, .66);
++        canvas.tint((u, v) -> -.28f * Noise.smooth(.14f, .36f, patch.fbm(u, v)));
++    }
+ }
+diff --git a/src/Ross/Modules/stone/StoneMaker.java b/src/Ross/Modules/stone/StoneMaker.java
+index d93a54f..2fbf196 100644
+--- a/src/Ross/Modules/stone/StoneMaker.java
++++ b/src/Ross/Modules/stone/StoneMaker.java
+@@ -14,7 +14,7 @@ public final class StoneMaker {
+      * To be raised whenever any recipe, or what they are built on, would give other bytes: textures that are kept on
+      * disk are told apart only by this, the stone's name, part, seed and size.
+      */
+-    public static final int VERSION = 1;
++    public static final int VERSION = 2;
+ 
+     private StoneMaker() { }
+ 
+diff --git a/src/Ross/Modules/stone/StoneRecipe.java b/src/Ross/Modules/stone/StoneRecipe.java
+index 7a1c919..8cb744e 100644
+--- a/src/Ross/Modules/stone/StoneRecipe.java
++++ b/src/Ross/Modules/stone/StoneRecipe.java
+@@ -6,6 +6,7 @@ import Ross.Modules.texture.Canvas;
+  * One kind of stone. It is seen as two textures laid on each other: a fine one for the grain of the surface, even all
+  * over so that its repeats are not noticed, and a large one for the breaks and beds.
+  *
++ * @param number   that it is known by, a letter after it for another try at the same; it stays when others go
+  * @param name     short, shown in the gallery
+  * @param fractal  whether true fractal noise is what it is built on
+  * @param dark     a slate, coloured as the stone of humid places
+@@ -14,7 +15,7 @@ import Ross.Modules.texture.Canvas;
+  * @param across   the fine face that cuts the beds, or null where stone looks the same both ways
+  * @param large    the breaks and beds, without any grain
+  */
+-public record StoneRecipe(String name, boolean fractal, boolean dark, boolean directed,
++public record StoneRecipe(String number, String name, boolean fractal, boolean dark, boolean directed,
+                           Surface detail, Surface across, Surface large) {
+ 
+     /** Metres that the fine textures cover and that the large one does; neither a whole number of the other. */
+diff --git a/src/Ross/Modules/stone/StoneRecipes.java b/src/Ross/Modules/stone/StoneRecipes.java
+index 4415d8d..d1e5e0e 100644
+--- a/src/Ross/Modules/stone/StoneRecipes.java
++++ b/src/Ross/Modules/stone/StoneRecipes.java
+@@ -2,7 +2,7 @@ package Ross.Modules.stone;
+ 
+ import java.util.List;
+ 
+-/** Every kind of stone there is, in the order of their numbers in the gallery. */
++/** Every kind of stone there is, in the order they stand in the gallery: the tries at one stone beside each other. */
+ public final class StoneRecipes {
+ 
+     private StoneRecipes() { }
+@@ -12,8 +12,9 @@ public final class StoneRecipes {
+             SandstoneRecipes.CROSS, SandstoneRecipes.SPALLED,
+             LimestoneRecipes.CHALK, LimestoneRecipes.GULLIED, LimestoneRecipes.FLAKED,
+             LimestoneRecipes.PITTED, LimestoneRecipes.RAINWORN,
+-            MassiveRecipes.LUMPY, MassiveRecipes.CRAG, MassiveRecipes.FAULTED,
+-            MassiveRecipes.CRAZED, MassiveRecipes.CONCHOID,
+-            SlateRecipes.BLUE, SlateRecipes.RIVEN, SlateRecipes.PHYLLITE,
+-            OtherRecipes.BASALT, OtherRecipes.GRANITE);
++            MassiveRecipes.CRAG,
++            MassiveRecipes.JOINTED, MassiveRecipes.STACKED, MassiveRecipes.SLABBED, MassiveRecipes.CRAZED,
++            MassiveRecipes.FLINT_BOLD, MassiveRecipes.FLINT_QUIET,
++            SlateRecipes.CALM, SlateRecipes.PHYLLITE,
++            OtherRecipes.GRANITE);
+ }
+diff --git a/src/Ross/Modules/texture/Blocks.java b/src/Ross/Modules/texture/Blocks.java
+new file mode 100644
+index 0000000..89385cf
+--- /dev/null
++++ b/src/Ross/Modules/texture/Blocks.java
+@@ -0,0 +1,70 @@
++package Ross.Modules.texture;
++
++/**
++ * Stone that has broken along its joints into whole blocks, each shifted a little against the next: large flat faces,
++ * raised and tilted each its own way, a sharp lip where one stands over its neighbour, and along the foot of some lips
++ * the rubble that has come away.
++ */
++public final class Blocks {
++
++    private Blocks() { }
++
++    /**
++     * @param across blocks across the tile, and {@code up} up it
++     * @param raise  how far blocks stand out from each other, metres
++     * @param lean   height a block gains over its own width, metres
++     * @param width  of the open joint, metres; 0 leaves the joints closed
++     * @param rubble width of the widest drift of rubble, metres
++     * @param stone  size of the pieces of rubble, metres
++     */
++    public static void shift(Canvas canvas, int across, int up, float raise, float lean, float width, float rubble,
++            float stone) {
++        float   block = canvas.metres / Math.max(across, up);
++        Cells   cells = new Cells(across, up, canvas.next());
++        Cells   pieces = new Cells(canvas.cells(Math.max(stone, .01f)), canvas.cells(Math.max(stone, .01f)),
++                canvas.next());
++        Fractal wx = canvas.fractal(block * .5f, .56), wy = canvas.fractal(block * .5f, .56);
++        Fractal gaps = canvas.fractal(block, .55), drifts = canvas.fractal(block * .8f, .6);
++        float   texel = canvas.metres / canvas.texels;
++        float   edge = 2.6f * texel / block;
++        float   stray = .09f * block / canvas.metres;
++        for (int ty = 0, i = 0; ty < canvas.texels; ty++) {
++            for (int tx = 0; tx < canvas.texels; tx++, i++) {
++                float u = (tx + .5f) / canvas.texels, v = (ty + .5f) / canvas.texels;
++                cells.at(u + stray * wx.fbm(u, v), v + stray * wy.fbm(u, v));
++                float mine = face(cells.id, cells.fromX, cells.fromY, raise, lean);
++                float other = face(cells.nextId, cells.nextX, cells.nextY, raise, lean);
++                float away = cells.border * block;
++                float z = (mine + other) / 2 + (mine - other) / 2 * Noise.smooth(0, edge, cells.border);
++
++                float open = Noise.smooth(-.16f, .1f, gaps.fbm(u, v));
++                float w = Math.max(width, 2 * texel) * (.6f + open);
++                if (width > 0 && away < w && open > .35f) {
++                    // never a shallow thread, which would break into dots
++                    float deep = (.5f + .5f * open) * (1 - away / w);
++                    z -= 1.8f * width * deep;
++                    canvas.tone[i] -= .06f * deep;
++                }
++                float drift = rubble * Math.max(0, 3.5f * drifts.fbm(u, v));
++                if (mine < other && away < drift) {
++                    pieces.at(u, v);
++                    if ((pieces.id & 7) < 5) {
++                        float lie = ((pieces.id >>> 8 & 255) / 255f - .5f) * pieces.fromX
++                                + ((pieces.id >>> 16 & 255) / 255f - .5f) * pieces.fromY;
++                        float own = (pieces.id >>> 3 & 31) / 31f;
++                        float size = stone * (.12f + .8f * own * own);
++                        // apart from each other, each a lump of its own
++                        z += size * Noise.smooth(.06f, .24f, pieces.border) * Math.max(0, 1.25f + 1.5f * lie - pieces.f1)
++                                * (1 - .5f * away / drift);
++                    }
++                }
++                canvas.height[i] += z;
++            }
++        }
++    }
++
++    private static float face(int id, float fromX, float fromY, float raise, float lean) {
++        return raise * ((id & 255) / 255f - .5f)
++                + lean * (((id >>> 8 & 255) / 255f - .5f) * 2 * fromX + ((id >>> 16 & 255) / 255f - .5f) * 2 * fromY);
++    }
++}
+diff --git a/src/Ross/Modules/texture/Cells.java b/src/Ross/Modules/texture/Cells.java
+index d3f7f07..8e7f672 100644
+--- a/src/Ross/Modules/texture/Cells.java
++++ b/src/Ross/Modules/texture/Cells.java
+@@ -12,6 +12,9 @@ public final class Cells {
+     public float f1, border;
+     /** A number of its own for the cell of the nearest point. */
+     public int   id;
++    /** The same of the next nearest point. */
++    public int   nextId;
++    public float nextX, nextY;
+     /** From the nearest point to the one asked about, in cells. */
+     public float fromX, fromY;
+ 
+@@ -34,49 +37,23 @@ public final class Cells {
+                 float d  = dx * dx + dy * dy;
+                 if (d < near) {
+                     next = near; mx = nx; my = ny;
++                    nextId = id;
+                     near = d;    nx = dx; ny = dy;
+                     id = h;
+                 } else if (d < next) {
+                     next = d;    mx = dx; my = dy;
++                    nextId = h;
+                 }
+             }
+         }
+         f1    = (float) Math.sqrt(near);
+         fromX = nx;
+         fromY = ny;
++        nextX = mx;
++        nextY = my;
+         // to the line half way between the two points, which keeps a crack along it the same width everywhere
+         float ax = nx - mx, ay = ny - my;
+         float apart = (float) Math.sqrt(ax * ax + ay * ay);
+         border = apart > 1e-6f ? (next - near) / (2 * apart) : 0;
+     }
+-
+-    /**
+-     * Broken faces: each point carries a tilted, slightly hollow face, and the lowest one counts. The surface has no
+-     * gaps, and where two faces meet there is a sharp arris.
+-     *
+-     * @param tilt  height that a face may gain or lose over one cell
+-     * @param level how far the faces differ in height
+-     * @param bowl  how hollow they are
+-     */
+-    public float faces(float u, float v, float tilt, float level, float bowl) {
+-        float x = u * px, y = v * py;
+-        int   ix = Noise.floor(x), iy = Noise.floor(y);
+-        float low = 1e9f;
+-        for (int j = iy - 1; j <= iy + 1; j++) {
+-            for (int i = ix - 1; i <= ix + 1; i++) {
+-                int   h  = Noise.hash(Math.floorMod(i, px), Math.floorMod(j, py), seed);
+-                float dx = x - i - (h & 0xFFFF) / 65536f;
+-                float dy = y - j - (h >>> 16) / 65536f;
+-                int   k  = h * 0x2545F491;
+-                float z  = level * ((k & 0x3FF) / 1023f - .5f)
+-                         + tilt * (dx * (((k >>> 10) & 0x3FF) / 511.5f - 1) + dy * (((k >>> 20) & 0x3FF) / 511.5f - 1))
+-                         + bowl * (dx * dx + dy * dy);
+-                if (z < low) {
+-                    low = z;
+-                    id  = h;
+-                }
+-            }
+-        }
+-        return low;
+-    }
+ }
+diff --git a/src/Ross/Modules/texture/Conchoids.java b/src/Ross/Modules/texture/Conchoids.java
+new file mode 100644
+index 0000000..9c44bbd
+--- /dev/null
++++ b/src/Ross/Modules/texture/Conchoids.java
+@@ -0,0 +1,167 @@
++package Ross.Modules.texture;
++
++import java.util.Arrays;
++
++/**
++ * Shell-shaped fracture, as flint breaks: smooth shallow bowls cut into one another. Nothing is stamped, the stone is
++ * the lowest of them all at every point, so what is left of a bowl ends where it meets another, in a thin sharp ridge
++ * that is never a circle. The ridges catch the light; inside a bowl faint ribs spread like ripples from the point where
++ * it was struck, and fine hackles run out towards its edges.
++ */
++public final class Conchoids {
++
++    private static final float TURN = (float) (2 * Math.PI);
++
++    private final Canvas  canvas;
++    private final int     n;
++    /** Bends every bowl alike, so that neighbours still meet cleanly. */
++    private final float[] bendX, bendY;
++    /** The lowest and next lowest surface at each texel, and their slopes. */
++    private final float[] low, lowX, lowY, under, underX, underY;
++    /** Of the bowl that is lowest: where it was struck, and its radius. */
++    private final float[] struckX, struckY, radius;
++    private final int     strength, hackles;
++    private final float   bendMost;
++
++    /**
++     * @param size  of the unevenness that bends the bowls, metres
++     * @param stray how far it moves them, metres
++     */
++    public Conchoids(Canvas canvas, float size, float stray) {
++        this.canvas = canvas;
++        this.n      = canvas.texels;
++        int all = n * n;
++        bendX  = new float[all];
++        bendY  = new float[all];
++        low    = new float[all];
++        lowX   = new float[all];
++        lowY   = new float[all];
++        under  = new float[all];
++        underX = new float[all];
++        underY = new float[all];
++        struckX = new float[all];
++        struckY = new float[all];
++        radius  = new float[all];
++        Fractal x = canvas.fractal(size, .52), y = canvas.fractal(size, .52);
++        float   most = 0;
++        for (int ty = 0, i = 0; ty < n; ty++) {
++            for (int tx = 0; tx < n; tx++, i++) {
++                bendX[i] = stray * 2 * x.fbm((tx + .5f) / n, (ty + .5f) / n);
++                bendY[i] = stray * 2 * y.fbm((tx + .5f) / n, (ty + .5f) / n);
++                most = Math.max(most, Math.max(Math.abs(bendX[i]), Math.abs(bendY[i])));
++            }
++        }
++        bendMost = 1.5f * most;
++        strength = canvas.next();
++        hackles  = canvas.next();
++    }
++
++    /** A radius between the two, many more small than large. */
++    private float between(float smallest, float largest) {
++        return 1 / (float) (1 / largest + canvas.random.nextDouble() * (1 / smallest - 1 / largest));
++    }
++
++    /** Bowls all over the canvas, the large ones first. */
++    public void field(int count, float largest, float smallest, float deep) {
++        for (int i = 0; i < count; i++) {
++            float r = between(smallest, largest);
++            bowl(canvas.range(0, canvas.metres), canvas.range(0, canvas.metres), r, deep * r, 0);
++        }
++    }
++
++    /** Groups of scars with sound stone between them; those of a group were struck from about the same side. */
++    public void knots(int knots, int each, float largest, float smallest, float deep) {
++        for (int k = 0; k < knots; k++) {
++            float x = canvas.range(0, canvas.metres), y = canvas.range(0, canvas.metres);
++            for (int i = 0; i < each; i++) {
++                float r = between(smallest, largest);
++                bowl(x + largest * (canvas.range(-.8f, .8f) + canvas.range(-.8f, .8f)),
++                        y + largest * (canvas.range(-.6f, .6f) + canvas.range(-.6f, .6f)), r, deep * r, 0);
++            }
++        }
++    }
++
++    private void bowl(float cx, float cy, float r, float deep, float level) {
++        float long_ = canvas.range(1f, 1.9f), turn = canvas.range(0, TURN);
++        float cos = (float) StrictMath.cos(turn), sin = (float) StrictMath.sin(turn);
++        float blow = canvas.range(0, TURN), off = r * canvas.range(.8f, 1.9f);
++        float hitX = cx + off * (float) StrictMath.cos(blow), hitY = cy + off * (float) StrictMath.sin(blow);
++        float k = deep / (r * r);
++        canvas.around(cx, cy, r * long_ * 1.1f + bendMost, (i, dx, dy) -> {
++            float x = dx + bendX[i], y = dy + bendY[i];
++            float along = (x * cos + y * sin) / long_, across = y * cos - x * sin;
++            float z = level - deep + k * (along * along + across * across);
++            if (z >= under[i]) return;
++            float gx = 2 * k * (along / long_ * cos - across * sin);
++            float gy = 2 * k * (along / long_ * sin + across * cos);
++            if (z < low[i]) {
++                under[i]  = low[i];
++                underX[i] = lowX[i];
++                underY[i] = lowY[i];
++                low[i]    = z;
++                lowX[i]   = gx;
++                lowY[i]   = gy;
++                struckX[i] = hitX;
++                struckY[i] = hitY;
++                radius[i]  = r;
++            } else {
++                under[i]  = z;
++                underX[i] = gx;
++                underY[i] = gy;
++            }
++        });
++    }
++
++    /**
++     * Lays the fracture into the canvas.
++     *
++     * @param lip   height of the thin raised line on a ridge, metres
++     * @param width of that line, metres
++     * @param pale  how much lighter the material of it is
++     * @param ribs  steepness of the ripples, 0 for none; {@code hackle} likewise for the fine lines near the edges
++     */
++    public void apply(float lip, float width, float pale, float ribs, float hackle) {
++        float texel = canvas.metres / n, metres = canvas.metres;
++        int   cells = canvas.cells(.7f);
++        for (int ty = 0, i = 0; ty < n; ty++) {
++            for (int tx = 0; tx < n; tx++, i++) {
++                float z = low[i];
++                float r = radius[i];
++                float ex = lowX[i] - underX[i], ey = lowY[i] - underY[i];
++                float steep = (float) Math.sqrt(ex * ex + ey * ey);
++                float ridge = steep > 1e-4f ? (under[i] - low[i]) / steep : 1e9f;
++                if (ridge < width && r > 0) {
++                    float u = (tx + .5f) / n, v = (ty + .5f) / n;
++                    float strong = Noise.smooth(.02f, .12f, steep) * Math.max(0, Math.min(1,
++                            .75f + 2.5f * Noise.fbm(u, v, cells, cells, 3, .55f, strength)));
++                    float line = (1 - ridge / width) * strong;
++                    z += lip * line;
++                    canvas.tone[i] += pale * line;
++                }
++                if (r > 0) {
++                    // the shortest way round the tile to the point of the blow
++                    float x = (tx + .5f) * texel + bendX[i] - struckX[i];
++                    float y = (ty + .5f) * texel + bendY[i] - struckY[i];
++                    x -= metres * Math.round(x / metres);
++                    y -= metres * Math.round(y / metres);
++                    float s = (float) Math.sqrt(x * x + y * y) + 1e-4f;
++                    float fade = Math.max(0, 1 - s / (3.2f * r));
++                    // ripples that open out as they go
++                    float waves = 9, length = 2 * (float) Math.sqrt(s * r) / waves;
++                    if (length > 4 * texel) {
++                        float high = ribs * length / TURN;
++                        z += high * fade * fade * (float) StrictMath.sin(TURN * waves * Math.sqrt(s / r));
++                    }
++                    float rim = 1 - Noise.smooth(0, .3f * r, ridge);
++                    if (hackle > 0 && rim > 0) {
++                        int   many = Math.max(8, Math.min(512, Math.round(r / texel * 1.3f)));
++                        float turn = (float) StrictMath.atan2(y, x) / TURN + .5f;
++                        float line = 1 - 2.2f * Math.abs(Noise.gradient(turn, .37f, many, 1, hackles));
++                        z += hackle * 4 * texel * rim * Math.max(0, line) * Math.max(0, line);
++                    }
++                }
++                canvas.height[i] += z;
++            }
++        }
++    }
++}
+diff --git a/src/Ross/Modules/texture/Faults.java b/src/Ross/Modules/texture/Faults.java
+deleted file mode 100644
+index d7a9048..0000000
+--- a/src/Ross/Modules/texture/Faults.java
++++ /dev/null
+@@ -1,45 +0,0 @@
+-package Ross.Modules.texture;
+-
+-/**
+- * Breaks a canvas as rock is broken: hundreds of straight cuts, each raising one side of itself a little and the other
+- * sinking, long ones few and short ones many. A cut fades out towards its ends and away from itself.
+- */
+-public final class Faults {
+-
+-    private Faults() { }
+-
+-    /**
+-     * @param longest metres, half the length of the longest cut
+-     * @param step    height of a step for each metre of half length
+-     * @param ragged  how far the lines stray, metres
+-     */
+-    public static void cut(Canvas canvas, int count, float longest, float shortest, float step, float ragged) {
+-        Fractal strayX = canvas.fractal(.18f, .62), strayY = canvas.fractal(.18f, .62);
+-        int     n = canvas.texels;
+-        float[] ox = new float[n * n], oy = new float[n * n];
+-        for (int y = 0, i = 0; y < n; y++) {
+-            for (int x = 0; x < n; x++, i++) {
+-                ox[i] = ragged * 3 * strayX.fbm((x + .5f) / n, (y + .5f) / n);
+-                oy[i] = ragged * 3 * strayY.fbm((x + .5f) / n, (y + .5f) / n);
+-            }
+-        }
+-        float[] rise = new float[n * n];
+-        float   main = canvas.range(0, 3.14f);
+-        for (int k = 0; k < count; k++) {
+-            float cx = canvas.range(0, canvas.metres), cy = canvas.range(0, canvas.metres);
+-            // a power law of lengths: as many times more cuts as they are shorter
+-            float r = 1 / (float) (1 / longest + canvas.random.nextDouble() * (1 / shortest - 1 / longest));
+-            float a = main + (canvas.random.nextBoolean() ? 0 : 1.9f) + canvas.range(-.7f, .7f);
+-            float nx = (float) StrictMath.cos(a), ny = (float) StrictMath.sin(a);
+-            float high = step * r * canvas.range(.4f, 1.3f) * (canvas.random.nextBoolean() ? 1 : -1);
+-            canvas.around(cx, cy, r, (i, dx, dy) -> {
+-                float across = (dx + ox[i]) * nx + (dy + oy[i]) * ny;
+-                float far = (dx * dx + dy * dy) / (r * r);
+-                float side = across > 0 ? 1 : -1;
+-                float away = Math.abs(across) / r;
+-                rise[i] += high * side * (1 - far) * (1 - far) * Math.max(0, 1 - away * 1.6f);
+-            });
+-        }
+-        for (int i = 0; i < rise.length; i++) canvas.height[i] += rise[i];
+-    }
+-}
+diff --git a/src/Ross/Modules/texture/Steps.java b/src/Ross/Modules/texture/Steps.java
+index 682d6f6..0ff5fa0 100644
+--- a/src/Ross/Modules/texture/Steps.java
++++ b/src/Ross/Modules/texture/Steps.java
+@@ -71,29 +71,6 @@ public final class Steps {
+         });
+     }
+ 
+-    /**
+-     * Steps whose edges run in a chain of small curves, as a cleaved stone breaks: broad smooth plates lying one on
+-     * another.
+-     *
+-     * @param size of the plates, metres
+-     * @param high of the step, metres
+-     * @param from the value of the noise, -1 to 1, above which there is a plate
+-     */
+-    public static void scallops(Canvas canvas, float size, float high, float from) {
+-        Fractal shape = canvas.fractal(size, .42);
+-        Fractal fade  = canvas.fractal(size * 1.3f, .5);
+-        Cells   bite  = new Cells(canvas.cells(size / 9), canvas.cells(size / 9), canvas.next());
+-        float   edge  = EDGE * canvas.metres / size * 1.3f;
+-        canvas.add((u, v) -> {
+-            bite.at(u, v);
+-            float n = shape.fbm(u, v) + .11f * (bite.f1 - .5f);
+-            float runs = Noise.smooth(-.2f, .15f, fade.fbm(u, v));
+-            // the plate lifts a little towards its edge
+-            float lift = 1 - .5f * Noise.smooth(from, from + .25f, n);
+-            return high * runs * lift * Noise.smooth(from, from + edge, n);
+-        });
+-    }
+-
+     /**
+      * Terraces on a fractal height, at three scales one inside the other, each with a ragged fractal edge: steps of
+      * steps, as where a bedded stone has spalled again and again.
+diff --git a/src/Ross/Modules/texture/Strata.java b/src/Ross/Modules/texture/Strata.java
+new file mode 100644
+index 0000000..3f8f894
+--- /dev/null
++++ b/src/Ross/Modules/texture/Strata.java
+@@ -0,0 +1,111 @@
++package Ross.Modules.texture;
++
++/**
++ * Edges of layers as they stand out of broken stone: each strong for a stretch, dying out and torn, so that no line
++ * runs all the way across and no two are alike.
++ */
++public final class Strata {
++
++    private Strata() { }
++
++    /**
++     * Level layers of very unequal thickness, a thick one and then a packet of thin ones, wedging out against each
++     * other.
++     *
++     * @param thick   metres of a thick layer
++     * @param high    metres that the edge of a thick layer stands out
++     * @param stretch metres over which an edge lasts, about
++     * @param waver   metres that an edge strays up and down
++     */
++    public static void lay(Canvas canvas, float thick, float high, float stretch, float waver) {
++        int     n = canvas.texels;
++        float   texel = canvas.metres / n;
++        Fractal tear = canvas.fractal(thick * 1.2f, .66);
++        int     common = canvas.next(), own = canvas.next(), runs = canvas.next();
++        int     broad = canvas.cells(canvas.metres * .4f);
++        float   y = 0;
++        int     thin = 0;
++        for (int k = 0; y < canvas.metres; k++) {
++            float thickness;
++            if (thin > 0) {
++                thin--;
++                thickness = thick * canvas.range(.1f, .3f);
++            } else {
++                thickness = thick * canvas.range(.55f, 2.2f);
++                if (canvas.random.nextInt(2) == 0) thin = 2 + canvas.random.nextInt(4);
++            }
++            y += thickness;
++            float strength = high * canvas.range(.3f, 1.5f) * (float) Math.sqrt(Math.min(1, thickness / thick));
++            // mostly the upper layer stands out, its foot turned from a high sun
++            boolean under = canvas.random.nextInt(6) == 0;
++            float reach = Math.min(thickness * 1.3f, thick);
++            int   cells = canvas.cells(stretch * canvas.range(.6f, 1.6f));
++            int   wobble = canvas.cells(stretch * 2.5f);
++            float row = (k * .3819f) % 1f;
++            for (int x = 0; x < n; x++) {
++                float u = (x + .5f) / n;
++                float strong = strength * Noise.smooth(-.02f, .26f, Noise.fbm(u, row, cells, 64, 3, .55f, runs));
++                if (strong <= 0) continue;
++                float soft = y + waver * (2 * Noise.fbm(u, y / canvas.metres, broad, broad, 3, .5f, common)
++                        + Noise.gradient(u, row, wobble, 64, own));
++                float line = soft + thick * .25f * tear.fbm(u, y / canvas.metres);
++                edge(canvas, x, line, soft, under ? -1 : 1, reach, strong, texel);
++            }
++        }
++    }
++
++    /**
++     * Long torn steps that all run one way, each with a beginning and an end.
++     *
++     * @param count   of steps
++     * @param slope   rise of their direction to a metre
++     * @param longest metres, at most the width of the tile
++     * @param high    metres of the highest, about
++     */
++    public static void runs(Canvas canvas, int count, float slope, float longest, float high) {
++        int     n = canvas.texels;
++        float   texel = canvas.metres / n;
++        Fractal tear = canvas.fractal(.7f, .64);
++        int     waver = canvas.next(), jags = canvas.next();
++        int     wide = canvas.cells(3.5f), small = canvas.cells(.45f);
++        for (int k = 0; k < count; k++) {
++            float from = canvas.range(0, canvas.metres);
++            float start = (k + canvas.range(0, 1)) / count * canvas.metres;
++            float length = longest * canvas.range(.35f, 1f);
++            float rise = slope + canvas.range(-.08f, .08f);
++            float strength = high * canvas.range(.15f, 1.5f);
++            // some face the other way, and catch the light
++            int   side = canvas.random.nextInt(3) == 0 ? -1 : 1;
++            float reach = canvas.range(.3f, 1.2f);
++            float row = (k * .3819f) % 1f;
++            int   first = Noise.floor(from / texel), steps = (int) (length / texel);
++            for (int i = 0; i < steps; i++) {
++                int   x = Math.floorMod(first + i, n);
++                float u = (x + .5f) / n, along = i * texel;
++                float soft = start + rise * along + .7f * Noise.fbm(u, row, wide, 64, 3, .55f, waver);
++                float line = soft + .28f * tear.fbm(u, row)
++                        // torn out in small curves, as cleaved stone breaks
++                        + .11f * Math.abs(Noise.gradient(u, row, small, 64, jags));
++                float ends = Noise.smooth(0, .25f, along / length) * Noise.smooth(0, .25f, 1 - along / length);
++                edge(canvas, x, line, soft, side, reach, strength * ends, texel);
++            }
++        }
++    }
++
++    /**
++     * One column of a step: a sharp face on the torn line, and behind it a shelf that runs out from the {@code soft}
++     * one, which does not follow the tears, or each column would leave its streak. {@code side} 1 is above the line.
++     */
++    private static void edge(Canvas canvas, int x, float line, float soft, int side, float reach, float high,
++            float texel) {
++        float face = 2.2f * texel;
++        int   from = Noise.floor((side < 0 ? Math.min(line, soft) - reach : line - face) / texel);
++        int   to = Noise.floor((side < 0 ? line + face : Math.max(line, soft) + reach) / texel);
++        for (int y = from; y <= to; y++) {
++            float d = ((y + .5f) * texel - line) * side;
++            float left = 1 - Math.max(0, ((y + .5f) * texel - soft) * side) / reach;
++            float stands = Noise.smooth(-face, 0, d) * (left > 0 ? left * left : 0);
++            canvas.height[canvas.index(x, y)] += high * stands;
++        }
++    }
++}

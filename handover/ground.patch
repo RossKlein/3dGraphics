@@ -1,0 +1,2354 @@
+diff --git a/res/shaders/common/ground.glsl b/res/shaders/common/ground.glsl
+index 8a4e0c9..9ca0f5e 100644
+--- a/res/shaders/common/ground.glsl
++++ b/res/shaders/common/ground.glsl
+@@ -31,11 +31,12 @@ const int GROUND_TYPES = 16;    // room for more than there are
+ 
+ layout(std140, binding = 3) uniform GroundKinds {
+     vec4 uColours[GROUND_TYPES];     // rgb, w: share of the second colour
+-    vec4 uSeconds[GROUND_TYPES];     // rgb, w: size of the pieces
+-    vec4 uLooks[GROUND_TYPES];       // x: relief, y: style, z: 1 if loose
++    vec4 uSeconds[GROUND_TYPES];     // rgb
++    vec4 uLooks[GROUND_TYPES];       // x: layer of its texture, y: style, z: 1 if loose
+     vec4 uShingleDamp;               // rgb, w: which kind is shingle
+     vec4 uShingleDampSecond;         // rgb
+-    vec4 uClimate;                   // x: dampness up to which stone is the dry kind, y: from which it is slate
++    vec4 uClimate;                   // x: dampness up to which stone is the dry kind, y: from which it is slate,
++                                     // z: layer of the texture of slate shingle
+ };
+ 
+ struct Ground {
+diff --git a/res/shaders/common/soil.glsl b/res/shaders/common/soil.glsl
+index ae202d0..db3727d 100644
+--- a/res/shaders/common/soil.glsl
++++ b/res/shaders/common/soil.glsl
+@@ -1,9 +1,9 @@
+-// The ground between the rocks, worked out for every pixel: which kind of ground it is, and the flecks, ripples or
+-// pebbles of that kind.  Needs common/ground.glsl, which holds the table of kinds.
++// The ground between the rocks, worked out for every pixel: which kind of ground it is, and that kind's texture there.
++// Needs common/ground.glsl, which holds the table of kinds.
+ //
+-// Everything is a function of the place in the world.  All of it is noise, thresholded so that pieces have edges, and
+-// each size of noise is left out once a pixel cannot see it, leaving its share of each colour, so that the colour of a
+-// stretch of ground is the same from any distance.  Nothing is shaded here: the relief only tilts the normal.
++// Where two kinds meet, the higher thing of the two textures wins, so that blades and stones reach over the sand, and
++// noise moves the borders about.  From far off both turn into blends of the kinds' mean colours, which are what the
++// textures' coarsest mip levels hold.  Nothing is shaded here: the slopes only tilt the normal.
+ 
+ struct Soil {
+     vec3 colour;    // gamma-encoded, as it is in the light
+@@ -12,283 +12,100 @@ struct Soil {
+ 
+ // A point of the drawn ground.
+ struct SoilPlace {
+-    int   ring;
+-    vec2  cell;     // in the ring's cells, fractions and all
+-    ivec2 anchor;   // whole stretches of 4096 m
+-    vec2  local;    // metres from the anchor, small enough to be exact
++    int  ring;
++    vec2 cell;      // in the ring's cells, fractions and all
++    vec2 local;     // metres, from a multiple of 4096 m: small enough to be exact
+ };
+ 
+ SoilPlace soilPlace(int ring, vec2 cell) {
+     int   spacing = int(uRings[ring].z);
+     ivec2 origin  = uRingOrigins[ring].xy * spacing;
+-    ivec2 anchor  = origin >> 12;
+-    return SoilPlace(ring, cell, anchor, vec2(origin - (anchor << 12)) + cell * float(spacing));
++    return SoilPlace(ring, cell, vec2(origin & 4095) + cell * float(spacing));
+ }
+ 
++// One layer for each kind, the same numbers in both.
++layout(binding = 2) uniform sampler2DArray soilColours;    // rgb: unshaded colour, a: height
++layout(binding = 3) uniform sampler2DArray soilSlopes;     // RG: slope towards +x and +z
++layout(binding = 4) uniform sampler2D soilNoiseMap;        // four unlike noises around .5
++
+ // ---- Strength --------------------------------------------------------
+ 
+-const vec2  WARP        = vec2(3.4, 2.4);        // metres that borders between kinds wander, broad and fine
+-const float BORDER      = 3.0;               // how much noise counts against the nearness of a kind
+-const vec2  FAR         = vec2(0.35, 1.2);   // metres to a pixel over which borders turn into blended mean colours
+-const float PATCHES     = 0.6;               // of a kind's share: how much more or less of it a patch has
+-const float BARE        = 0.3;               // of a kind's share: taken by patches that are all but the second colour
+-const float BARE_SHARE  = 0.9;               // of the second colour in those
+-const float SAND_PATCH  = 0.18;              // of the second colour: how much broad patches of sand differ
+-const float BLADES      = 0.13;              // how much lighter and darker one blade or leaf is than the next
+-const vec3  SHELL       = vec3(0.98, 0.95, 0.86);
+-const float SHELL_SHARE = 0.02;
+-const float PEBBLE_TONE  = 0.07;              // how much one stone is lighter or darker than the next
++// Every size that something repeats after goes a whole number of times into 4096 m.
++const float TILE        = 2.0;              // metres that a texture covers
++const mat2  TURN        = mat2(0.6, 0.8, -0.8, 0.6);
++// The second reading of a texture, turned by the same and laid out 2.6 m wide: whole waves in 4096 m each way.
++const mat2  TURNED      = mat2(945.0, 1260.0, -1260.0, 945.0) / 4096.0;
++const float PICK_BAND   = 0.04;             // of the noise: where both readings are looked at
++const float MAX_SLOPE   = 2.0;              // as the slopes are stored
++
++const float NEAR_NOISE  = 16.0;             // metres that the noise covers for borders
++const float BROAD_NOISE = 128.0;            // and for patches
++const float WARP        = 5.0;              // metres that borders between kinds wander
++const float REACH       = 0.8;              // how much the height in a texture counts against the nearness of a kind
++const vec2  FAR         = vec2(0.35, 1.2);  // metres to a pixel over which borders turn into blended mean colours
++const float PATCHES     = 0.6;              // of a kind's share: how much more or less of its second colour a patch has
++const float BARE        = 0.3;              // of the second colour: added where the ground is bare
++const float SAND_PATCH  = 0.18;             // of the second colour: how much broad patches of sand differ
+ 
+ // ---- Noise ------------------------------------------------------------
+ 
+-// Random numbers from the integer hash, made once: 256 by 256, repeating, four to a texel.
+-layout(binding = 2) uniform sampler2D soilLattice;
+-
+-// Cells of noise to 4096 m for cells about this big: a whole number, so that they run on across anchors.
+-int soilCells(float size) {
+-    return int(4096.0 / size + 0.5);
+-}
+-
+-// The cell of the lattice that a place is in, and where in it.  The number of the cell is exact.
+-ivec2 soilCell(SoilPlace at, vec2 warp, float size, float shift, out vec2 within) {
+-    int  cells = soilCells(size);
+-    vec2 q     = (at.local + warp) * (float(cells) / 4096.0) - shift;
+-    vec2 low   = floor(q);
+-    within = q - low;
+-    return ivec2(low) + at.anchor * cells;
+-}
+-
+-// The four random numbers of one cell.  Each use has a salt, which takes it elsewhere in the lattice.
+-vec4 soilRandom(ivec2 cell, int salt) {
+-    return texelFetch(soilLattice, (cell + salt * ivec2(37, 91)) & 255, 0);
+-}
+-
+-// Value noise in x, in 0 to 1, and its rise per cell in yz.  One fetch gets the four corners.
+-vec3 soilNoise(SoilPlace at, vec2 warp, float size, int salt) {
+-    vec2  f;
+-    ivec2 i    = soilCell(at, warp, size, 0.0, f);
+-    vec4  four = textureGather(soilLattice, vec2(((i + salt * ivec2(37, 91)) & 255) + 1) / 256.0, 0);
+-    float a    = four.w, b = four.z, c = four.x, d = four.y;
+-    vec2  u    = f * f * (3.0 - 2.0 * f);
+-    vec2  du   = 6.0 * f * (1.0 - f);
+-    float k    = a - b - c + d;
+-    return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y,
+-                du * vec2(b - a + k * u.y, c - a + k * u.x));
+-}
+-
+-// Four noises at once, for where the smoothness of the filter is good enough.
+-vec4 soilFour(SoilPlace at, float size, int salt) {
+-    vec2  f;
+-    ivec2 i = soilCell(at, vec2(0.0), size, 0.0, f);
+-    vec2  u = f * f * (3.0 - 2.0 * f);
+-    return textureLod(soilLattice, (vec2((i + salt * ivec2(37, 91)) & 255) + 0.5 + u) / 256.0, 0.0);
+-}
+-
+-// How much of noise of this size a pixel can still see.
+-float soilVisible(float size, float footprint) {
+-    return 1.0 - smoothstep(0.5 * size, 1.5 * size, footprint);
+-}
+-
+-// Where a sum of noises, scaled to a steady spread, has to be cut for this share of the ground to lie above.
+-float soilCut(float share) {
+-    share = clamp(share, 0.001, 0.999);
+-    return 0.5 + 0.275 * log((1.0 - share) / share);
+-}
+-
+-// What the larger sizes of noise say of a place, the same for every kind, so that patches run on across borders.
+-struct Growth {
+-    float rich;     // -1 to 1: less or more of the second colour
+-    float bare;     // above the kind's cut, there is nothing but the second colour
+-    float seen;     // how much of the bare patches a pixel can see
+-};
+-
+-Growth soilGrowth(SoilPlace at, float footprint) {
+-    const vec3 SIZES = vec3(13.0, 4.0, 1.15), RICH = vec3(0.45, 0.35, 0.25), OPEN = vec3(0.25, 0.5, 0.3);
+-    vec2 sum = vec2(0.0), square = vec2(0.0);
+-    for (int i = 0; i < 3; i++) {
+-        float shown = soilVisible(SIZES[i], footprint);
+-        if (shown <= 0.0) continue;
+-        vec2 w = vec2(RICH[i], OPEN[i]) * shown;
+-        sum    += w * (soilFour(at, SIZES[i], 20 + i).rg - 0.5);
+-        square += w * w;
+-    }
+-    // the spread stays the same as the finer sizes drop out
+-    vec2 both = 0.5 + 2.0 * sum / max(sqrt(square), 0.1);
+-    return Growth(clamp(2.5 * (both.x - 0.5), -1.0, 1.0), both.y, soilVisible(SIZES.y, footprint));
+-}
+-
+-// The share of a kind's second colour around a place, bare patches and all.
+-float soilShare(float share, Growth growth) {
+-    return share + PATCHES * min(share, 1.0 - share) * growth.rich;
++// The noises at a place, with the noise covering this many metres; evened out as far as a pixel cannot see them.
++vec4 soilNoiseAt(vec2 local, float metres, float footprint) {
++    return textureLod(soilNoiseMap, local / metres, log2(max(footprint / metres, 1e-6) * 256.0));
+ }
+ 
+ // ---- One kind of ground -----------------------------------------------
+ 
+-// Patches of the second colour among the first, with hard edges.  Returns how much of the second colour is at the
+-// place, which is share on average.  slope is that of the larger noise.
+-float soilMask(SoilPlace at, float size, float share, float footprint, out vec2 slope) {
+-    slope = vec2(0.0);
+-    float seen = 1.0 - smoothstep(0.5 * size, 1.5 * size, footprint);
+-    if (seen <= 0.0) return share;
+-
+-    vec3  n     = soilNoise(at, vec2(0.0), size, 40);
+-    float value = 0.5 + 2.0 * (n.x - 0.5);
+-    float edge  = 0.25 * footprint / size + 0.01;
+-    float cut   = soilCut(share);
+-    slope = n.yz * seen;
+-    return mix(share, smoothstep(cut - edge, cut + edge, value), seen);
+-}
+-
+-// Blades and leaves: short strokes lying every way, each of one colour, over what is already there.
+-vec3 soilStrokes(SoilPlace at, float size, float share, vec3 first, vec3 second, vec3 under, int salt, float shift,
+-                 float footprint) {
+-    vec2  f;
+-    ivec2 i     = soilCell(at, vec2(0.0), size, shift, f);
+-    float edge  = footprint / size;
+-    float best  = 0.0;
+-    vec3  found = under;
+-    for (int k = 0; k < 4; k++) {
+-        ivec2 o   = ivec2(k & 1, k >> 1);
+-        vec4  r   = soilRandom(i + o, salt);
+-        vec4  r2  = r.wzyx * 7.31;
+-        vec2  d   = f - vec2(o) - 0.6 * (r.xy - 0.5);
+-        vec2  way = normalize(fract(r2.xy) - 0.5 + 0.001);
+-        // within a narrow ellipse, so long as it is wide enough to be seen
+-        float out_ = length(vec2(dot(d, way) / 0.72, dot(d, vec2(-way.y, way.x)) / 0.22));
+-        float in_  = 1.0 - smoothstep(1.0 - 3.0 * edge, 1.0 + 3.0 * edge, out_);
+-        float lies = in_ * (0.5 + 0.5 * r.z);    // which lies on top
+-        if (lies > best) {
+-            best = lies;
+-            float tone = 1.0 + (r.w > 0.5 ? BLADES : -BLADES);
+-            found = mix(under, (r.z < share ? second : first) * tone, in_);
+-        }
+-    }
+-    return found;
+-}
+-
+-// Growth: patches of two colours, with blades and leaves of both lying on them close by.
+-vec3 soilGrown(SoilPlace at, float size, float share, vec3 first, vec3 second, float footprint, out vec2 slope) {
+-    vec3  colour = mix(first, second, soilMask(at, 0.4 * size, share, footprint, slope));
+-    float stroke = 0.2 * size;
+-    float seen   = 1.0 - smoothstep(0.25 * stroke, 0.7 * stroke, footprint);
+-    if (seen > 0.0) {
+-        vec3 blades = soilStrokes(at, stroke, share, first, second, colour, 42, 0.5, footprint);
+-        colour      = mix(colour, blades, seen);
+-    }
+-    return colour;
+-}
+-
+-// The stones of one size that lie at a place: rounded, longer one way than the other, each of one tone.  Puts them on
+-// what is under them.
+-void soilStones(SoilPlace at, float size, vec2 radius, float presence, vec3 first, vec3 second, int salt,
+-                float footprint, inout vec3 colour, inout vec2 slope) {
+-    vec2  f;
+-    ivec2 i    = soilCell(at, vec2(0.0), size, 0.5, f);
+-    float edge = 0.6 * footprint / size;
+-    float best = 0.0;
+-    for (int k = 0; k < 4; k++) {
+-        ivec2 o = ivec2(k & 1, k >> 1);
+-        vec4  r = soilRandom(i + o, salt);
+-        if (r.z > presence) continue;
+-        vec4  r2  = fract(r.wzyx * 7.31);
+-        vec2  way = normalize(r2.xy - 0.5 + 0.001);
+-        vec2  d   = f - vec2(o) - 0.6 * (r.xy - 0.5);
+-        vec2  e   = vec2(dot(d, way) * 0.8, dot(d, vec2(-way.y, way.x)) * 1.25);
+-        float rad = mix(radius.x, radius.y, r.w * r.w);
+-        float far = length(e) / rad;
+-        float in_ = 1.0 - smoothstep(1.0 - edge / rad, 1.0 + edge / rad, far);
+-        float high = in_ * rad * (1.2 - min(far * far, 1.0));    // which lies on top
+-        if (high > best) {
+-            best = high;
+-            // a few are of the other colour, and every one a little its own
+-            vec3 stone = mix(first, second, r2.z < 0.2 ? 0.75 : 0.0) * (1.0 + PEBBLE_TONE * (2.0 * r2.w - 1.0));
+-            colour = mix(colour, stone, in_);
+-            // domed, so that the light rounds it
+-            vec2 up = e * vec2(0.8, 1.25) / rad;
+-            slope = mix(slope, (way * up.x + vec2(-way.y, way.x) * up.y) * (0.5 + far * far) * 1.4, in_);
+-        }
+-    }
+-}
+-
+-// Loose stones of mixed sizes on finer grit.
+-vec3 soilPebbles(SoilPlace at, float size, float share, vec3 first, vec3 second, float footprint, out vec2 slope) {
+-    slope = vec2(0.0);
+-    vec3  mean = mix(first, second, share);
+-    float seen = 1.0 - smoothstep(0.35 * size, 1.1 * size, footprint);
+-    if (seen <= 0.0) return mean;
+-
+-    // the grit is as much darker than the whole as the stones are lighter
+-    vec3  colour = mix(first, second, clamp(1.45 * share, 0.0, 1.0));
+-    float grit   = soilVisible(0.16 * size, footprint);
+-    if (grit > 0.0) {
+-        float n = soilNoise(at, vec2(0.0), 0.16 * size, 51).x;
+-        float e = 0.02 + 2.0 * footprint / size;
+-        colour *= 1.0 + 0.11 * grit * (2.0 * smoothstep(0.5 - e, 0.5 + e, n) - 1.0);
+-    }
+-    soilStones(at, 0.7 * size, vec2(0.2, 0.6), 0.75, first, second, 52, footprint, colour, slope);
+-    soilStones(at, 2.1 * size, vec2(0.2, 0.33), 0.3, first, second, 53, footprint, colour, slope);
+-    slope *= seen;
+-    return mix(mean, colour, seen);
++// The colour of a kind from too far off to tell its pieces apart.
++vec3 soilMean(int type, float damp) {
++    vec3 first, second;
++    groundColours(type, damp, first, second);
++    return mix(first, second, uColours[type].w);
+ }
+ 
+-// Ripples in sand, grains of its second colour, and bits of shell.
+-vec3 soilRipples(SoilPlace at, float size, float share, vec3 first, vec3 second, float footprint, out vec2 slope) {
+-    vec2  grain;
+-    float mask   = soilMask(at, 0.2 * size, share, footprint, grain);
+-    vec3  colour = mix(first, second, mask);
+-    float shells = soilVisible(0.05, footprint);
+-    if (shells > 0.0) {
+-        float bit = smoothstep(0.84, 0.87, soilNoise(at, vec2(0.0), 0.05, 61).x);
+-        colour = mix(colour, SHELL, shells * (bit - SHELL_SHARE));
++// How broad patches change a kind's colour: more or less of its second colour, and bare spots that are mostly that.
++vec3 soilPatches(int type, float damp, vec4 broad, float ragged) {
++    vec3 first, second;
++    groundColours(type, damp, first, second);
++    float share = uColours[type].w;
++    float rich  = clamp(4.0 * (broad.r - 0.5), -1.0, 1.0);
++    float more  = uLooks[type].y == 1.0
++                ? SAND_PATCH * rich
++                : PATCHES * min(share, 1.0 - share) * rich
++                  + BARE * smoothstep(0.66, 0.73, broad.g + 0.2 * (ragged - 0.5));
++    return (second - first) * more;
++}
++
++// The layer of a kind.  Shingle has two, of which noise picks one, the more often slate the damper it is.
++int soilLayer(int type, float damp, float pick) {
++    if (type == int(uShingleDamp.w) && smoothstep(uClimate.x, uClimate.y, damp) > smoothstep(0.3, 0.7, pick)) {
++        return int(uClimate.z);
+     }
+-    slope = vec2(0.0);
+-    float seen = soilVisible(0.5 * size, footprint);
+-    if (seen > 0.0) {
+-        // Whole waves in 4096 m each way, so that they run on across anchors
+-        vec2  waves = round(vec2(0.92, 0.39) * (4096.0 / size));
+-        float bend  = soilNoise(at, vec2(0.0), 1.9, 62).x;
+-        float phase = fract(dot(at.local, waves / 4096.0) + 1.6 * bend);
+-        // A long gentle side and a short steep one
+-        float rise  = smoothstep(0.0, 0.15, phase) - smoothstep(0.62, 0.77, phase);
+-        // Here and there only: all over, they look like corrugated iron
+-        float some  = smoothstep(0.4, 0.7, soilNoise(at, vec2(0.0), 6.0, 63).x);
+-        slope = normalize(waves) * (2.2 * rise - 1.3) * some * seen;
++    return int(uLooks[type].x);
++}
++
++// The texture of a kind at a place.  Over stretches picked by slow noise it is read a second time, shifted, turned and
++// wider, so that the repeats do not line up over large areas; where the two readings meet the higher one wins.  Sand is
++// not turned, as its ripples run one way.
++void soilRead(int layer, bool turns, vec2 local, float pick, vec4 grad, out vec4 colour, out vec2 slope) {
++    vec2  uv = local / TILE;
++    vec4  g  = grad / TILE;
++    vec2  other = turns ? TURNED * local : uv + vec2(0.43, 0.71);
++    vec4  h     = turns ? vec4(TURNED * grad.xy, TURNED * grad.zw) : g;
++    float side  = (pick - 0.5) / PICK_BAND;
++    bool  second = side > 0.0;
++    if (abs(side) < 1.0) {
++        float one = textureGrad(soilColours, vec3(uv, layer), g.xy, g.zw).a;
++        float two = textureGrad(soilColours, vec3(other, layer), h.xy, h.zw).a;
++        second = side + 2.0 * (two - one) > 0.0;
+     }
+-    return colour;
+-}
+-
+-// ---- The look of a kind -------------------------------------------------
+-
+-// What one kind of ground looks like close up at a place: its colour, and the slope of its unevenness.  All that sets
+-// one kind apart from another is here.
+-vec3 soilLook(SoilPlace at, int kind, float damp, Growth growth, float footprint, out vec2 slope) {
+-    vec4  look = vec4(uColours[kind].w, uSeconds[kind].w, uLooks[kind].xy);    // share, size, relief, style
+-    vec3  first, other;
+-    groundColours(kind, damp, first, other);
+-
+-    // Bare patches take some of the share, and the ground around them the rest
+-    float share = soilShare(look.x, growth);
+-    float bare  = BARE * min(look.x, share);
+-    float cut   = soilCut(bare);
+-    float edge  = 0.02 + 0.4 * footprint;
+-    // Frayed by finer noise, or the patches would be smooth blots
+-    float frayed = growth.bare;
+-    float ragged = soilVisible(0.3, footprint);
+-    if (ragged > 0.0) frayed += 0.6 * ragged * (soilNoise(at, vec2(0.0), 0.3, 46).x - 0.5);
+-    float patched = mix(bare, smoothstep(cut - edge, cut + edge, frayed), growth.seen);
+-    float left    = mix(max(share - BARE_SHARE * bare, 0.0) / (1.0 - bare), BARE_SHARE, patched);
+-
+-    vec3 colour;
+-    if (look.w > 1.5) {
+-        colour = soilPebbles(at, look.y, left, first, other, footprint, slope);
+-    } else if (look.w > 0.5) {
+-        colour = soilRipples(at, look.y, clamp(share + SAND_PATCH * growth.rich, 0.0, 1.0), first, other,
+-                             footprint, slope);
+-    } else {
+-        colour = soilGrown(at, look.y, left, first, other, footprint, slope);
++    if (second) {
++        uv = other;
++        g  = h;
+     }
+-    slope *= look.z;
+-    return colour;
++    colour = textureGrad(soilColours, vec3(uv, layer), g.xy, g.zw);
++    slope  = (textureGrad(soilSlopes, vec3(uv, layer), g.xy, g.zw).rg * 2.0 - 1.0) * MAX_SLOPE;
++    if (second && turns) slope = slope * TURN;
+ }
+ 
+ // ---- Which kind -------------------------------------------------------
+@@ -302,123 +119,94 @@ void soilAround(int ring, vec2 cell, out ivec4 kinds, out vec4 weights) {
+     weights = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
+ }
+ 
+-// The colour of a kind from too far off to tell its pieces apart.
+-vec3 soilMean(int type, float damp, Growth growth) {
+-    vec3 first, second;
+-    groundColours(type, damp, first, second);
+-    float share = soilShare(uColours[type].w, growth);
+-    if (uLooks[type].y == 1.0) share += SAND_PATCH * growth.rich;
+-    return mix(first, second, share);
++vec3 soilBlend(ivec4 kinds, vec4 weights, float damp) {
++    if (kinds == ivec4(kinds.x)) return soilMean(kinds.x, damp);
++    return weights.x * soilMean(kinds.x, damp) + weights.y * soilMean(kinds.y, damp)
++         + weights.z * soilMean(kinds.z, damp) + weights.w * soilMean(kinds.w, damp);
+ }
+ 
+-// The two kinds that count most at a pixel so far.
+-struct Contest {
+-    int   winner, runner;
+-    float best, second;
+-};
+-
+-// Each kind has its own mix of the four noises, so that one look-up serves them all.
+-void soilContend(inout Contest c, int type, float weight, vec4 clumps) {
+-    vec4  signs = 1.0 - 2.0 * vec4(type & 1, type >> 1 & 1, type >> 2 & 1, type >> 3 & 1);
+-    float score = weight * exp(BORDER * dot(clumps, signs));
+-    if (score > c.best) {
+-        c.second = c.best;
+-        c.runner = c.winner;
+-        c.best   = score;
+-        c.winner = type;
+-    } else if (score > c.second) {
+-        c.second = score;
+-        c.runner = type;
++// The two kinds that count most, and how much each counts.  second is first where there is but one.
++void soilFirstTwo(ivec4 kinds, vec4 weights, out ivec2 two, out vec2 counts) {
++    vec4 total = vec4(dot(weights, vec4(equal(kinds, kinds.xxxx))), dot(weights, vec4(equal(kinds, kinds.yyyy))),
++                      dot(weights, vec4(equal(kinds, kinds.zzzz))), dot(weights, vec4(equal(kinds, kinds.wwww))));
++    two    = kinds.xx;
++    counts = vec2(total.x, 0.0);
++    for (int i = 1; i < 4; i++) {
++        if (total[i] > counts.x) {
++            two.x    = kinds[i];
++            counts.x = total[i];
++        }
++    }
++    two.y = two.x;
++    for (int i = 0; i < 4; i++) {
++        if (kinds[i] != two.x && total[i] > counts.y) {
++            two.y    = kinds[i];
++            counts.y = total[i];
++        }
+     }
+ }
+ 
+-// The soil at a place of the drawn ground.  n is the smooth normal there, footprint the metres of map that one pixel
+-// covers, which the caller takes where all pixels of a block still do the same.
+-Soil soilAt(SoilPlace at, vec3 n, float damp, float footprint) {
++// The soil at a place of the drawn ground.  n is the smooth normal there, grad how the metres of map change from this
++// pixel to the next one across and up, which the caller takes where all pixels of a block still do the same.
++Soil soilAt(SoilPlace at, vec3 n, float damp, vec4 grad) {
++    float footprint = max(length(grad.xy), length(grad.zw));
++
+     // ---- the kinds around, looked up a little to the side so that borders wander and break into specks
+-    vec2  warp  = vec2(0.0);
+-    float broad = soilVisible(3.2, footprint), fine = soilVisible(0.8, footprint);
+-    if (broad > 0.0) warp  = WARP.x * broad * (soilFour(at, 3.2, 1).rg - 0.5);
+-    if (fine > 0.0)  warp += WARP.y * fine * (soilFour(at, 0.6, 3).rg - 0.5);
++    vec4  noise   = soilNoiseAt(at.local, NEAR_NOISE, footprint);
++    vec4  broad   = soilNoiseAt(at.local, BROAD_NOISE, footprint);
+     float spacing = uRings[at.ring].z;
+-    vec2  cell    = at.cell + warp / spacing;
++    vec2  cell    = at.cell + WARP * (noise.rg - 0.5) / spacing;
+ 
+-    // Over its outer part a ring turns into the next coarser one, the colour as the shape does
+-    float morph = 0.0;
+-    if (at.ring + 1 < LOD_COUNT) {
+-        vec2 off = abs(uRings[at.ring].xy + (at.cell - float(NV / 2)) * spacing);
+-        morph = smoothstep(MORPH_START, MORPH_END, max(off.x, off.y) / spacing);
+-    }
+-    ivec4 kinds, coarseKinds;
+-    vec4  weights, coarseWeights = vec4(0.0);
++    ivec4 kinds;
++    vec4  weights;
+     soilAround(at.ring, cell, kinds, weights);
+-    coarseKinds = kinds;
+-    if (morph > 0.0) {
+-        vec2 coarse = (vec2(uRingOrigins[at.ring].xy - 2 * uRingOrigins[at.ring + 1].xy) + cell) * 0.5;
+-        soilAround(at.ring + 1, coarse, coarseKinds, coarseWeights);
+-        weights       *= 1.0 - morph;
+-        coarseWeights *= morph;
+-    }
++    float far  = smoothstep(FAR.x, FAR.y, footprint);
++    vec3  mean = far > 0.0 ? soilBlend(kinds, weights, damp) : vec3(0.0);
+ 
+-    // ---- the mean colour of what is around, and the kind that wins the pixel
+-    Growth growth = soilGrowth(at, footprint);
+-    float far     = smoothstep(FAR.x, FAR.y, footprint);
+-    int   winner = kinds.x, runner = kinds.x;
+-    float best   = 1.0, second = 0.0;
+-    vec3  mean   = vec3(0.0);
+-    // Nearly everywhere there is but one kind around, and nothing to settle
+-    if (morph <= 0.0 && kinds == ivec4(kinds.x)) {
+-        mean = soilMean(winner, damp, growth);
+-    } else {
+-        // Where two kinds are near each other, noise settles which of them a pixel is
+-        vec4 clumps = vec4(0.0);
+-        if (far < 1.0) {
+-            float large = soilVisible(0.7, footprint), small = soilVisible(0.14, footprint);
+-            if (large > 0.0) clumps  = 0.65 * large * (soilFour(at, 0.7, 100) - 0.5);
+-            if (small > 0.0) clumps += 0.45 * small * (soilFour(at, 0.14, 120) - 0.5);
+-        }
+-        Contest contest = Contest(kinds.x, kinds.x, 0.0, 0.0);
+-        for (int k = 0; k < 4; k++) {
+-            // each kind once, with the weight of all the points that are of it
+-            int   type  = kinds[k];
+-            bvec4 same  = equal(kinds, ivec4(type));
+-            if (k > 0 && (same.x || (k > 1 && same.y) || (k > 2 && same.z))) continue;
+-            float total = dot(weights, vec4(same)) + dot(coarseWeights, vec4(equal(coarseKinds, ivec4(type))));
+-            if (total <= 0.0) continue;
+-            mean += total * soilMean(type, damp, growth);
+-            soilContend(contest, type, total, clumps);
+-        }
++    // Over its outer part a ring turns into the next coarser one, the colour as the shape does
++    if (at.ring + 1 < LOD_COUNT) {
++        vec2  off   = abs(uRings[at.ring].xy + (at.cell - float(NV / 2)) * spacing);
++        float morph = smoothstep(MORPH_START, MORPH_END, max(off.x, off.y) / spacing);
+         if (morph > 0.0) {
+-            // and those that only the coarser ring has
+-            for (int k = 0; k < 4; k++) {
+-                int   type = coarseKinds[k];
+-                bvec4 same = equal(coarseKinds, ivec4(type));
+-                if (any(equal(kinds, ivec4(type))) || (k > 0 && (same.x || (k > 1 && same.y) || (k > 2 && same.z)))) continue;
+-                float total = dot(coarseWeights, vec4(same));
+-                if (total <= 0.0) continue;
+-                mean += total * soilMean(type, damp, growth);
+-                soilContend(contest, type, total, clumps);
++            ivec4 coarseKinds;
++            vec4  coarseWeights;
++            vec2  coarse = (vec2(uRingOrigins[at.ring].xy - 2 * uRingOrigins[at.ring + 1].xy) + cell) * 0.5;
++            soilAround(at.ring + 1, coarse, coarseKinds, coarseWeights);
++            if (far > 0.0) mean = mix(mean, soilBlend(coarseKinds, coarseWeights, damp), morph);
++            // close up, patches of the one among the other
++            if (smoothstep(0.2, 0.8, noise.a) < morph) {
++                kinds   = coarseKinds;
++                weights = coarseWeights;
+             }
+         }
+-        winner = contest.winner;
+-        runner = contest.runner;
+-        best   = contest.best;
+-        second = contest.second;
+     }
+ 
++    ivec2 two    = kinds.xx;
++    vec2  counts = vec2(1.0, 0.0);
++    if (kinds != ivec4(kinds.x)) soilFirstTwo(kinds, weights, two, counts);
++
++    // ---- the textures
+     vec3 colour = mean;
+     vec2 slope  = vec2(0.0);
+     if (far < 1.0) {
+-        vec3 near = soilLook(at, winner, damp, growth, footprint, slope);
+-
+-        if (second > 0.0) {
+-            // Where two kinds meet, an edge a pixel wide
+-            float margin = (best - second) / (best + second);
+-            float soft   = clamp(3.0 * footprint, 0.02, 1.0);
+-            near = mix(soilMean(runner, damp, growth), near, 0.5 + 0.5 * clamp(margin / soft, 0.0, 1.0));
++        vec4 first;
++        soilRead(soilLayer(two.x, damp, noise.a), uLooks[two.x].y != 1.0, at.local, broad.b, grad, first, slope);
++        vec3 near = first.rgb;
++
++        float lead = counts.x - counts.y;
++        if (two.y != two.x && lead < REACH) {
++            vec4 second;
++            vec2 tilt;
++            soilRead(soilLayer(two.y, damp, noise.a), uLooks[two.y].y != 1.0, at.local, broad.b, grad, second, tilt);
++            float key  = lead + REACH * (first.a - second.a);
++            float soft = clamp(4.0 * footprint / spacing, 0.04, 1.0);
++            float one  = clamp(0.5 + key / soft, 0.0, 1.0);
++            near  = mix(second.rgb, first.rgb, one);
++            slope = mix(tilt, slope, one);
+         }
+         colour = mix(near, mean, far);
+         slope *= 1.0 - far;
+     }
++    colour += soilPatches(two.x, damp, broad, noise.b);
+     return Soil(colour, normalize(n - vec3(slope.x, 0.0, slope.y)));
+ }
+diff --git a/res/shaders/rock/fragment.glsl b/res/shaders/rock/fragment.glsl
+index 52f125a..df7c61d 100644
+--- a/res/shaders/rock/fragment.glsl
++++ b/res/shaders/rock/fragment.glsl
+@@ -94,7 +94,7 @@ void main() {
+     float rise  = fwidth(vAbove);
+     float across = length(fwidth(vWorld.xz));      // metres of map that one pixel covers
+     // As the terrain measures it, or the soil would not be the same as its own where the two meet.
+-    float footprint = max(length(dFdx(vRelPos.xz)), length(dFdy(vRelPos.xz)));
++    vec4  grad  = vec4(dFdx(vRelPos.xz), dFdy(vRelPos.xz));
+     vec3  facet = normalize(cross(dpdx, dpdy));
+     sunReach = sunShadow(vRelPos, dot(facet, vRelPos) > 0.0 ? -facet : facet);
+     // Where the foot has run out, the normals of the mesh no longer fit it.
+@@ -155,7 +155,7 @@ void main() {
+             }
+             SoilPlace place = soilPlace(under.ring,
+                                         (vRelPos.xz - uRings[under.ring].xy) / uRings[under.ring].z + float(NV / 2));
+-            soil       = soilAt(place, ground.normal, ground.damp, footprint);
++            soil       = soilAt(place, ground.normal, ground.damp, grad);
+             soilColour = soil.colour;
+             // Bare rock has no soil to leave on a ledge.
+             amount *= 1.0 - smoothstep(0.5, 0.9, ground.colour.a);
+diff --git a/res/shaders/terrain/fragment.glsl b/res/shaders/terrain/fragment.glsl
+index 80f1695..05f75cc 100644
+--- a/res/shaders/terrain/fragment.glsl
++++ b/res/shaders/terrain/fragment.glsl
+@@ -36,8 +36,7 @@ void main() {
+     float reach = max(length(dFdx(vRelPos)), length(dFdy(vRelPos)));
+     vec3 facet = normalize(cross(dFdx(vRelPos), dFdy(vRelPos)));
+     sunReach = sunShadow(vRelPos, dot(facet, vRelPos) > 0.0 ? -facet : facet);
+-    float footprint = max(length(dFdx(vRelPos.xz)), length(dFdy(vRelPos.xz)));
+-    Soil  soil = soilAt(soilPlace(vRing, vCell), n, vDamp, footprint);
++    Soil soil = soilAt(soilPlace(vRing, vCell), n, vDamp, vec4(dFdx(vRelPos.xz), dFdy(vRelPos.xz)));
+     vec3 lit   = landscape(vec3(vWorldXZ.x, vHeight, vWorldXZ.y), n, dot(facet, n) < 0.0 ? -facet : facet,
+                            soil.colour, soil.normal, vRock, vDamp, pixel, reach);
+ 
+diff --git a/src/Ross/Instance/features/terrain/GroundTextures.java b/src/Ross/Instance/features/terrain/GroundTextures.java
+index da5981e..5dfe473 100644
+--- a/src/Ross/Instance/features/terrain/GroundTextures.java
++++ b/src/Ross/Instance/features/terrain/GroundTextures.java
+@@ -1,18 +1,24 @@
+ package Ross.Instance.features.terrain;
+ 
++import Ross.Modules.render.GpuScope;
++import Ross.Modules.render.TexturePool;
++import Ross.Modules.soil.SoilChoice;
++import Ross.Modules.soil.SoilMaker;
++import Ross.Modules.texture.Noise;
+ import Ross.Modules.world.World;
+ import Ross.Modules.world.terrain.surface.GroundType;
+ import org.lwjgl.system.MemoryUtil;
+ 
+ import java.nio.ByteBuffer;
+ 
+-import static org.lwjgl.opengl.GL33.*;
++import static org.lwjgl.opengl.GL45.*;
+ 
+ /**
+  * What {@code common/ground.glsl} reads: two array textures with a layer for each ring, heights with the climate's
+  * dampness ({@code RG32F}) and kinds of ground with rock ({@code RGBA8}: red the kind, alpha the rock), and a uniform
+- * block that says where each ring lies relative to the camera. With them go the table of the kinds of ground and a small
+- * texture of random numbers for the noise of the soil.
++ * block that says where each ring lies relative to the camera. For {@code common/soil.glsl} go with them the table of the
++ * kinds of ground, the textures of their close-up looks in two pools with the same layer numbers, and a texture of
++ * noise.
+  */
+ final class GroundTextures {
+ 
+@@ -21,28 +27,37 @@ final class GroundTextures {
+     private static final int COLOUR_UNIT  = 1;
+     private static final int RINGS_BLOCK  = 1;
+     private static final int KINDS_BLOCK  = 3;
+-    private static final int LATTICE_UNIT = 2;
++    private static final int SOIL_UNIT    = 2;
++    private static final int SLOPE_UNIT   = 3;
++    private static final int NOISE_UNIT   = 4;
+ 
+     /** As many kinds of ground as {@code common/ground.glsl} has room for. */
+     private static final int KINDS = 16;
+ 
+-    /** Texels along each side of the random numbers that {@code common/soil.glsl} makes its noise from. */
+-    private static final int LATTICE = 256;
++    /** Texels along each side of the noise, and cells of its coarsest octave across it. */
++    private static final int NOISE_TEXELS = 256, NOISE_CELLS = 4;
+ 
+     /** A {@code vec4} and an {@code ivec4} for each ring, the first all together before the second. */
+     private static final int RING_BYTES = 16;
+ 
++    private final TexturePool soils, slopes;
++
+     private int        heightTex;
+     private int        colourTex;
+-    private int        latticeTex;
++    private int        noiseTex;
+     private int        kindBuffer;
+     private int        ringBuffer;
+     private ByteBuffer rings;
+ 
+-    void init() {
++    /** GL thread only, as everything here. */
++    GroundTextures(GpuScope gpu) {
++        int layers = GroundType.values().length + 1;    // shingle has two
++        soils  = gpu.own(new TexturePool(SoilMaker.TEXELS, TexturePool.Format.RGBA8, layers), TexturePool::dispose);
++        slopes = gpu.own(new TexturePool(SoilMaker.TEXELS, TexturePool.Format.RG8, layers), TexturePool::dispose);
++        gpu.own(this, GroundTextures::dispose);
+         heightTex  = createTexture(GL_RG32F, GL_RG, GL_FLOAT);
+         colourTex  = createTexture(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
+-        latticeTex = createLattice();
++        noiseTex   = createNoise();
+         kindBuffer = createKinds();
+         rings      = MemoryUtil.memCalloc(2 * World.LOD_COUNT * RING_BYTES);
+         ringBuffer = glGenBuffers();
+@@ -65,14 +80,13 @@ final class GroundTextures {
+         return id;
+     }
+ 
+-    /** The table of {@link GroundType}s, which never changes. */
++    /** The table of {@link GroundType}s. Only the numbers of their layers are filled in later. */
+     private static int createKinds() {
+         ByteBuffer table = MemoryUtil.memCalloc((3 * KINDS + 3) * 16);
+         for (GroundType type : GroundType.values()) {
+             int at = type.ordinal() * 16;
+             putColour(table, at, type.colour, type.share);
+-            putColour(table, KINDS * 16 + at, type.second, type.size);
+-            table.putFloat(2 * KINDS * 16 + at, type.relief);
++            putColour(table, KINDS * 16 + at, type.second, 0);
+             table.putFloat(2 * KINDS * 16 + at + 4, type.style.ordinal());
+             table.putFloat(2 * KINDS * 16 + at + 8, type.loose ? 1 : 0);
+         }
+@@ -90,6 +104,17 @@ final class GroundTextures {
+         return id;
+     }
+ 
++    /** Puts a texture into the pools and writes down in the table where it is. */
++    void upload(SoilChoice soil, SoilPixels pixels) {
++        int layer = soils.add(pixels.colour());
++        slopes.add(pixels.slopes());
++        // the layer of a kind is the x of its looks, that of the second shingle the z of the climate
++        int at = soil.slate() ? (3 * KINDS + 2) * 16 + 8 : (2 * KINDS + soil.kind().ordinal()) * 16;
++        glBindBuffer(GL_UNIFORM_BUFFER, kindBuffer);
++        glBufferSubData(GL_UNIFORM_BUFFER, at, new float[] {layer});
++        glBindBuffer(GL_UNIFORM_BUFFER, 0);
++    }
++
+     /** A {@code vec4} of a colour written as {@code 0xRRGGBB} and one number more. */
+     private static void putColour(ByteBuffer into, int at, int rgb, float w) {
+         into.putFloat(at, (rgb >> 16 & 0xFF) / 255f);
+@@ -98,30 +123,35 @@ final class GroundTextures {
+         into.putFloat(at + 12, w);
+     }
+ 
+-    /** Four random bytes to a texel, the same on every run, so that the ground looks the same. */
+-    private static int createLattice() {
+-        ByteBuffer texels = MemoryUtil.memAlloc(LATTICE * LATTICE * 4);
+-        for (int i = 0; i < LATTICE * LATTICE; i++) texels.putInt(hash(i));
++    /**
++     * Four unlike fractal noises that repeat, one to a channel, with mip levels, so that what a pixel cannot see has
++     * evened out. The same on every run.
++     */
++    private static int createNoise() {
++        ByteBuffer texels = MemoryUtil.memAlloc(NOISE_TEXELS * NOISE_TEXELS * 4);
++        for (int y = 0; y < NOISE_TEXELS; y++) {
++            for (int x = 0; x < NOISE_TEXELS; x++) {
++                float u = (x + .5f) / NOISE_TEXELS, v = (y + .5f) / NOISE_TEXELS;
++                for (int channel = 0; channel < 4; channel++) {
++                    float n = Noise.fbm(u, v, NOISE_CELLS, NOISE_CELLS, 5, .7f, 31 + 17 * channel);
++                    texels.put((byte) Math.max(0, Math.min(255, Math.round((.5f + .9f * n) * 255))));
++                }
++            }
++        }
+         texels.flip();
+         int id = glGenTextures();
+         glBindTexture(GL_TEXTURE_2D, id);
+-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, LATTICE, LATTICE, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
++        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, NOISE_TEXELS, NOISE_TEXELS, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
++        glGenerateMipmap(GL_TEXTURE_2D);
+         glBindTexture(GL_TEXTURE_2D, 0);
+         MemoryUtil.memFree(texels);
+         return id;
+     }
+ 
+-    /** The PCG hash: all of its bits are good, which the four channels need. */
+-    private static int hash(int value) {
+-        int s = value * 747796405 + (int) 2891336453L;
+-        int w = (s >>> (s >>> 28) + 4 ^ s) * 277803737;
+-        return w >>> 22 ^ w;
+-    }
+-
+     int heightTex() { return heightTex; }
+ 
+     int colourTex() { return colourTex; }
+@@ -145,21 +175,25 @@ final class GroundTextures {
+ 
+     /** Binds what the shader reads. */
+     void bind() {
+-        textures(heightTex, colourTex, latticeTex);
++        textures(heightTex, colourTex, noiseTex);
++        soils.bind(SOIL_UNIT);
++        slopes.bind(SLOPE_UNIT);
+         glBindBufferBase(GL_UNIFORM_BUFFER, RINGS_BLOCK, ringBuffer);
+         glBindBufferBase(GL_UNIFORM_BUFFER, KINDS_BLOCK, kindBuffer);
+     }
+ 
+     void unbind() {
+         textures(0, 0, 0);
++        glBindTextureUnit(SOIL_UNIT, 0);
++        glBindTextureUnit(SLOPE_UNIT, 0);
+         glBindBufferBase(GL_UNIFORM_BUFFER, RINGS_BLOCK, 0);
+         glBindBufferBase(GL_UNIFORM_BUFFER, KINDS_BLOCK, 0);
+     }
+ 
+     /** Leaves unit 0 active. */
+-    private static void textures(int height, int colour, int lattice) {
+-        glActiveTexture(GL_TEXTURE0 + LATTICE_UNIT);
+-        glBindTexture(GL_TEXTURE_2D, lattice);
++    private static void textures(int height, int colour, int noise) {
++        glActiveTexture(GL_TEXTURE0 + NOISE_UNIT);
++        glBindTexture(GL_TEXTURE_2D, noise);
+         glActiveTexture(GL_TEXTURE0 + COLOUR_UNIT);
+         glBindTexture(GL_TEXTURE_2D_ARRAY, colour);
+         glActiveTexture(GL_TEXTURE0 + HEIGHT_UNIT);
+@@ -170,7 +204,7 @@ final class GroundTextures {
+     void dispose() {
+         glDeleteTextures(heightTex);
+         glDeleteTextures(colourTex);
+-        glDeleteTextures(latticeTex);
++        glDeleteTextures(noiseTex);
+         glDeleteBuffers(ringBuffer);
+         glDeleteBuffers(kindBuffer);
+         MemoryUtil.memFree(rings);
+diff --git a/src/Ross/Instance/features/terrain/SoilPixels.java b/src/Ross/Instance/features/terrain/SoilPixels.java
+new file mode 100644
+index 0000000..5853af2
+--- /dev/null
++++ b/src/Ross/Instance/features/terrain/SoilPixels.java
+@@ -0,0 +1,23 @@
++package Ross.Instance.features.terrain;
++
++import Ross.Modules.texture.ColourTexture;
++
++import java.nio.ByteBuffer;
++import java.nio.ByteOrder;
++
++/** A texture of the ground as the GPU takes it: the mip levels of its colour and height and those of its slopes. */
++public record SoilPixels(ByteBuffer[] colour, ByteBuffer[] slopes) {
++
++    public static SoilPixels of(ColourTexture made) {
++        return new SoilPixels(direct(made.colour()), direct(made.slope()));
++    }
++
++    private static ByteBuffer[] direct(byte[][] levels) {
++        ByteBuffer[] out = new ByteBuffer[levels.length];
++        for (int i = 0; i < out.length; i++) {
++            out[i] = ByteBuffer.allocateDirect(levels[i].length).order(ByteOrder.nativeOrder());
++            out[i].put(levels[i]).flip();
++        }
++        return out;
++    }
++}
+diff --git a/src/Ross/Instance/features/terrain/TerrainFeature.java b/src/Ross/Instance/features/terrain/TerrainFeature.java
+index 2c7d7b9..f2103d5 100644
+--- a/src/Ross/Instance/features/terrain/TerrainFeature.java
++++ b/src/Ross/Instance/features/terrain/TerrainFeature.java
+@@ -8,6 +8,7 @@ import Ross.Modules.render.RenderFeature;
+ import Ross.Modules.rock.RockCatalog;
+ import Ross.Modules.scene.FeatureLoader;
+ import Ross.Modules.scene.SceneFeature;
++import Ross.Modules.soil.SoilChoice;
+ import Ross.Modules.view.Tick;
+ import Ross.Modules.world.terrain.TerrainPipeline;
+ import Ross.Modules.world.terrain.placement.RockTiles;
+@@ -55,6 +56,12 @@ public final class TerrainFeature implements SceneFeature {
+     public void load(FeatureLoader loader) {
+         Vec3f start = config.startPosition();
+         loader.require(streamer.start(start.x(), start.z()));
++        for (SoilChoice soil : SoilChoice.of(config.seed())) {
++            // a worker cannot be stopped within one texture, which is some seconds
++            loader.load("soil:" + soil.kind() + (soil.slate() ? ":slate" : ""),
++                    cancelled -> cancelled.getAsBoolean() ? null : SoilPixels.of(soil.make()),
++                    pixels -> renderer.uploadSoil(soil, pixels));
++        }
+     }
+ 
+     @Override
+diff --git a/src/Ross/Instance/features/terrain/TerrainRenderer.java b/src/Ross/Instance/features/terrain/TerrainRenderer.java
+index d85ff1b..5e2a881 100644
+--- a/src/Ross/Instance/features/terrain/TerrainRenderer.java
++++ b/src/Ross/Instance/features/terrain/TerrainRenderer.java
+@@ -9,6 +9,7 @@ import Ross.Modules.render.RenderStage;
+ import Ross.Modules.render.ShadowFrame;
+ import Ross.Modules.rock.RockCharacter;
+ import Ross.Modules.shaders.TerrainShader;
++import Ross.Modules.soil.SoilChoice;
+ import Ross.Modules.world.World;
+ import Ross.Modules.world.terrain.stream.TerrainStore;
+ 
+@@ -58,9 +59,7 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
+     public void init(GpuScope gpu) {
+         shader = gpu.own(new TerrainShader(dry, damp), TerrainShader::exit);
+         depth  = gpu.own(TerrainShader.shadow(dry, damp), TerrainShader::exit);
+-        ground = new GroundTextures();
+-        ground.init();
+-        gpu.own(ground, GroundTextures::dispose);
++        ground = new GroundTextures(gpu);
+         rings  = new TerrainRing[World.LOD_COUNT];
+         for (int lod = 0; lod < World.LOD_COUNT; lod++) {
+             rings[lod] = gpu.own(new TerrainRing(lod, ground), TerrainRing::dispose);
+@@ -68,6 +67,11 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
+         }
+     }
+ 
++    /** Takes in one of the world's textures of the ground; all of them before the first draw. GL thread only. */
++    public void uploadSoil(SoilChoice soil, SoilPixels pixels) {
++        ground.upload(soil, pixels);
++    }
++
+     // ---- Draw (GL thread) -------------------------------------------------
+ 
+     @Override
+diff --git a/src/Ross/Modules/render/TexturePool.java b/src/Ross/Modules/render/TexturePool.java
+index eaad2e7..053e390 100644
+--- a/src/Ross/Modules/render/TexturePool.java
++++ b/src/Ross/Modules/render/TexturePool.java
+@@ -7,15 +7,30 @@ import static org.lwjgl.opengl.GL46.*;
+ /**
+  * Textures of one size, format and number of mip levels as the layers of one array, so that a shader picks among them by
+  * number and nothing is bound between two draws. To textures what {@link MeshPool} is to meshes: it grows as they are
+- * added, and they cannot be removed one by one. RGBA8, repeating, with trilinear and anisotropic filtering.
++ * added, and they cannot be removed one by one. Repeating, with trilinear and anisotropic filtering.
+  *
+  * <p>GL thread only. Own it through a {@link GpuScope}.
+  */
+ public final class TexturePool {
+ 
+-    private static final float ANISOTROPY = 16f;
++    /** What a texel holds. */
++    public enum Format {
++        RGBA8(GL_RGBA8, GL_RGBA, 4),
++        RG8(GL_RG8, GL_RG, 2);
+ 
+-    private final int size;
++        private final int internal, pixels, bytes;
++
++        Format(int internal, int pixels, int bytes) {
++            this.internal = internal;
++            this.pixels   = pixels;
++            this.bytes    = bytes;
++        }
++    }
++
++    private static final float ANISOTROPY = 4f;
++
++    private final Format format;
++    private final int    size;
+     private final int levels;
+ 
+     private int texture;
+@@ -27,6 +42,12 @@ public final class TexturePool {
+      * @param layers that there is room for at first
+      */
+     public TexturePool(int size, int layers) {
++        this(size, Format.RGBA8, layers);
++    }
++
++    /** As the other constructor, with texels of another format. */
++    public TexturePool(int size, Format format, int layers) {
++        this.format   = format;
+         this.size     = size;
+         this.levels   = Integer.numberOfTrailingZeros(size) + 1;
+         this.capacity = Math.max(1, layers);
+@@ -36,7 +57,7 @@ public final class TexturePool {
+     /**
+      * Copies one texture into the pool.
+      *
+-     * @param mips direct buffers of RGBA8, the finest first and each half as wide as the one before, down to one texel
++     * @param mips direct buffers in the pool's format, the finest first and each half as wide as the one before, down to one texel
+      * @return the layer it is in
+      */
+     public int add(ByteBuffer[] mips) {
+@@ -45,15 +66,18 @@ public final class TexturePool {
+         }
+         for (int level = 0; level < levels; level++) {
+             int wide = size >> level;
+-            if (mips[level].remaining() != wide * wide * 4) {
++            if (mips[level].remaining() != wide * wide * format.bytes) {
+                 throw new IllegalArgumentException("Level " + level + " is not " + wide + " texels square");
+             }
+         }
+         if (count == capacity) grow();
++        // rows of the coarsest levels are shorter than the four bytes that GL takes them to be padded to
++        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+         for (int level = 0; level < levels; level++) {
+             int wide = size >> level;
+-            glTextureSubImage3D(texture, level, 0, 0, count, wide, wide, 1, GL_RGBA, GL_UNSIGNED_BYTE, mips[level]);
++            glTextureSubImage3D(texture, level, 0, 0, count, wide, wide, 1, format.pixels, GL_UNSIGNED_BYTE, mips[level]);
+         }
++        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+         return count++;
+     }
+ 
+@@ -68,7 +92,7 @@ public final class TexturePool {
+ 
+     private int create(int layers) {
+         int made = glCreateTextures(GL_TEXTURE_2D_ARRAY);
+-        glTextureStorage3D(made, levels, GL_RGBA8, size, size, layers);
++        glTextureStorage3D(made, levels, format.internal, size, size, layers);
+         glTextureParameteri(made, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+         glTextureParameteri(made, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+         glTextureParameteri(made, GL_TEXTURE_WRAP_S, GL_REPEAT);
+diff --git a/src/Ross/Modules/soil/Plants.java b/src/Ross/Modules/soil/Plants.java
+new file mode 100644
+index 0000000..2d52ccc
+--- /dev/null
++++ b/src/Ross/Modules/soil/Plants.java
+@@ -0,0 +1,142 @@
++package Ross.Modules.soil;
++
++import Ross.Modules.texture.Leaves;
++import Ross.Modules.texture.Painting;
++import Ross.Modules.texture.Pebbles;
++import Ross.Modules.texture.Strokes;
++
++/** Recipes' shared ways of spreading growth and what falls from it. Counts are for one tile. */
++final class Plants {
++
++    private Plants() { }
++
++    /** Fallen leaves, each lying on those before it. */
++    static void litter(Painting p, int count, float small, float large, Leaves.Shape[] shapes, int... colours) {
++        p.scatter(count, (x, y) -> {
++            float length = small + (large - small) * (float) Math.pow(p.range(0, 1), 1.7);
++            Leaves.Shape shape = shapes[p.random.nextInt(shapes.length)];
++            float wide = length * switch (shape) {
++                case LANCE -> p.range(.24f, .38f);
++                case OVAL  -> p.range(.45f, .65f);
++                case HEART -> p.range(.7f, .9f);
++                case LOBED -> p.range(.45f, .6f);
++            };
++            int colour = p.vary(p.pick(colours), .14f, .05f);
++            float z = Pebbles.rest(p, x, y, length / 3) + .0025f;
++            Leaves.leaf(p, x, y, p.angle(), length, wide, shape, z, p.range(-.006f, .012f), p.range(-.002f, .005f),
++                    p.chance(.4) ? p.range(.05f, .3f) : 0, colour, Painting.mix(colour, 0xC8B878, .35f));
++        });
++    }
++
++    /**
++     * Dead leaves, each lying on those before it.
++     *
++     * @param curl most that one curls, metres
++     */
++    static void dead(Painting p, int count, float small, float large, Leaves.Shape[] shapes, float curl, float tear,
++                     float rot, int... colours) {
++        p.scatter(count, (x, y) -> {
++            float length = small + (large - small) * (float) Math.pow(p.range(0, 1), 1.5);
++            Leaves.Shape shape = shapes[p.random.nextInt(shapes.length)];
++            float wide = length * switch (shape) {
++                case LANCE -> p.range(.26f, .42f);
++                case OVAL  -> p.range(.45f, .68f);
++                case HEART -> p.range(.65f, .9f);
++                case LOBED -> p.range(.45f, .62f);
++            };
++            int   colour = p.vary(p.pick(colours), .13f, .04f);
++            float z      = Pebbles.rest(p, x, y, length / 3) + .0022f;
++            float bend   = curl * p.range(.15f, 1) * (p.chance(.8) ? 1 : -.5f);
++            Leaves.dead(p, x, y, p.angle(), length, wide, shape, z, bend, tear * p.range(.4f, 1.6f),
++                    p.chance(.6) ? rot * p.range(.3f, 1.6f) : 0, colour, Painting.mix(colour, 0xC8B490, .3f));
++        });
++    }
++
++    /**
++     * Thin clumps: many roots close together and no two clumps alike, each blade bending its own way.
++     *
++     * @param spread metres over which a clump's roots lie
++     */
++    static void clumps(Painting p, int count, int roots, float spread, float shortest, float longest, float width,
++                       float tall, int[] live, int[] dead, float dry) {
++        p.scatter(count, (x, y) -> {
++            // moved well off the lattice, so that some crowd and some places stay bare
++            float cx = x + p.range(-.09f, .09f), cy = y + p.range(-.09f, .09f);
++            float ground = p.heightAt(cx, cy), size = p.range(.35f, 1.45f);
++            float lean = p.angle();
++            int   tone = p.pick(live), many = Math.max(1, (int) (roots * size * size));
++            for (int k = 0; k < many; k++) {
++                float out = spread * size * (float) Math.sqrt(p.range(0, 1)), at = p.angle();
++                float rx = cx + out * (float) Math.cos(at), ry = cy + .6f * out * (float) Math.sin(at);
++                for (int blade = 0; blade < 3; blade++) {
++                    int   colour = p.vary(p.chance(dry) ? p.pick(dead) : tone, .15f, .05f);
++                    float a      = p.chance(.45) ? lean + p.range(-.8f, .8f) : at + p.range(-1.2f, 1.2f);
++                    Strokes.blade(p, rx, ry, a, p.range(shortest, longest), width * p.range(.7f, 1.3f),
++                            p.range(-1.8f, 1.8f), ground, ground + p.range(.2f, 1) * tall, p.range(0, .4f) * tall,
++                            width * .25f, 1, Painting.mix(colour, 0x302810, .2f), colour);
++                }
++            }
++        });
++    }
++
++    /**
++     * Tufts of blades from a shared root.
++     *
++     * @param dry share of the blades that are dead and pale
++     */
++    static void tufts(Painting p, int count, int blades, float shortest, float longest, float width, float tall,
++                      float dry, int[] live, int[] dead) {
++        p.scatter(count, (x, y) -> {
++            float ground = p.heightAt(x, y);
++            int   tone   = p.pick(live);
++            float vigour = p.range(.7f, 1.25f);
++            int   many   = (int) (blades * p.range(.6f, 1.4f));
++            for (int k = 0; k < many; k++) {
++                boolean old    = p.chance(dry);
++                int     colour = p.vary(old ? p.pick(dead) : tone, .16f, .06f);
++                float   length = p.range(shortest, longest) * vigour;
++                float   top    = ground + p.range(.15f, 1) * tall * (old ? .5f : 1);
++                float   a      = p.angle();
++                Strokes.blade(p, x + p.range(-.012f, .012f), y + p.range(-.012f, .012f), a, length,
++                        width * p.range(.7f, 1.35f), p.range(-1.3f, 1.3f), ground, top, p.range(0, .5f) * tall,
++                        width * .25f, 1, Painting.mix(colour, 0x202408, .25f), Painting.mix(colour, 0xE8E890, .15f));
++            }
++        });
++    }
++
++    /** Young plants: a few leaves round a point, standing over the rest. */
++    static void seedlings(Painting p, int count, float size, int... colours) {
++        p.scatter(count, (x, y) -> {
++            int   leaves = 2 + p.random.nextInt(4), colour = p.pick(colours);
++            float turn   = p.angle(), z = Pebbles.rest(p, x, y, size) + .004f;
++            float length = size * p.range(.6f, 1.3f);
++            Leaves.Shape shape = p.chance(.5) ? Leaves.Shape.OVAL : p.chance(.5) ? Leaves.Shape.HEART : Leaves.Shape.LANCE;
++            for (int k = 0; k < leaves; k++) {
++                float a = turn + k * 6.2832f / leaves + p.range(-.3f, .3f);
++                int   c = p.vary(colour, .1f, .04f);
++                Leaves.leaf(p, x + .5f * length * (float) Math.cos(a), y + .5f * length * (float) Math.sin(a), a, length,
++                        length * (shape == Leaves.Shape.LANCE ? .36f : .62f), shape, z + k * .0004f, .004f, .0012f, 0,
++                        c, Painting.mix(c, 0xD0E890, .4f));
++            }
++        });
++    }
++
++    static void twigs(Painting p, int count, float length, float width, int... colours) {
++        p.scatter(count, (x, y) ->
++                Strokes.twig(p, x, y, length * p.range(.5f, 1.6f), width * p.range(.6f, 1.4f), p.vary(p.pick(colours), .15f, .04f)));
++    }
++
++    /** Stones of one size class, resting on what is there. */
++    static void stones(Painting p, int count, float small, float large, float flat, float rough, float grain,
++                       float veined, int... colours) {
++        p.scatter(count, (x, y) -> {
++            float half   = p.range(small, large) / 2;
++            float wide   = half * p.range(.6f, .95f);
++            float thick  = wide * flat * p.range(.7f, 1.3f);
++            int   colour = p.vary(p.pick(colours), .09f, .025f);
++            float base   = Pebbles.rest(p, x, y, wide) - thick * .15f;
++            Pebbles.stone(p, x, y, half, wide, p.angle(), thick, base, rough, grain, colour,
++                    p.chance(veined) ? Painting.mix(colour, 0xF0F0E8, .65f) : -1);
++        });
++    }
++}
+diff --git a/src/Ross/Modules/soil/SoilChoice.java b/src/Ross/Modules/soil/SoilChoice.java
+new file mode 100644
+index 0000000..537194a
+--- /dev/null
++++ b/src/Ross/Modules/soil/SoilChoice.java
+@@ -0,0 +1,38 @@
++package Ross.Modules.soil;
++
++import Ross.Modules.texture.ColourTexture;
++import Ross.Modules.texture.Noise;
++import Ross.Modules.world.terrain.surface.GroundType;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * One of the textures that a world's ground is drawn with. Which version of each kind a world has, and the pieces in it,
++ * come from its seed, so that worlds differ.
++ *
++ * @param slate for shingle, the stone of humid places
++ */
++public record SoilChoice(GroundType kind, boolean slate, int version, int seed) {
++
++    /** One for each kind of ground, and one more for the shingle of humid places. */
++    public static List<SoilChoice> of(long worldSeed) {
++        int              seed    = Noise.hash((int) worldSeed, (int) (worldSeed >>> 32), 5077);
++        List<SoilChoice> choices = new ArrayList<>();
++        for (GroundType kind : GroundType.values()) {
++            choices.add(choose(kind, false, seed));
++            if (kind == GroundType.ROCKY_BEACH) choices.add(choose(kind, true, seed));
++        }
++        return choices;
++    }
++
++    private static SoilChoice choose(GroundType kind, boolean slate, int seed) {
++        int versions = SoilRecipes.of(kind, slate).size();
++        int drawn    = Noise.hash(seed, kind.ordinal(), slate ? 2 : 1);
++        return new SoilChoice(kind, slate, Math.floorMod(drawn, versions), seed);
++    }
++
++    public ColourTexture make() {
++        return SoilMaker.make(kind, slate, version, seed);
++    }
++}
+diff --git a/src/Ross/Modules/soil/SoilMaker.java b/src/Ross/Modules/soil/SoilMaker.java
+new file mode 100644
+index 0000000..d927d24
+--- /dev/null
++++ b/src/Ross/Modules/soil/SoilMaker.java
+@@ -0,0 +1,36 @@
++package Ross.Modules.soil;
++
++import Ross.Modules.texture.ColourPacker;
++import Ross.Modules.texture.ColourTexture;
++import Ross.Modules.texture.Noise;
++import Ross.Modules.texture.Painting;
++import Ross.Modules.world.terrain.surface.GroundType;
++
++/** Runs a recipe and packs what it painted. */
++public final class SoilMaker {
++
++    public static final int   TEXELS    = 1024;
++    public static final float METRES    = 2.0f;
++    public static final float MAX_SLOPE = 2.0f;
++
++    private SoilMaker() { }
++
++    /**
++     * The texture of one version of a kind of ground: the same arguments give the same bytes. It takes some seconds, so
++     * it belongs on a worker.
++     */
++    public static ColourTexture make(GroundType kind, boolean slate, int version, int seed) {
++        return make(SoilRecipes.of(kind, slate).get(version), seed, new float[3]);
++    }
++
++    /**
++     * The same recipe and seed give the same bytes. It is painted twice as fine as it is kept, which smooths the edges.
++     *
++     * @param gain receives the factor by which each channel was multiplied to reach the kind's mean colour
++     */
++    public static ColourTexture make(SoilRecipe recipe, int seed, float[] gain) {
++        Painting painting = new Painting(2 * TEXELS, METRES, Noise.hash(seed, recipe.name().hashCode(), 7));
++        recipe.paint().accept(painting);
++        return ColourPacker.pack(painting, recipe.mean(), recipe.relief(), MAX_SLOPE, gain);
++    }
++}
+diff --git a/src/Ross/Modules/soil/SoilRecipe.java b/src/Ross/Modules/soil/SoilRecipe.java
+new file mode 100644
+index 0000000..71ff94c
+--- /dev/null
++++ b/src/Ross/Modules/soil/SoilRecipe.java
+@@ -0,0 +1,23 @@
++package Ross.Modules.soil;
++
++import Ross.Modules.texture.Painting;
++import Ross.Modules.world.terrain.surface.GroundType;
++
++import java.util.function.Consumer;
++
++/**
++ * One version of the close-up look of a kind of ground.
++ *
++ * @param name   short, shown beside its picture
++ * @param slate  for shingle, whether it is the stone of humid places
++ * @param relief the share of the painted slopes that the light is to see
++ * @param paint  lays everything into an empty painting
++ */
++public record SoilRecipe(String name, GroundType kind, boolean slate, float relief, Consumer<Painting> paint) {
++
++    /** The colour that the whole has from far off, as {@code 0xRRGGBB}. */
++    public int mean() {
++        return slate ? Painting.mix(GroundType.SHINGLE_DAMP, GroundType.SHINGLE_DAMP_SECOND, kind.share)
++                     : Painting.mix(kind.colour, kind.second, kind.share);
++    }
++}
+diff --git a/src/Ross/Modules/soil/SoilRecipes.java b/src/Ross/Modules/soil/SoilRecipes.java
+new file mode 100644
+index 0000000..56ecfba
+--- /dev/null
++++ b/src/Ross/Modules/soil/SoilRecipes.java
+@@ -0,0 +1,278 @@
++package Ross.Modules.soil;
++
++import Ross.Modules.texture.Ground;
++import Ross.Modules.texture.Leaves;
++import Ross.Modules.texture.Painting;
++import Ross.Modules.texture.Pebbles;
++import Ross.Modules.texture.Strokes;
++import Ross.Modules.world.terrain.surface.GroundType;
++
++import java.util.List;
++
++import static Ross.Modules.texture.Leaves.Shape.HEART;
++import static Ross.Modules.texture.Leaves.Shape.LANCE;
++import static Ross.Modules.texture.Leaves.Shape.LOBED;
++import static Ross.Modules.texture.Leaves.Shape.OVAL;
++import static Ross.Modules.world.terrain.surface.GroundType.*;
++
++/** Every version of every kind of ground. */
++public final class SoilRecipes {
++
++    private static final Leaves.Shape[] ALL_SHAPES = {LANCE, OVAL, HEART, LOBED, LANCE};
++    private static final Leaves.Shape[] NARROW     = {LANCE, LANCE, OVAL};
++
++    public static final List<SoilRecipe> LIST = List.of(
++            new SoilRecipe("jungle: thick dead leaves", DENSE_JUNGLE, false, .55f, SoilRecipes::thickLitter),
++            new SoilRecipe("jungle: broken, half rotted", DENSE_JUNGLE, false, .55f, SoilRecipes::brokenLitter),
++            new SoilRecipe("jungle: large curled leaves", DENSE_JUNGLE, false, .55f, SoilRecipes::curledLitter),
++            new SoilRecipe("light canopy: litter and sprouts", LIGHT_CANOPY, false, .45f, p -> canopy(p, false)),
++            new SoilRecipe("light canopy: thin grass, few leaves", LIGHT_CANOPY, false, .4f, p -> canopy(p, true)),
++            new SoilRecipe("grass: tufted", GRASSLAND, false, .35f, p -> grass(p, 0)),
++            new SoilRecipe("grass: long and lying", GRASSLAND, false, .35f, p -> grass(p, 1)),
++            new SoilRecipe("grass: with clover", GRASSLAND, false, .35f, p -> grass(p, 2)),
++            new SoilRecipe("coast: sand with short clumps", COAST_GRASS, false, .5f, p -> coast(p, false)),
++            new SoilRecipe("coast: sand with wiry clumps", COAST_GRASS, false, .5f, p -> coast(p, true)),
++            new SoilRecipe("dry scrub: sand and dry tufts", DRY_SCRUB, false, .55f, p -> scrub(p, false)),
++            new SoilRecipe("dry scrub: sand and straw", DRY_SCRUB, false, .55f, p -> scrub(p, true)),
++            new SoilRecipe("swamp: wet mud", SWAMP_FOREST, false, .35f, p -> swamp(p, false)),
++            new SoilRecipe("swamp: mud with leaves and sedge", SWAMP_FOREST, false, .4f, p -> swamp(p, true)),
++            new SoilRecipe("cloud forest: wet dark leaves", CLOUD_FOREST, false, .45f, p -> cloud(p, false)),
++            new SoilRecipe("cloud forest: rot and mud", CLOUD_FOREST, false, .45f, p -> cloud(p, true)),
++            new SoilRecipe("sand: fine ripples", SAND, false, .8f, p -> sand(p, false)),
++            new SoilRecipe("sand: broad ripples and shells", SAND, false, .8f, p -> sand(p, true)),
++            new SoilRecipe("sand: dry and loose", SAND, false, .7f, SoilRecipes::looseSand),
++            new SoilRecipe("wet sand: washed, with shells", WET_SAND, false, .8f, SoilRecipes::washedSand),
++            new SoilRecipe("gravel: round", ROCKY_BEACH, false, .55f, p -> gravel(p, false, false)),
++            new SoilRecipe("gravel: flatter", ROCKY_BEACH, false, .55f, p -> gravel(p, false, true)),
++            new SoilRecipe("slate gravel: round", ROCKY_BEACH, true, .55f, p -> gravel(p, true, false)),
++            new SoilRecipe("slate gravel: flatter", ROCKY_BEACH, true, .55f, p -> gravel(p, true, true)),
++            new SoilRecipe("coral: branches", CORAL, false, .5f, p -> coral(p, false)),
++            new SoilRecipe("coral: nubs and shells", CORAL, false, .5f, p -> coral(p, true)),
++            // the grasses again, brought to the lighter green of a clearing
++            new SoilRecipe("clearing: tufted", CLEARING, false, .35f, p -> grass(p, 0)),
++            new SoilRecipe("clearing: long and lying", CLEARING, false, .35f, p -> grass(p, 1)),
++            new SoilRecipe("clearing: with clover", CLEARING, false, .35f, p -> grass(p, 2)));
++
++    private SoilRecipes() { }
++
++    // ---- Forest floors ----------------------------------------------------
++
++    private static final int[] BROWNS = {0x7A5C3A, 0x66503A, 0x8C6E4A, 0x5A4634, 0x74685A, 0x8E8070, 0x4C3A28};
++
++    /**
++     * The versions of a kind.
++     *
++     * @param slate for shingle, those of humid places
++     */
++    public static List<SoilRecipe> of(GroundType kind, boolean slate) {
++        return LIST.stream().filter(recipe -> recipe.kind() == kind && recipe.slate() == slate).toList();
++    }
++
++    private static void thickLitter(Painting p) {
++        Ground.earth(p, 0x3A2C1E, 0x5C4830, .012f, .006f);
++        Plants.dead(p, 700, .05f, .11f, ALL_SHAPES, .006f, .15f, .08f, 0x4C3A28, 0x5A4634, 0x66503A);
++        Plants.dead(p, 1300, .06f, .14f, ALL_SHAPES, .007f, .14f, .06f, BROWNS);
++        Ground.grain(p, .12f, .0005f);
++    }
++
++    private static void brokenLitter(Painting p) {
++        Ground.earth(p, 0x44341F, 0x6E5A3E, .014f, .008f);
++        // crumbs of what has all but become earth
++        Plants.stones(p, 2600, .004f, .012f, .7f, .8f, .2f, 0, 0x5A4630, 0x3E3022, 0x74604A);
++        Plants.dead(p, 1500, .018f, .05f, ALL_SHAPES, .003f, .55f, .2f, 0x4C3A28, 0x66503A, 0x74685A, 0x7A5C3A);
++        Plants.dead(p, 520, .045f, .1f, NARROW, .004f, .45f, .28f, BROWNS);
++        Plants.dead(p, 350, .012f, .03f, ALL_SHAPES, .002f, .5f, .1f, 0x968672, 0x8C6E4A);
++        Ground.grain(p, .15f, .0007f);
++    }
++
++    private static void curledLitter(Painting p) {
++        Ground.earth(p, 0x332619, 0x523E29, .012f, .007f);
++        Plants.dead(p, 420, .025f, .06f, ALL_SHAPES, .004f, .4f, .15f, 0x3E3022, 0x4C3A28, 0x5A4634);
++        Plants.dead(p, 430, .11f, .19f, new Leaves.Shape[]{OVAL, LANCE, OVAL, LOBED}, .017f, .12f, .05f,
++                0x86694A, 0x7A5C3A, 0x8A7252, 0x6E6254, 0x66503A, 0x7C6E60);
++        Ground.grain(p, .12f, .0005f);
++    }
++
++    private static void canopy(Painting p, boolean grassy) {
++        Ground.earth(p, 0x54422A, 0x7C663E, .012f, .007f);
++        int[] dead = {0x7A6036, 0x8C7440, 0x624A2C, 0x86743E};
++        int[] live = {0x42803A, 0x54903A, 0x34702E, 0x6A9438};
++        Plants.tufts(p, grassy ? 520 : 170, 9, .03f, .08f, .004f, .022f, .25f, live, dead);
++        Plants.dead(p, grassy ? 650 : 1100, .035f, .095f, ALL_SHAPES, .005f, .2f, .08f, dead);
++        Plants.litter(p, grassy ? 150 : 300, .03f, .085f, ALL_SHAPES, live);
++        Plants.seedlings(p, grassy ? 40 : 55, .026f, 0x4C8C38, 0x5C9C3C);
++        Ground.grain(p, .14f, .0006f);
++    }
++
++    private static void cloud(Painting p, boolean rotted) {
++        Ground.earth(p, 0x453D32, 0x5E5546, .014f, .0025f, .06f);
++        int[] dark = {0x3E342A, 0x4A4034, 0x342C24, 0x585044, 0x52402E, 0x66604F};
++        // pressed flat by the wet
++        Plants.dead(p, rotted ? 900 : 500, .015f, .045f, ALL_SHAPES, .001f, .55f, .2f, dark);
++        Plants.dead(p, rotted ? 420 : 1250, .05f, .12f, ALL_SHAPES, .0022f, rotted ? .45f : .18f,
++                rotted ? .28f : .1f, dark);
++        Plants.dead(p, rotted ? 200 : 130, .02f, .06f, NARROW, .001f, .3f, .1f, 0x7A7262, 0x6E6252);
++        Ground.grain(p, .12f, .0005f);
++    }
++
++    private static void swamp(Painting p, boolean littered) {
++        Ground.earth(p, 0x38361C, 0x555030, .03f, .002f);
++        // skins of algae on the wet
++        p.scatter(260, (x, y) -> {
++            float r = p.range(.03f, .11f);
++            int   c = p.pick(0x55682A, 0x4A5E2C, 0x647030);
++            float ragged = p.range(0, 6.28f);
++            p.around(x, y, r, (i, dx, dy) -> {
++                float d = (float) Math.sqrt(dx * dx + dy * dy) / r
++                        * (1 + .25f * (float) Math.sin(5 * Math.atan2(dy, dx) + ragged));
++                if (d < 1) p.paint(i, c, .55f * (1 - d * d));
++            });
++        });
++        Ground.cracked(p, .14f, .006f, .007f, .12f, 0x26230F);
++        Plants.stones(p, 1400, .004f, .012f, .7f, .5f, .25f, 0, 0x5A5434, 0x3E3A22);
++        Plants.litter(p, littered ? 500 : 130, .035f, .1f, NARROW, 0x4E4424, 0x5E5A26, 0x3E3218, 0x6A6A2C);
++        Plants.twigs(p, littered ? 110 : 50, .14f, .005f, 0x3A2E1A);
++        if (littered) Plants.tufts(p, 120, 11, .05f, .12f, .005f, .03f, .25f,
++                new int[]{0x66782C, 0x4E6628}, new int[]{0x857A40});
++        // duckweed, in loose rafts
++        p.scatter(littered ? 120 : 190, (x, y) -> {
++            int many = p.random.nextInt(14);
++            for (int k = 0; k < many; k++) {
++                float px = x + p.range(-.03f, .03f), py = y + p.range(-.03f, .03f), size = p.range(.005f, .009f);
++                Leaves.leaf(p, px, py, p.angle(), size, size * .8f, OVAL, p.heightAt(px, py) + .001f, 0, 0, 0,
++                        p.vary(0x70902E, .12f, .04f), 0x8AA040);
++            }
++        });
++        Ground.grain(p, .1f, .0003f);
++    }
++
++    // ---- Open ground ------------------------------------------------------
++
++    private static void grass(Painting p, int version) {
++        Ground.earth(p, 0x3A3018, 0x6A5830, .012f, .006f);
++        int[] live = {0x72A04A, 0x84AE4C, 0x5E8C3E, 0x8FAA48, 0x689A50};
++        int[] dead = {0xB8A860, 0x9A8448, 0xCBBA76, 0x836A3D};
++        if (version == 1) {
++            Plants.tufts(p, 1500, 9, .07f, .15f, .0048f, .016f, .2f, live, dead);
++            Plants.tufts(p, 700, 8, .08f, .14f, .0055f, .03f, .1f, live, dead);
++        } else {
++            Plants.tufts(p, 2000, 10, .03f, .07f, .004f, .015f, .24f, live, dead);
++            Plants.tufts(p, 800, 11, .06f, .12f, .0055f, .035f, .1f, live, dead);
++        }
++        if (version == 2) {
++            p.scatter(420, (x, y) -> {
++                int   colour = p.pick(0x4E8A3A, 0x62A040, 0x76A844);
++                int   leaves = p.random.nextInt(7);
++                for (int k = 0; k < leaves; k++) {
++                    float px = x + p.range(-.035f, .035f), py = y + p.range(-.035f, .035f);
++                    float z = Pebbles.rest(p, px, py, .008f) - .004f, turn = p.angle(), size = p.range(.009f, .016f);
++                    for (int j = 0; j < 3; j++) {
++                        float a = turn + j * 2.094f;
++                        Leaves.leaf(p, px + size * .5f * (float) Math.cos(a), py + size * .5f * (float) Math.sin(a),
++                                a + 3.1416f, size, size * .95f, HEART, z, 0, .002f, 0, p.vary(colour, .08f, .03f), 0xA8CC80);
++                    }
++                }
++            });
++        }
++        Plants.tufts(p, 260, 3, .05f, .11f, .003f, .045f, .7f, live, dead);
++        Ground.grain(p, .1f, .0004f);
++    }
++
++    private static void coast(Painting p, boolean wiry) {
++        Ground.earth(p, 0xD2BE88, 0xE4D29E, .005f, .0012f, .05f);
++        Plants.stones(p, 2200, .003f, .008f, .6f, .35f, .2f, 0, 0xE8DCB8, 0xB4A070, 0xF0E8CC);
++        int[] live = {0x83AD51, 0x96BC56, 0x6C9A48, 0x7AA860};
++        int[] dead = {0xC8B874, 0x978150, 0xD8CC90};
++        if (wiry) {
++            Plants.clumps(p, 90, 9, .035f, .04f, .1f, .0028f, .02f, live, dead, .25f);
++        } else {
++            Plants.clumps(p, 130, 8, .04f, .018f, .045f, .0038f, .016f, live, dead, .2f);
++        }
++        // single blades between the clumps
++        Plants.tufts(p, 260, 1, .02f, .045f, .0035f, .008f, .4f, live, dead);
++        Ground.grain(p, .11f, .0007f);
++    }
++
++    private static void scrub(Painting p, boolean strawy) {
++        Ground.earth(p, 0xAC9260, 0xBCA470, .007f, .0022f, .07f);
++        Plants.stones(p, strawy ? 3600 : 2400, .003f, .009f, .6f, .6f, .3f, 0, 0x94784C, 0xC8B488, 0xA89470);
++        int[] straw = {0xD8C685, 0xCBB46C, 0xB89E58, 0xE4D8A4, 0x9A8048};
++        // bits of straw, flat on the sand
++        p.scatter(strawy ? 1100 : 350, (x, y) -> {
++            int   colour = p.vary(p.pick(straw), .1f, .03f);
++            float z      = Pebbles.rest(p, x, y, .008f) + .0012f;
++            Strokes.blade(p, x, y, p.angle(), p.range(.015f, .06f), p.range(.0022f, .0036f), p.range(-.5f, .5f), z, z,
++                    0, 0, .3f, colour, colour);
++        });
++        Plants.clumps(p, strawy ? 24 : 70, 7, .028f, .025f, .075f, .0028f, .02f, new int[]{0x7C6C38, 0x8A8044}, straw,
++                .7f);
++        Ground.grain(p, .13f, .0009f);
++    }
++
++    // ---- Shores -----------------------------------------------------------
++
++    private static void sand(Painting p, boolean broad) {
++        Ground.earth(p, 0xE0CA94, 0xEEDCAC, .005f, .0007f);
++        Ground.ripples(p, broad ? 3 : 5, broad ? 11 : 17, broad ? .009f : .006f, broad ? 1.3f : 1.0f, 0xD6BE88, 0xF2E2B2);
++        Plants.stones(p, 2600, .003f, .008f, .7f, .4f, .2f, 0, 0xD0B882, 0xF4ECD0, 0xB09868);
++        shells(p, broad ? 420 : 140, .008f, broad ? .028f : .018f);
++        Plants.stones(p, broad ? 70 : 30, .01f, .022f, .55f, .3f, .2f, 0, 0xC8B488, 0xA8987C);
++        Ground.grain(p, .11f, .0006f);
++    }
++
++    private static void washedSand(Painting p) {
++        Ground.earth(p, 0xD2BC8C, 0xE0CC9C, .005f, .0003f);
++        Ground.ripples(p, 2, 9, .004f, 2.0f, 0xC4AF80, 0xE8D8A8);
++        Plants.stones(p, 1800, .003f, .007f, .5f, .3f, .2f, 0, 0xC4AF80, 0xF0E4C4, 0x9C8C68);
++        shells(p, 260, .007f, .022f);
++        Ground.grain(p, .08f, .0003f);
++    }
++
++    private static void looseSand(Painting p) {
++        Ground.earth(p, 0xE6D29E, 0xEAD8A6, .006f, .0016f, .03f);
++        Plants.stones(p, 900, .003f, .007f, .6f, .4f, .15f, 0, 0xD4BC86, 0xF2E8C8);
++        Ground.grain(p, .08f, .0009f);
++    }
++
++    /** Broken and whole shells: fans with ribs, pale. */
++    private static void shells(Painting p, int count, float small, float large) {
++        p.scatter(count, (x, y) -> {
++            float size   = p.range(small, large);
++            int   colour = p.vary(p.pick(0xF6EEDC, 0xE8D0B8, 0xF0E0C0, 0xD8C8B8, 0xC8A890), .06f, .02f);
++            Leaves.leaf(p, x, y, p.angle(), size, size * p.range(.6f, 1.1f), p.chance(.6) ? HEART : OVAL,
++                    p.heightAt(x, y) + size * .12f, 0, -size * .2f, p.chance(.3) ? .2f : 0, colour,
++                    Painting.mix(colour, 0x907860, .45f));
++        });
++    }
++
++    private static void gravel(Painting p, boolean slate, boolean flat) {
++        int[] colours = slate ? new int[]{0x8A8F94, 0x6A7078, 0x949AA0, 0x626872, 0x7C848A, 0x747880}
++                              : new int[]{0xB0AFA7, 0x8C8B83, 0xBAB7AC, 0x9C968C, 0xA8A49C, 0xB2A89C};
++        Ground.earth(p, slate ? 0x4A5056 : 0x76736A, slate ? 0x646A70 : 0x959184, .006f, .003f);
++        float thick = flat ? .32f : .75f;
++        Plants.stones(p, 9000, .008f, .015f, thick, .3f, .15f, 0, colours);
++        if (flat) {
++            // a size up and low, so that each shows as a small plate
++            Plants.stones(p, 4800, .025f, .037f, thick, .3f, .13f, 0, colours);
++        } else {
++            Plants.stones(p, 10500, .017f, .027f, thick, .18f, .13f, 0, colours);
++        }
++        Ground.grain(p, .06f, .0003f);
++    }
++
++    private static void coral(Painting p, boolean nubs) {
++        Ground.earth(p, 0xD4705C, 0xEE9880, .007f, .004f);
++        int[] colours = {0xF08460, 0xCC5C7C, 0xF49478, 0xE86050, 0xF4B098, 0xB44C6C, 0xF8C8B4};
++        Plants.stones(p, 4000, .005f, .018f, .8f, .9f, .3f, 0, colours);
++        p.scatter(nubs ? 500 : 1500, (x, y) ->
++                Pebbles.coral(p, x, y, p.range(.03f, .1f), p.range(.009f, .02f), p.vary(p.pick(colours), .08f, .03f)));
++        if (nubs) {
++            Plants.stones(p, 1300, .018f, .055f, .65f, 1f, .4f, 0, colours);
++            shells(p, 220, .012f, .035f);
++        }
++        p.scatter(350, (x, y) -> Strokes.blade(p, x, y, p.angle(), p.range(.015f, .04f), p.range(.004f, .007f),
++                p.range(-1, 1), Pebbles.rest(p, x, y, .015f), Pebbles.rest(p, x, y, .015f) + .004f, .002f, -.002f,
++                .3f, 0xF4C4B0, 0xFFDCCC));
++        Ground.grain(p, .1f, .0005f);
++    }
++}
+diff --git a/src/Ross/Modules/texture/ColourPacker.java b/src/Ross/Modules/texture/ColourPacker.java
+new file mode 100644
+index 0000000..f4258d2
+--- /dev/null
++++ b/src/Ross/Modules/texture/ColourPacker.java
+@@ -0,0 +1,102 @@
++package Ross.Modules.texture;
++
++/** Turns a painting into a {@link ColourTexture}: half its texels across, smoothed, with its mip levels. */
++public final class ColourPacker {
++
++    private ColourPacker() { }
++
++    /**
++     * @param mean     the colour that the whole is brought to, as {@code 0xRRGGBB}
++     * @param relief   the share of the painting's slopes that the light is to see
++     * @param gain     receives the factor by which each channel had to be multiplied
++     */
++    public static ColourTexture pack(Painting p, int mean, float relief, float maxSlope, float[] gain) {
++        int     n = p.texels / 2;
++        float[] h = halved(p.height, p.texels);
++        float[][] colour = {halved(p.red, p.texels), halved(p.green, p.texels), halved(p.blue, p.texels)};
++        for (int c = 0; c < 3; c++) {
++            float target = mean >> (16 - 8 * c) & 255, factor = 1;
++            // what is cut off at white makes a second and third pass needed
++            for (int pass = 0; pass < 3; pass++) {
++                double sum = 0;
++                for (float v : colour[c]) sum += Math.min(255, v * factor);
++                factor *= (float) (target / Math.max(1, sum / colour[c].length));
++            }
++            gain[c] = factor;
++            for (int i = 0; i < colour[c].length; i++) colour[c][i] = Math.min(255, colour[c][i] * factor);
++        }
++
++        // the edges of thin things are cliffs a texel wide, which would only glitter
++        float[] soft = blurred(blurred(h, n), n);
++        float[] sx = new float[n * n], sy = new float[n * n];
++        float   twice = 2 * p.metres / n;
++        for (int y = 0, i = 0; y < n; y++) {
++            for (int x = 0; x < n; x++, i++) {
++                sx[i] = limit(relief * (soft[at(x + 1, y, n)] - soft[at(x - 1, y, n)]) / twice, maxSlope);
++                sy[i] = limit(relief * (soft[at(x, y + 1, n)] - soft[at(x, y - 1, n)]) / twice, maxSlope);
++            }
++        }
++
++        float lowest = Float.MAX_VALUE, highest = -Float.MAX_VALUE;
++        for (float v : h) {
++            lowest  = Math.min(lowest, v);
++            highest = Math.max(highest, v);
++        }
++        float range = Math.max(highest - lowest, 1e-6f);
++
++        int levels = Integer.numberOfTrailingZeros(n) + 1;
++        byte[][] rgba = new byte[levels][], rg = new byte[levels][];
++        for (int level = 0, wide = n; level < levels; level++, wide /= 2) {
++            rgba[level] = new byte[wide * wide * 4];
++            rg[level]   = new byte[wide * wide * 2];
++            for (int i = 0; i < wide * wide; i++) {
++                for (int c = 0; c < 3; c++) rgba[level][i * 4 + c] = unorm(colour[c][i] / 255f);
++                rgba[level][i * 4 + 3] = unorm((h[i] - lowest) / range);
++                rg[level][i * 2]       = unorm(.5f + .5f * sx[i] / maxSlope);
++                rg[level][i * 2 + 1]   = unorm(.5f + .5f * sy[i] / maxSlope);
++            }
++            if (wide > 1) {
++                for (int c = 0; c < 3; c++) colour[c] = halved(colour[c], wide);
++                h  = halved(h, wide);
++                sx = halved(sx, wide);
++                sy = halved(sy, wide);
++            }
++        }
++        return new ColourTexture(n, p.metres, maxSlope, lowest, highest, rgba, rg);
++    }
++
++    private static int at(int x, int y, int n) {
++        return (y & (n - 1)) * n + (x & (n - 1));
++    }
++
++    private static float[] blurred(float[] from, int n) {
++        float[] across = new float[n * n], to = new float[n * n];
++        for (int y = 0, i = 0; y < n; y++) {
++            for (int x = 0; x < n; x++, i++) across[i] = .25f * from[at(x - 1, y, n)] + .5f * from[i] + .25f * from[at(x + 1, y, n)];
++        }
++        for (int y = 0, i = 0; y < n; y++) {
++            for (int x = 0; x < n; x++, i++) to[i] = .25f * across[at(x, y - 1, n)] + .5f * across[i] + .25f * across[at(x, y + 1, n)];
++        }
++        return to;
++    }
++
++    private static float limit(float x, float most) {
++        return Math.max(-most, Math.min(most, x));
++    }
++
++    private static byte unorm(float x) {
++        return (byte) Math.max(0, Math.min(255, Math.round(x * 255)));
++    }
++
++    private static float[] halved(float[] from, int wide) {
++        int     half = wide / 2;
++        float[] to   = new float[half * half];
++        for (int y = 0; y < half; y++) {
++            for (int x = 0; x < half; x++) {
++                int i = 2 * y * wide + 2 * x;
++                to[y * half + x] = .25f * (from[i] + from[i + 1] + from[i + wide] + from[i + wide + 1]);
++            }
++        }
++        return to;
++    }
++}
+diff --git a/src/Ross/Modules/texture/ColourTexture.java b/src/Ross/Modules/texture/ColourTexture.java
+new file mode 100644
+index 0000000..2bfabc0
+--- /dev/null
++++ b/src/Ross/Modules/texture/ColourTexture.java
+@@ -0,0 +1,17 @@
++package Ross.Modules.texture;
++
++/**
++ * A finished texture with colours of its own that repeats, in two images as they go to the GPU.
++ *
++ * @param texels   across the finest level
++ * @param metres   that the texture covers
++ * @param maxSlope metres of height to a metre
++ * @param lowest   metres
++ * @param highest  metres
++ * @param colour   levels of RGBA8: the unshaded colour and the height, {@code lowest} to {@code highest}; the finest
++ *                 first, row 0 the bottom one
++ * @param slope    levels of RG8: the slope of the height to the right and upward, each -{@code maxSlope} to
++ *                 +{@code maxSlope}
++ */
++public record ColourTexture(int texels, float metres, float maxSlope, float lowest, float highest, byte[][] colour,
++                            byte[][] slope) { }
+diff --git a/src/Ross/Modules/texture/Ground.java b/src/Ross/Modules/texture/Ground.java
+new file mode 100644
+index 0000000..1337791
+--- /dev/null
++++ b/src/Ross/Modules/texture/Ground.java
+@@ -0,0 +1,90 @@
++package Ross.Modules.texture;
++
++/** What lies under everything: earth, sand or mud, filled in before anything is laid on it. */
++public final class Ground {
++
++    private Ground() { }
++
++    /**
++     * Earth of two colours in crumbs and clouds.
++     *
++     * @param crumb metres across the crumbs
++     * @param high  metres that they stand
++     */
++    public static void earth(Painting p, int dark, int light, float crumb, float high) {
++        earth(p, dark, light, crumb, high, .12f);
++    }
++
++    /** As the other {@code earth}, with clouds of light and dark about {@code broad} metres across. */
++    public static void earth(Painting p, int dark, int light, float crumb, float high, float broad) {
++        Cells cells  = new Cells(p.cells(crumb), p.cells(crumb), p.next());
++        int   clouds = p.next(), grain = p.next(), f = p.cells(broad), texels = p.texels;
++        p.everywhere((i, u, v) -> {
++            cells.at(u, v);
++            float own   = (cells.id >>> 9 & 255) / 255f;
++            float dome  = Math.max(0, 1 - 1.6f * cells.f1 * cells.f1);
++            float cloud = Noise.fbm(u, v, f, f, 4, .7f, clouds);
++            float white = Noise.unit((int) (u * texels) >> 1, (int) (v * texels) >> 1, grain) - .5f;
++            p.height[i] = high * (dome * (.3f + own) + .8f * cloud + .25f * white);
++            p.paint(i, Painting.mix(dark, light, .5f + 1.4f * cloud + .5f * (own - .5f) + .35f * white), 1);
++        });
++    }
++
++    /** Grains of single texels, lighter and darker, over whatever lies there. */
++    public static void grain(Painting p, float strength, float high) {
++        int seed = p.next(), dark = p.next();
++        p.everywhere((i, u, v) -> {
++            int   x = (int) (u * p.texels) >> 1, y = (int) (v * p.texels) >> 1;
++            float white = Noise.unit(x, y, seed) - .5f;
++            float k     = 1 + strength * white + (Noise.unit(x, y, dark) > .985f ? -2 * strength : 0);
++            p.red[i]    *= k;
++            p.green[i]  *= k;
++            p.blue[i]   *= k;
++            p.height[i] += high * white;
++        });
++    }
++
++    /**
++     * Ripples left by water: rounded troughs and narrow crests that wander and fork.
++     *
++     * @param across whole waves across the tile, {@code up} upward: their direction and length
++     */
++    public static void ripples(Painting p, int across, int up, float high, float wander, int trough, int crest) {
++        Fractal warp = new Fractal(p.next(), p.cells(.5f), 256, .55);
++        Fractal amp  = new Fractal(p.next(), p.cells(.3f), 256, .55);
++        p.everywhere((i, u, v) -> {
++            float phase = across * u + up * v + wander * warp.fbm(u, v);
++            float wave  = .5f - .5f * (float) Math.cos(2 * Math.PI * phase);
++            float crisp = wave * wave;
++            float much  = Math.max(.15f, .8f + 1.2f * amp.fbm(u, v));
++            p.height[i] += high * much * crisp;
++            p.paint(i, Painting.mix(trough, crest, crisp * much), .55f);
++        });
++    }
++
++    /**
++     * Cracks of drying mud along the borders of plates, only where the noise makes it dry.
++     *
++     * @param plate metres across the plates
++     * @param share of the surface that has cracked
++     */
++    public static void cracked(Painting p, float plate, float width, float depth, float share, int inside) {
++        Cells   cells = new Cells(p.cells(plate), p.cells(plate), p.next());
++        Fractal bendU = new Fractal(p.next(), p.cells(.15f), 512, .6);
++        Fractal bendV = new Fractal(p.next(), p.cells(.15f), 512, .6);
++        Fractal dry   = new Fractal(p.next(), p.cells(.3f), 256, .55);
++        float   bend  = .35f * plate / p.metres, cell = p.metres / p.cells(plate);
++        p.everywhere((i, u, v) -> {
++            float wet = Noise.smooth(.25f - share, .45f - share, .5f * dry.fbm(u, v) * 2);
++            if (wet <= 0) return;
++            cells.at(u + bend * bendU.fbm(u, v), v + bend * bendV.fbm(u, v));
++            float d    = cells.border * cell;
++            float wide = width * wet * (.4f + (cells.id >>> 11 & 255) / 255f);
++            // plates curl up at their rims
++            p.height[i] += .4f * depth * wet * (1 - Noise.smooth(0, plate * .25f, d));
++            float cut = 1 - Noise.smooth(wide * .5f, wide, d);
++            p.height[i] -= depth * cut;
++            p.paint(i, inside, cut);
++        });
++    }
++}
+diff --git a/src/Ross/Modules/texture/Leaves.java b/src/Ross/Modules/texture/Leaves.java
+new file mode 100644
+index 0000000..56612e9
+--- /dev/null
++++ b/src/Ross/Modules/texture/Leaves.java
+@@ -0,0 +1,159 @@
++package Ross.Modules.texture;
++
++/** Broad leaves, fern fronds and cushions of moss. */
++public final class Leaves {
++
++    /** The outline of a leaf. */
++    public enum Shape {
++        /** long, pointed at both ends */
++        LANCE,
++        /** egg-shaped with a short point */
++        OVAL,
++        /** broad at the stalk, which sits in a notch */
++        HEART,
++        /** with lobes along both sides */
++        LOBED
++    }
++
++    private Leaves() { }
++
++    /**
++     * One leaf.
++     *
++     * @param width    metres at its widest
++     * @param z        height of its middle
++     * @param pitch    height that its tip stands above its stalk end
++     * @param cup      height of its edges above its midrib
++     * @param rot      share of it that has been eaten away, 0 to about .4
++     * @param vein     colour of the ribs
++     */
++    public static void leaf(Painting p, float x, float y, float heading, float length, float width, Shape shape,
++                            float z, float pitch, float cup, float rot, int colour, int vein) {
++        float ex = (float) Math.cos(heading), ey = (float) Math.sin(heading);
++        int   holes = p.next(), blotch = p.next();
++        int   spots = p.cells(.012f), patches = p.cells(.03f);
++        float skew = p.range(-.12f, .12f);
++        float edge = p.range(.82f, 1.08f);
++        p.around(x, y, .56f * Math.max(length, width), (i, dx, dy) -> {
++            float s = (dx * ex + dy * ey) / length + .5f;
++            if (s < 0 || s > 1) return;
++            // the midrib is seldom straight
++            float t = (dy * ex - dx * ey) / (.5f * width) - skew * 4 * s * (1 - s) * 2;
++            float half = switch (shape) {
++                case LANCE -> (float) (Math.pow(Math.sin(Math.PI * Math.pow(s, .8)), .9));
++                case OVAL  -> (float) Math.sqrt(Math.max(0, 1 - (2 * s - 1) * (2 * s - 1))) * (s > .85f ? (1 - s) / .15f * .4f + .6f : 1);
++                case HEART -> (float) Math.sqrt(Math.max(0, Math.sin(Math.PI * Math.min(1, s * .85f + .15f))))
++                        * (1 - .55f * s * s) * (s < .12f ? .3f + s * 6 : 1);
++                case LOBED -> (float) Math.sin(Math.PI * s) * (.72f + .28f * (float) Math.abs(Math.sin(s * 11)));
++            };
++            half *= t > 0 ? 1 : edge;
++            float across = Math.abs(t);
++            if (across > half || half <= 0) return;
++            float u = (i % p.texels) / (float) p.texels, v = (i / p.texels) / (float) p.texels;
++            if (rot > 0 && Noise.fbm(u, v, spots, spots, 3, .7f, holes) > .62f - 1.2f * rot) return;
++            float rim  = across / half;
++            float high = z + pitch * (s - .5f) + cup * rim * rim * half;
++            int   c = Painting.mix(colour, vein, .5f * Math.max(0, 1 - across * width / .004f));
++            // side ribs, running forward from the midrib
++            float rib = (s * length - across * width * .45f) / .011f;
++            if (across > .06f && rib - Math.floor(rib) < .14f) c = Painting.mix(c, vein, .25f);
++            float patch = Noise.fbm(u, v, patches, patches, 3, .6f, blotch);
++            c = Painting.rgb((c >> 16 & 255) * (1 + .35f * patch), (c >> 8 & 255) * (1 + .3f * patch),
++                             (c & 255) * (1 + .2f * patch));
++            if (rim > .86f) c = Painting.mix(c, vein, .12f);
++            p.put(i, high, c);
++        });
++    }
++
++    /**
++     * A fallen leaf, dry or rotting: curled, ragged at its edge and eaten through.
++     *
++     * @param curl  height that its sides and ends stand above its middle, or lie below it if negative
++     * @param tear  how far its edge is torn, 0 to about .5
++     * @param rot   share of it that has been eaten away, 0 to about .4
++     * @param vein  colour of the ribs
++     */
++    public static void dead(Painting p, float x, float y, float heading, float length, float width, Shape shape,
++                            float z, float curl, float tear, float rot, int colour, int vein) {
++        float ex = (float) Math.cos(heading), ey = (float) Math.sin(heading);
++        int   holes = p.next(), blotch = p.next(), ragged = p.next();
++        int   spots = p.cells(.012f), patches = p.cells(.028f), bites = p.cells(.016f);
++        float skew  = p.range(-.2f, .2f), twist = p.range(-.6f, .6f);
++        p.around(x, y, .6f * Math.max(length, width), (i, dx, dy) -> {
++            float u = (i % p.texels) / (float) p.texels, v = (i / p.texels) / (float) p.texels;
++            float torn = tear * Noise.fbm(u, v, bites, bites, 3, .65f, ragged);
++            float s = (dx * ex + dy * ey) / length + .5f + .35f * torn;
++            if (s < 0 || s > 1) return;
++            float t = (dy * ex - dx * ey) / (.5f * width) - skew * 8 * s * (1 - s);
++            float half = switch (shape) {
++                case LANCE -> (float) Math.pow(Math.sin(Math.PI * Math.pow(s, .8)), .9);
++                case OVAL  -> (float) Math.sqrt(Math.max(0, 1 - (2 * s - 1) * (2 * s - 1)));
++                case HEART -> (float) Math.sqrt(Math.max(0, Math.sin(Math.PI * Math.min(1, s * .85f + .15f))))
++                        * (1 - .55f * s * s);
++                case LOBED -> (float) Math.sin(Math.PI * s) * (.72f + .28f * (float) Math.abs(Math.sin(s * 11)));
++            };
++            half *= 1 + 1.3f * torn;
++            float across = Math.abs(t);
++            if (across > half || half <= 0) return;
++            float eaten = Noise.fbm(u, v, spots, spots, 3, .7f, holes);
++            if (eaten > .62f - 1.2f * rot) return;
++            float rim = across / half, end = 2 * s - 1;
++            // one side rolls up further than the other
++            float high = z + curl * (rim * rim * (1 + (t > 0 ? twist : -twist)) * half + .7f * end * end * end * end)
++                    + .0012f * Math.max(0, 1 - across * width / .006f);
++            int   c = Painting.mix(colour, vein, .45f * Math.max(0, 1 - across * width / .004f));
++            float rib = (s * length - across * width * .45f) / .012f;
++            if (across > .06f && rib - Math.floor(rib) < .13f) c = Painting.mix(c, vein, .22f);
++            float patch = Noise.fbm(u, v, patches, patches, 3, .6f, blotch);
++            c = Painting.rgb((c >> 16 & 255) * (1 + .4f * patch), (c >> 8 & 255) * (1 + .4f * patch),
++                             (c & 255) * (1 + .36f * patch));
++            // the edge and the rims of holes are the oldest
++            if (rim > .84f || eaten > .57f - 1.2f * rot) c = Painting.mix(c, 0x2A2018, .22f);
++            p.put(i, high, c);
++        });
++    }
++
++    /** A frond: a curving rib with leaflets on both sides, shorter towards the tip. */
++    public static void frond(Painting p, float x, float y, float heading, float length, float curve, float z,
++                             int colour, int rib) {
++        int   pairs = 11 + p.random.nextInt(5);
++        float step  = length / pairs;
++        float a     = heading - curve / 2;
++        for (int k = 0; k < pairs; k++, a += curve / pairs) {
++            float s    = (k + .5f) / pairs;
++            float high = z + .02f * (float) Math.sin(Math.PI * s);
++            Strokes.blade(p, x, y, a, step * 1.15f, .003f, 0, high + .002f, high + .002f, 0, 0, 0, rib, rib);
++            float leaf = length * .2f * (1 - .75f * s) * p.range(.85f, 1.15f);
++            for (int side = -1; side <= 1; side += 2) {
++                float b = a + side * p.range(.9f, 1.25f);
++                leaf(p, x + leaf * .5f * (float) Math.cos(b), y + leaf * .5f * (float) Math.sin(b), b, leaf,
++                        step * .95f, Shape.LANCE, high - .002f, -.006f, .003f, 0,
++                        p.vary(colour, .08f, .03f), Painting.mix(colour, 0xC8E080, .3f));
++            }
++            x += step * (float) Math.cos(a);
++            y += step * (float) Math.sin(a);
++        }
++    }
++
++    /**
++     * A cushion of moss: a low dome crowded with tiny shoots.
++     *
++     * @param radius metres
++     * @param rise   height of its middle above its rim
++     */
++    public static void moss(Painting p, float x, float y, float radius, float z, float rise, int dark, int light) {
++        int   shoots = (int) (radius * radius / (.0032f * .0032f) * 1.1f);
++        float tint   = p.range(0, 1);
++        for (int k = 0; k < shoots; k++) {
++            float r = radius * (float) Math.sqrt(p.range(0, 1)) * p.range(.8f, 1.15f), a = p.angle();
++            float dome = z + rise * (float) Math.sqrt(Math.max(0, 1 - r * r / (radius * radius * 1.35f)));
++            float bright = p.range(0, 1);
++            int   colour = Painting.mix(dark, light, .55f * bright + .45f * tint);
++            float px = x + r * (float) Math.cos(a), py = y + r * (float) Math.sin(a);
++            float size = p.range(.0022f, .0045f);
++            float top  = dome + p.range(-.002f, .002f);
++            p.around(px, py, size, (i, dx, dy) ->
++                    p.put(i, top - (dx * dx + dy * dy) / size * .5f, colour));
++        }
++    }
++}
+diff --git a/src/Ross/Modules/texture/Painting.java b/src/Ross/Modules/texture/Painting.java
+new file mode 100644
+index 0000000..ce56d31
+--- /dev/null
++++ b/src/Ross/Modules/texture/Painting.java
+@@ -0,0 +1,162 @@
++package Ross.Modules.texture;
++
++import java.util.SplittableRandom;
++
++/**
++ * A square that repeats in both directions, on which things are laid: at every texel the height and the colour of what
++ * lies highest there. Unlike a {@link Canvas} it has colours of its own, and none of them shaded. Sizes and places are
++ * in metres, heights too; colours are {@code 0xRRGGBB}.
++ */
++public final class Painting {
++
++    public final int     texels;
++    public final float   metres;
++    public final float[] height, red, green, blue;
++    public final SplittableRandom random;
++    private final int seed;
++    private int uses;
++
++    public Painting(int texels, float metres, int seed) {
++        this.texels = texels;
++        this.metres = metres;
++        this.seed   = seed;
++        this.height = new float[texels * texels];
++        this.red    = new float[texels * texels];
++        this.green  = new float[texels * texels];
++        this.blue   = new float[texels * texels];
++        this.random = new SplittableRandom(seed * 0x9E3779B97F4A7C15L);
++    }
++
++    // ---- Chance -----------------------------------------------------------
++
++    /** A seed for the next use of noise, different from those before. */
++    public int next() {
++        return Noise.hash(seed, ++uses, 4211);
++    }
++
++    public float range(float from, float to) {
++        return from + (float) random.nextDouble() * (to - from);
++    }
++
++    public float angle() {
++        return range(0, (float) (2 * Math.PI));
++    }
++
++    public boolean chance(double share) {
++        return random.nextDouble() < share;
++    }
++
++    public int pick(int... colours) {
++        return colours[random.nextInt(colours.length)];
++    }
++
++    /** The colour a little lighter or darker, and a little off in hue. */
++    public int vary(int colour, float light, float hue) {
++        float l = 1 + range(-light, light);
++        return rgb((colour >> 16 & 255) * (l + range(-hue, hue)), (colour >> 8 & 255) * l,
++                   (colour & 255) * (l + range(-hue, hue)));
++    }
++
++    public static int rgb(float r, float g, float b) {
++        return channel(r) << 16 | channel(g) << 8 | channel(b);
++    }
++
++    private static int channel(float c) {
++        return Math.max(0, Math.min(255, Math.round(c)));
++    }
++
++    public static int mix(int from, int to, float t) {
++        t = Math.max(0, Math.min(1, t));
++        return rgb((from >> 16 & 255) + ((to >> 16 & 255) - (from >> 16 & 255)) * t,
++                   (from >> 8 & 255) + ((to >> 8 & 255) - (from >> 8 & 255)) * t,
++                   (from & 255) + ((to & 255) - (from & 255)) * t);
++    }
++
++    // ---- Spread -----------------------------------------------------------
++
++    /** Where one thing of many is laid. */
++    public interface Place {
++        void at(float x, float y);
++    }
++
++    /**
++     * About {@code count} places, one somewhere in each cell of a lattice, visited in no order: even all over, so that
++     * a repeat has nothing to be known by.
++     */
++    public void scatter(int count, Place place) {
++        int   across = Math.max(1, (int) Math.round(Math.sqrt(count)));
++        int[] order  = new int[across * across];
++        for (int i = 0; i < order.length; i++) {
++            int j = random.nextInt(i + 1);
++            order[i] = order[j];
++            order[j] = i;
++        }
++        float cell = metres / across;
++        for (int k : order) place.at((k % across + range(0, 1)) * cell, (k / across + range(0, 1)) * cell);
++    }
++
++    // ---- Laying -----------------------------------------------------------
++
++    /** Texels beyond the edges are those of the other side. */
++    public int index(int x, int y) {
++        return Math.floorMod(y, texels) * texels + Math.floorMod(x, texels);
++    }
++
++    public float texel() {
++        return metres / texels;
++    }
++
++    /** The height at a point. */
++    public float heightAt(float x, float y) {
++        return height[index(Noise.floor(x / texel()), Noise.floor(y / texel()))];
++    }
++
++    /** Lays one texel, if it is higher than what lies there. */
++    public void put(int i, float z, int colour) {
++        if (z <= height[i]) return;
++        height[i] = z;
++        paint(i, colour, 1);
++    }
++
++    /** Colours what lies there, by {@code share} of the way. */
++    public void paint(int i, int colour, float share) {
++        red[i]   += ((colour >> 16 & 255) - red[i]) * share;
++        green[i] += ((colour >> 8 & 255) - green[i]) * share;
++        blue[i]  += ((colour & 255) - blue[i]) * share;
++    }
++
++    /** Called for every texel within a circle. */
++    public interface Spot {
++        /** @param i of the texel; {@code dx} and {@code dy} from the centre, metres */
++        void at(int i, float dx, float dy);
++    }
++
++    public void around(float x, float y, float radius, Spot spot) {
++        float texel = texel();
++        int   x0 = Noise.floor((x - radius) / texel), x1 = Noise.floor((x + radius) / texel);
++        int   y0 = Noise.floor((y - radius) / texel), y1 = Noise.floor((y + radius) / texel);
++        for (int ty = y0; ty <= y1; ty++) {
++            float dy = (ty + .5f) * texel - y;
++            for (int tx = x0; tx <= x1; tx++) {
++                float dx = (tx + .5f) * texel - x;
++                if (dx * dx + dy * dy <= radius * radius) spot.at(index(tx, ty), dx, dy);
++            }
++        }
++    }
++
++    /** Every texel, with its place in tiles. */
++    public interface Field {
++        void at(int i, float u, float v);
++    }
++
++    public void everywhere(Field field) {
++        for (int y = 0, i = 0; y < texels; y++) {
++            for (int x = 0; x < texels; x++, i++) field.at(i, (x + .5f) / texels, (y + .5f) / texels);
++        }
++    }
++
++    /** Whole cells across the tile for features of about this size. */
++    public int cells(float size) {
++        return Math.max(1, Math.round(metres / size));
++    }
++}
+diff --git a/src/Ross/Modules/texture/Pebbles.java b/src/Ross/Modules/texture/Pebbles.java
+new file mode 100644
+index 0000000..154c036
+--- /dev/null
++++ b/src/Ross/Modules/texture/Pebbles.java
+@@ -0,0 +1,91 @@
++package Ross.Modules.texture;
++
++/** Stones, crumbs, shell bits and pieces of coral, each a rounded body that rests on what is there. */
++public final class Pebbles {
++
++    private Pebbles() { }
++
++    /**
++     * Height on which a body of about this radius comes to rest: the higher of what is under its middle and the mean of
++     * what is under its rim.
++     */
++    public static float rest(Painting p, float x, float y, float radius) {
++        float sum = 0, most = p.heightAt(x, y);
++        for (int k = 0; k < 6; k++) {
++            float h = p.heightAt(x + .6f * radius * (float) Math.cos(k * 1.047f),
++                                 y + .6f * radius * (float) Math.sin(k * 1.047f));
++            sum += h;
++            most = Math.max(most, h);
++        }
++        return .5f * (sum / 6 + most);
++    }
++
++    /**
++     * One stone.
++     *
++     * @param long_  half its length, metres, and {@code wide} half its width
++     * @param thick  metres from its rim to its top
++     * @param base   height of its rim
++     * @param rough  how far its outline and faces are from smooth, 0 to 1
++     * @param grain  how much lighter and darker its grains are, 0 to 1
++     * @param vein   colour of a band through it, or -1 for none
++     */
++    public static void stone(Painting p, float x, float y, float long_, float wide, float turn, float thick,
++                             float base, float rough, float grain, int colour, int vein) {
++        float ex = (float) Math.cos(turn), ey = (float) Math.sin(turn);
++        int   seed = p.next(), speck = p.next();
++        float[] wave = new float[3], phase = new float[3];
++        for (int k = 0; k < 3; k++) {
++            wave[k]  = rough * p.range(0, .13f) / (k + 1) * 1.6f;
++            phase[k] = p.angle();
++        }
++        float tiltX = p.range(-.35f, .35f) * thick, tiltY = p.range(-.35f, .35f) * thick;
++        float band = p.range(-.4f, .4f), square = p.range(2, 2.7f);
++        p.around(x, y, long_ * 1.3f, (i, dx, dy) -> {
++            float a = (dx * ex + dy * ey) / long_, b = (dy * ex - dx * ey) / wide;
++            float d = (float) Math.pow(Math.pow(Math.abs(a), square) + Math.pow(Math.abs(b), square), 1 / square);
++            if (d > 1.3f) return;
++            float angle = (float) Math.atan2(b, a);
++            for (int k = 0; k < 3; k++) d *= 1 + wave[k] * (float) Math.sin((k + 2) * angle + phase[k]);
++            if (d >= 1) return;
++            int   tx = i % p.texels, ty = i / p.texels;
++            float u = tx / (float) p.texels, v = ty / (float) p.texels;
++            float dome = (float) Math.sqrt(1 - d * d);
++            float lump = rough * Noise.fbm(u, v, p.cells(.02f), p.cells(.02f), 3, .6f, seed);
++            float z = base + thick * (.25f + .75f * dome + .4f * lump) + (tiltX * a + tiltY * b);
++            float g = Noise.unit(tx >> 2, ty >> 2, speck) - .5f;
++            float k = 1 + grain * g + .25f * grain * Noise.fbm(u, v, p.cells(.04f), p.cells(.04f), 3, .65f, speck);
++            int   c = Painting.rgb((colour >> 16 & 255) * k, (colour >> 8 & 255) * k, (colour & 255) * k);
++            if (vein >= 0 && Math.abs(b - band + .25f * lump) < .09f) c = Painting.mix(c, vein, .7f);
++            p.put(i, z, c);
++        });
++    }
++
++    /** A branch of broken coral: a short thick stick with stubs, pitted all over. */
++    public static void coral(Painting p, float x, float y, float length, float thick, int colour) {
++        float a = p.angle(), bend = p.range(-1f, 1f);
++        float base = rest(p, x, y, length / 2);
++        Strokes.blade(p, x, y, a, length, thick, bend, base + thick * .4f, base + thick * .4f, thick * .2f,
++                -thick * .5f, 0, colour, p.vary(colour, .1f, .03f));
++        int stubs = 1 + p.random.nextInt(3);
++        for (int k = 0; k < stubs; k++) {
++            float along = p.range(.15f, .85f) * length;
++            float side  = a + (p.chance(.5) ? 1 : -1) * p.range(.6f, 1.3f);
++            Strokes.blade(p, x + along * (float) Math.cos(a), y + along * (float) Math.sin(a), side,
++                    length * p.range(.2f, .5f), thick * .7f, p.range(-.5f, .5f), base + thick * .35f,
++                    base + thick * .3f, 0, -thick * .35f, 0, colour, Painting.mix(colour, 0xFFF0E0, .2f));
++        }
++        // the pores, a colour and a small pit
++        int pores = (int) (length * thick / (.006f * .006f) * .2f);
++        for (int k = 0; k < pores; k++) {
++            float along = p.range(0, length);
++            float px = x + along * (float) Math.cos(a) + p.range(-thick, thick) / 3;
++            float py = y + along * (float) Math.sin(a) + p.range(-thick, thick) / 3;
++            p.around(px, py, .0018f, (i, dx, dy) -> {
++                if (p.height[i] < base) return;
++                p.height[i] -= .0015f;
++                p.paint(i, Painting.mix(colour, 0x70303A, .5f), .6f);
++            });
++        }
++    }
++}
+diff --git a/src/Ross/Modules/texture/Strokes.java b/src/Ross/Modules/texture/Strokes.java
+new file mode 100644
+index 0000000..86ce301
+--- /dev/null
++++ b/src/Ross/Modules/texture/Strokes.java
+@@ -0,0 +1,72 @@
++package Ross.Modules.texture;
++
++/** Long thin things: blades, straws, needles and twigs. */
++public final class Strokes {
++
++    private static final int PIECES = 7;
++
++    private Strokes() { }
++
++    /**
++     * One blade from its root, curving.
++     *
++     * @param width  metres at its widest
++     * @param curve  radians that its direction turns from root to tip
++     * @param low    height of the root
++     * @param high   height of the tip
++     * @param sag    how much the middle stands above the straight line between them
++     * @param fold   height of its edges above its middle, or below it if negative
++     * @param taper  0 for a twig, as wide at the end as at the start; 1 for a blade, which ends in a point
++     */
++    public static void blade(Painting p, float x, float y, float heading, float length, float width, float curve,
++                             float low, float high, float sag, float fold, float taper, int root, int tip) {
++        float step = length / PIECES;
++        for (int k = 0; k < PIECES; k++) {
++            float a  = heading + curve * ((k + .5f) / PIECES - .5f);
++            float ex = (float) Math.cos(a) * step, ey = (float) Math.sin(a) * step;
++            int   piece = k;
++            float wide = Math.max(width, p.texel() * 1.3f);
++            float ox = x, oy = y;
++            p.around(x + ex / 2, y + ey / 2, step / 2 + wide, (i, dx, dy) -> {
++                float px = dx + ex / 2, py = dy + ey / 2;
++                float t  = (px * ex + py * ey) / (step * step);
++                float on = Math.max(0, Math.min(1, t));
++                float s  = (piece + on) / PIECES;
++                float half = wide * .5f * (1 - taper * s * s) * (1 - taper * .4f * (1 - Math.min(1, s * 6)));
++                float qx = px - on * ex, qy = py - on * ey;
++                float d2 = qx * qx + qy * qy;
++                if (d2 > half * half) return;
++                float side   = (px * ey - py * ex) / (step * Math.max(half, 1e-6f));
++                float across = Math.min(1, Math.abs(side));
++                float z = low + (high - low) * s + sag * 4 * s * (1 - s) + fold * (across - .5f)
++                        + .25f * half * (1 - across * across);
++                // the two halves of a blade differ a little, and its midrib is pale
++                int colour = Painting.mix(root, tip, s);
++                if (taper > 0) {
++                    float light = side > 0 ? 1.06f : .95f;
++                    colour = Painting.rgb((colour >> 16 & 255) * light, (colour >> 8 & 255) * light,
++                                          (colour & 255) * light);
++                    if (across < .18f && width > .005f) colour = Painting.mix(colour, 0xD8E090, .18f);
++                }
++                p.put(i, z, colour);
++            });
++            x += ex;
++            y += ey;
++        }
++    }
++
++    /** A dead twig, lying on whatever is there, with a side shoot or two. */
++    public static void twig(Painting p, float x, float y, float length, float width, int colour) {
++        float a = p.angle(), bend = p.range(-.7f, .7f);
++        float lie = .5f * (p.heightAt(x, y)
++                + p.heightAt(x + length * (float) Math.cos(a), y + length * (float) Math.sin(a))) + width;
++        blade(p, x, y, a, length, width, bend, lie, lie, width, 0, .25f, colour, p.vary(colour, .2f, .03f));
++        int shoots = p.random.nextInt(3);
++        for (int k = 0; k < shoots; k++) {
++            float along = p.range(.25f, .75f) * length;
++            float side  = a + (p.chance(.5) ? 1 : -1) * p.range(.5f, 1.1f);
++            blade(p, x + along * (float) Math.cos(a), y + along * (float) Math.sin(a), side, length * p.range(.15f, .35f),
++                    width * .55f, p.range(-.5f, .5f), lie, lie - width, 0, 0, .5f, colour, colour);
++        }
++    }
++}
+diff --git a/src/Ross/Modules/world/terrain/surface/GroundType.java b/src/Ross/Modules/world/terrain/surface/GroundType.java
+index 3786409..2519ba2 100644
+--- a/src/Ross/Modules/world/terrain/surface/GroundType.java
++++ b/src/Ross/Modules/world/terrain/surface/GroundType.java
+@@ -5,26 +5,26 @@ import Ross.Modules.world.terrain.region.Biome;
+ 
+ /**
+  * The kinds of ground and everything that sets how each looks: the one place for these numbers. A terrain point stores
+- * only its kind; the shader draws the rest per pixel, see {@code common/soil.glsl}. Rock is painted over it.
++ * only its kind; the shader lays the kind's texture over it, see {@code common/soil.glsl}. Rock is painted over it.
+  *
+  * <p>The ordinal is what the colour texture holds, so it reaches the GPU.
+  */
+ public enum GroundType {
+-    //             colour    second    share  piece  relief  drawn as     tuft: height, density, clumping  loose
+-    WET_SAND    (0xE6D5A4, 0xC4AF80, 0.16f, 0.45f, 0.10f, Style.RIPPLES, 0f,    0f,    0f,   true),
+-    SAND        (0xECD9A4, 0xD0B882, 0.20f, 0.55f, 0.18f, Style.RIPPLES, 0f,    0f,    0f,   true),
+-    /** Stronger than it looks in the game: the water over it takes out most of the red. */
+-    CORAL       (0xF08460, 0xCC5C7C, 0.35f, 0.80f, 0.45f, Style.PEBBLES, 0f,    0f,    0f,   false),
++    //             colour    second    share drawn as     tuft: height, density, clumping  loose
++    WET_SAND    (0xE6D5A4, 0xC4AF80, 0.16f, Style.RIPPLES, 0f,    0f,    0f,   true),
++    SAND        (0xECD9A4, 0xD0B882, 0.20f, Style.RIPPLES, 0f,    0f,    0f,   true),
++    /** Redder than it looks in the game: the water over it takes out most of the red. */
++    CORAL       (0xF08460, 0xCC5C7C, 0.35f, Style.PEBBLES, 0f,    0f,    0f,   false),
+     /** Shingle, whose colours here are those of arid places. */
+-    ROCKY_BEACH (0xB0AFA7, 0x8C8B83, 0.40f, 0.18f, 0.50f, Style.PEBBLES, 0f,    0f,    0f,   true),
+-    COAST_GRASS (0x83AD51, 0x978150, 0.28f, 0.32f, 0.40f, Style.FLECKS,  0.35f, 0.60f, 0.5f, false),
+-    DRY_SCRUB   (0xA2884F, 0xCBB46C, 0.40f, 0.38f, 0.35f, Style.FLECKS,  0.40f, 0.40f, 0.8f, false),
+-    GRASSLAND   (0x72A04A, 0x836A3D, 0.28f, 0.32f, 0.40f, Style.FLECKS,  0.50f, 0.90f, 0.3f, false),
+-    CLEARING    (0x91B658, 0x8E7946, 0.22f, 0.32f, 0.32f, Style.FLECKS,  0.30f, 1.00f, 0.2f, false),
+-    LIGHT_CANOPY(0x42803A, 0x715C31, 0.36f, 0.45f, 0.45f, Style.FLECKS,  0.45f, 0.25f, 0.9f, false),
+-    DENSE_JUNGLE(0x1D5931, 0x4A3A24, 0.40f, 0.36f, 0.48f, Style.FLECKS,  0.50f, 0.08f, 1.0f, false),
+-    SWAMP_FOREST(0x505C29, 0x52492F, 0.32f, 0.36f, 0.32f, Style.FLECKS,  0.55f, 0.30f, 0.9f, false),
+-    CLOUD_FOREST(0x35654F, 0x598645, 0.34f, 0.32f, 0.48f, Style.FLECKS,  0.25f, 0.40f, 0.8f, false);
++    ROCKY_BEACH (0xB0AFA7, 0x8C8B83, 0.40f, Style.PEBBLES, 0f,    0f,    0f,   true),
++    COAST_GRASS (0x97AC5E, 0xE6D49C, 0.80f, Style.FLECKS,  0.35f, 0.60f, 0.5f, false),
++    DRY_SCRUB   (0xAC9260, 0xC0A874, 0.40f, Style.FLECKS,  0.40f, 0.40f, 0.8f, false),
++    GRASSLAND   (0x72A04A, 0x836A3D, 0.28f, Style.FLECKS,  0.50f, 0.90f, 0.3f, false),
++    CLEARING    (0x91B658, 0x8E7946, 0.22f, Style.FLECKS,  0.30f, 1.00f, 0.2f, false),
++    LIGHT_CANOPY(0x586A34, 0x7A5A36, 0.55f, Style.FLECKS,  0.45f, 0.25f, 0.9f, false),
++    DENSE_JUNGLE(0x705A44, 0x4D3D2A, 0.35f, Style.FLECKS,  0.50f, 0.08f, 1.0f, false),
++    SWAMP_FOREST(0x505C29, 0x52492F, 0.32f, Style.FLECKS,  0.55f, 0.30f, 0.9f, false),
++    CLOUD_FOREST(0x4A4034, 0x544C40, 0.35f, Style.FLECKS,  0.25f, 0.40f, 0.8f, false);
+ 
+     /** How the two colours lie. The ordinal reaches the shader. */
+     public enum Style { FLECKS, RIPPLES, PEBBLES }
+@@ -38,23 +38,17 @@ public enum GroundType {
+     public final int colour, second;
+     /** Share of the ground that takes the second colour. */
+     public final float share;
+-    /** Metres across of the flecks or pebbles, or from one ripple to the next. */
+-    public final float size;
+-    /** Slope of the small unevenness, which only the light shows. */
+-    public final float relief;
+     public final Style style;
+     /** For the grass that will stand on it: metres high, the share of clumps that grow, how much they gather. */
+     public final float tuftHeight, tuftDensity, tuftClump;
+     /** Loose sand or shingle, against which rock ends in a hard line. */
+     public final boolean loose;
+ 
+-    GroundType(int colour, int second, float share, float size, float relief, Style style,
++    GroundType(int colour, int second, float share, Style style,
+                float tuftHeight, float tuftDensity, float tuftClump, boolean loose) {
+         this.colour      = colour;
+         this.second      = second;
+         this.share       = share;
+-        this.size        = size;
+-        this.relief      = relief;
+         this.style       = style;
+         this.tuftHeight  = tuftHeight;
+         this.tuftDensity = tuftDensity;

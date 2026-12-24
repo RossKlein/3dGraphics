@@ -1,0 +1,147 @@
+import Ross.Modules.soil.*;
+import Ross.Modules.texture.ColourTexture;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.io.*;
+import java.util.*;
+import java.util.List;
+import java.util.concurrent.*;
+import javax.imageio.ImageIO;
+
+/** Makes the textures and draws them lit as the game would. */
+public class Preview {
+    static final String DIR = "/tmp/claude-0/s/261906850980/scratchpad/rock/ground/tex2/";
+    static final int SEED = 12;
+    static String from = DIR + "work/";
+
+    public static void main(String[] args) throws Exception {
+        var all = SoilRecipes.LIST;
+        if (args[0].equals("make")) {
+            Set<Integer> only = new HashSet<>();
+            for (int i = 1; i < args.length; i++) only.add(Integer.parseInt(args[i]));
+            var pool = Executors.newFixedThreadPool(2);
+            List<Future<?>> jobs = new ArrayList<>();
+            for (int i = 0; i < all.size(); i++) {
+                if (!only.isEmpty() && !only.contains(i + 1)) continue;
+                int n = i;
+                jobs.add(pool.submit(() -> {
+                    float[] gain = new float[3];
+                    long t = System.nanoTime();
+                    ColourTexture tex = SoilMaker.make(all.get(n), SEED, gain);
+                    System.out.printf("%2d %-38s %.1f s  gain %.2f %.2f %.2f  height %.0f mm%n", n + 1, all.get(n).name(),
+                            (System.nanoTime() - t) / 1e9, gain[0], gain[1], gain[2], 1000 * (tex.highest() - tex.lowest()));
+                    save(tex, n);
+                }));
+            }
+            for (var j : jobs) j.get();
+            pool.shutdown();
+        } else if (args[0].equals("pages")) pages();
+        else if (args[0].equals("seams")) seams();
+        else if (args[0].equals("some")) {
+            int count = args.length - 1;
+            var out = new BufferedImage(820 * Math.min(count, 2), 860 * ((count + 1) / 2), 1);
+            var g = text(out);
+            for (int k = 0; k < count; k++) tile(g, Integer.parseInt(args[k + 1]) - 1, (k % 2) * 820 + 10, (k / 2) * 860, 800, 1);
+            write(out, "work/some.png");
+        }
+    }
+
+    static void save(ColourTexture t, int n) {
+        try (var out = new ObjectOutputStream(new BufferedOutputStream(new FileOutputStream(DIR + "work/" + (n + 1) + ".tex")))) {
+            out.writeFloat(t.maxSlope()); out.writeObject(t.colour()); out.writeObject(t.slope());
+        } catch (IOException e) { throw new UncheckedIOException(e); }
+    }
+
+    // ---- light, as common/light.glsl has it, the sun high in the upper left
+    static final double[] SUN = {-.4545, .766, -.4545};
+
+    static double[] sunAndSky(double[] n) {
+        double k = smooth(0, .5, SUN[1]);
+        double[] warm = {1.0, .76 + (.97 - .76) * k, .5 + (.9 - .5) * k};
+        double hl = Math.hypot(SUN[0], SUN[2]);
+        double facing = n[0] * SUN[0] + n[1] * SUN[1] + n[2] * SUN[2];
+        double direct = facing > .09 ? facing : Math.pow(Math.max(facing + .09, 0), 2) / (4 * .09);
+        double sky = .6 + .26 * n[1] + .14 * (n[0] * SUN[0] / hl + n[2] * SUN[2] / hl);
+        double[] skyC = {.47, .52, .62}, ground = {.075, .07, .055};
+        double[] out = new double[3];
+        for (int c = 0; c < 3; c++)
+            out[c] = Math.pow(skyC[c] * sky + warm[c] * .75 * direct + ground[c] * (1 - .5 * n[1]), 1 / 1.45);
+        return out;
+    }
+    static double smooth(double a, double b, double x) { double t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t*t*(3-2*t); }
+
+    /** A square of {@code metres} seen from above, {@code px} pixels a side. */
+    static BufferedImage panel(int n, int px, double metres) throws Exception {
+        float maxSlope; byte[][] colour, slope;
+        try (var in = new ObjectInputStream(new BufferedInputStream(new FileInputStream(from + (n + 1) + ".tex")))) {
+            maxSlope = in.readFloat(); colour = (byte[][]) in.readObject(); slope = (byte[][]) in.readObject();
+        }
+        double pixel = metres / px, texel = 2.0 / 1024;
+        int level = Math.max(0, (int) Math.floor(Math.log(pixel / texel) / Math.log(2) + .5));
+        int w = 1024 >> level;
+        var img = new BufferedImage(px, px, 1);
+        double[] v = new double[5];
+        for (int y = 0; y < px; y++) for (int x = 0; x < px; x++) {
+            double tx = (x + .5) * pixel / 2.0 * w - .5, ty = (px - y - .5) * pixel / 2.0 * w - .5;
+            int ix = (int) Math.floor(tx), iy = (int) Math.floor(ty);
+            double fx = tx - ix, fy = ty - iy;
+            Arrays.fill(v, 0);
+            for (int k = 0; k < 4; k++) {
+                int i = Math.floorMod(iy + (k >> 1), w) * w + Math.floorMod(ix + (k & 1), w);
+                double q = ((k & 1) == 0 ? 1 - fx : fx) * ((k >> 1) == 0 ? 1 - fy : fy);
+                for (int c = 0; c < 3; c++) v[c] += q * (colour[level][4 * i + c] & 255);
+                v[3] += q * ((slope[level][2 * i] & 255) / 255.0 * 2 - 1) * maxSlope;
+                v[4] += q * ((slope[level][2 * i + 1] & 255) / 255.0 * 2 - 1) * maxSlope;
+            }
+            // rows go up the image, which is towards -z
+            double len = Math.sqrt(v[3] * v[3] + v[4] * v[4] + 1);
+            double[] light = sunAndSky(new double[]{-v[3] / len, 1 / len, v[4] / len});
+            int rgb = 0;
+            for (int c = 0; c < 3; c++) rgb = rgb << 8 | (int) Math.max(0, Math.min(255, Math.round(v[c] * light[c])));
+            img.setRGB(x, y, rgb);
+        }
+        return img;
+    }
+
+    static Graphics2D text(BufferedImage out) {
+        Graphics2D g = out.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        g.setColor(new Color(30, 30, 34));
+        g.fillRect(0, 0, out.getWidth(), out.getHeight());
+        return g;
+    }
+
+    static void tile(Graphics2D g, int n, int x, int y, int px, double metres) throws Exception {
+        g.setColor(Color.WHITE);
+        String title = (n + 1) + "  " + SoilRecipes.LIST.get(n).name();
+        int size = px >= 800 ? 40 : 20;
+        do g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, size--)); while (g.getFontMetrics().stringWidth(title) > px);
+        g.drawString(title, x, y + 45);
+        g.drawImage(panel(n, px, metres), x, y + 58, null);
+    }
+
+    static void write(BufferedImage img, String name) throws IOException {
+        ImageIO.write(img, "png", new File(DIR + name));
+        System.out.println(DIR + name + " " + img.getWidth() + "x" + img.getHeight());
+    }
+
+    static void pages() throws Exception {
+        new File(DIR + "pages").mkdirs();
+        int count = SoilRecipes.LIST.size();
+        for (int page = 0; page * 4 < count; page++) {
+            var out = new BufferedImage(1630, 2 * 870 + 10, 1);
+            var g = text(out);
+            for (int k = 0; k < 4 && page * 4 + k < count; k++)
+                tile(g, page * 4 + k, 10 + (k % 2) * 810, (k / 2) * 870, 800, 1);
+            write(out, "pages/soil_" + (page + 1) + ".png");
+        }
+    }
+
+    static void seams() throws Exception {
+        int count = SoilRecipes.LIST.size(), columns = 4, px = 500;
+        var out = new BufferedImage(columns * (px + 10) + 10, (count + columns - 1) / columns * (px + 68) + 10, 1);
+        var g = text(out);
+        for (int n = 0; n < count; n++) tile(g, n, 10 + (n % columns) * (px + 10), (n / columns) * (px + 68), px, 4);
+        write(out, "pages/repeat_4m.png");
+    }
+}

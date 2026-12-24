@@ -1,0 +1,1 @@
+public class Soils { static void load(Ross.Instance.features.terrain.TerrainRenderer t, long seed) { Ross.Modules.soil.SoilChoice.of(seed).parallelStream().map(c -> java.util.Map.entry(c, Ross.Instance.features.terrain.SoilPixels.of(c.make()))).toList().forEach(e -> t.uploadSoil(e.getKey(), e.getValue())); } }
