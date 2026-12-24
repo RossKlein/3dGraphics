@@ -13,8 +13,8 @@ public final class RockTest {
     private static final long SEED = 26710;
 
     public static void main(String[] args) {
-        Check.run("every rock of a catalog is closed at every level of detail", 60_000, RockTest::closed);
-        Check.run("the same seed gives the same rocks", 60_000, RockTest::repeatable);
+        Check.run("every rock of a catalog is closed at every level of detail", 240_000, RockTest::closed);
+        Check.run("the same seed gives the same rocks", 240_000, RockTest::repeatable);
         Check.finish();
     }
 
