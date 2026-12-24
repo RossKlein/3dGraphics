@@ -330,7 +330,8 @@ structure, uniform caching, and explicit native memory frees.
    stretching on cliff faces; splitting each cell along the diagonal that follows the ground, which removes the teeth left on steep edges.
 9. `MeshPool` and `InstanceBuffer`: **implemented**, for rocks. Still to do: `InstancedMeshFeature` and chunks. Test: a second
    asset with no new Java classes.
-10. Water surface: waves and moving foam on the flat sea. Test: nothing outside `features/sea/` changes.
+10. Generated data: a save per world, a texture pool and one way to upload. **Planned** in [generated-data.md](generated-data.md).
+11. Water surface: waves and moving foam on the flat sea. Test: nothing outside `features/sea/` changes.
 
 ## 10. How to check each step
 - Job system: the tests in `test/Ross/Modules` pass.
