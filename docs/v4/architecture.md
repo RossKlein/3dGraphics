@@ -301,7 +301,7 @@ Terrain and rock shaders receive ring sizes and stone colours as `#define`s from
 2. **Far plane (fixed):** it was `-1000`, which only by its sign acted as infinite. `Mat4f.infinitePerspective`
    now makes that deliberate.
 3. **LOD changes (fixed):** haze starts at 1000 units but rings end near 127, 255, 510, 1020 and 2040, so detail popped. The outer
-   fifth of each ring now morphs onto the surface of the next coarser one, by distance from the camera. Skirts only cover missing tiles.
+   fifth of each ring now morphs onto the surface of the next coarser one, by distance from the camera.
 4. **Camera races (fixed):** the update thread publishes one immutable `FrameSnapshot` per tick, and a frame reads it once,
    so a frame can no longer mix two ticks.
 5. **Movement ignored elapsed time (fixed):** speed is now `SceneConfig.flySpeed` in units per second, and mouse look is in degrees

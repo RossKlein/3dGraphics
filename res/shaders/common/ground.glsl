@@ -91,12 +91,13 @@ float fetchHeight(int ring, ivec2 cell) {
 
 Ground ownGround(int ring, ivec2 cell) {
     Ground g;
-    vec2 here = texelFetch(groundHeight, ringTexel(ring, cell), 0).rg;
+    ivec3 texel = ringTexel(ring, cell);
+    vec2  here  = texelFetch(groundHeight, texel, 0).rg;
     g.height = here.r;
     g.normal = slopeNormal(fetchHeight(ring, cell - ivec2(1, 0)), fetchHeight(ring, cell + ivec2(1, 0)),
                            fetchHeight(ring, cell - ivec2(0, 1)), fetchHeight(ring, cell + ivec2(0, 1)),
                            uRings[ring].z);
-    g.colour = meanColour(ringTexel(ring, cell), g.loose);
+    g.colour = meanColour(texel, g.loose);
     g.damp   = here.g;
     return g;
 }

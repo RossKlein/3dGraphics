@@ -39,36 +39,25 @@ final class TerrainRing {
 
     // ---- Ring identity ----------------------------------------------------
 
-    public final int   lod;
-    public final int   NV;     // vertices per side = World.RING_VERTS = 256
-    public final int   NQ;     // quads per side    = World.RING_QUADS = 255
-    public final float step;   // world units per cell = World.LOD_STEP[lod]
+    private static final int NV = World.RING_VERTS;    // vertices per side
+    private static final int NQ = World.RING_QUADS;    // quads per side
 
-    // ---- Skirt constants (must match vertex.glsl) -------------------------
+    private final int lod;
+    final float       step;    // world units per cell = World.LOD_STEP[lod]
 
-    /**
-     * Regular vertex IDs: 0 .. NV*NV-1  (ix = vid/NV, iz = vid%NV).
-     *
-     * Outer skirt vertices start here.  Each of the 4 outer edges stores NV
-     * sunk copies of its edge vertices, laid out as:
-     *   edge 0 (iz=0,  top):    OUTER_BASE + 0*NV + ix   → ix=0..NV-1, iz=0
-     *   edge 1 (iz=NQ, bottom): OUTER_BASE + 1*NV + ix   → ix=0..NV-1, iz=NQ
-     *   edge 2 (ix=0,  left):   OUTER_BASE + 2*NV + iz   → ix=0, iz=0..NV-1
-     *   edge 3 (ix=NQ, right):  OUTER_BASE + 3*NV + iz   → ix=NQ, iz=0..NV-1
-     */
-    public static final int OUTER_BASE  = World.RING_VERTS * World.RING_VERTS; // 65536
+    // ---- Hole -------------------------------------------------------------
 
     /** Rings above LOD 0 leave out the quads from {@code HOLE_START} up to {@code HOLE_END} on both axes. */
-    public static final int HOLE_START  = 65;
-    public static final int HOLE_END    = World.RING_VERTS - HOLE_START; // 191
-    public static final int IHW         = HOLE_END - HOLE_START;         // 126
+    private static final int HOLE_START = 65;
+    private static final int HOLE_END   = NV - HOLE_START;          // 191
+    static final int         IHW        = HOLE_END - HOLE_START;    // 126
 
     // ---- GL handles -------------------------------------------------------
 
     private final GroundTextures ground;   // whose layer lod is this ring's
     private int vaoId;         // VAO (no VBOs — vertex shader uses gl_VertexID)
     private int eboId;         // index buffer
-    public  int indexCount;    // total indices including skirts
+    private int indexCount;
 
     // ---- Contents ---------------------------------------------------------
 
@@ -90,9 +79,7 @@ final class TerrainRing {
     TerrainRing(int lod, GroundTextures ground) {
         this.lod    = lod;
         this.ground = ground;
-        this.NV   = World.RING_VERTS;
-        this.NQ   = World.RING_QUADS;
-        this.step = World.LOD_STEP[lod];
+        this.step   = World.LOD_STEP[lod];
     }
 
     // ---- GL lifecycle -----------------------------------------------------
@@ -105,10 +92,8 @@ final class TerrainRing {
 
         // ---- IBO layout -------------------------------------------------------
         //
-        // Section 1 — main terrain grid (same as before, HOLE_START/END are the
-        //             static constants defined above):
-        //   LOD 0: full NQ×NQ grid
-        //   LOD > 0: hollow frame omitting inner HOLE_START..HOLE_END-1 square
+        // LOD 0 is the full NQ×NQ grid; LOD > 0 is a hollow frame that omits the
+        // inner HOLE_START..HOLE_END-1 square.
         //
         // Why holeStart=65 (not 64):
         //   Rings snap centers to their own step size, so the centres of adjacent
@@ -117,20 +102,13 @@ final class TerrainRing {
         //   radius 64 * step_coarse = 128 step_fine, leaving gaps.  holeStart=65 →
         //   126 step_fine, so the fine ring always reaches the hole's edge and
         //   overlaps the coarse ring by up to 3 step_fine.
-        //
-        // Section 2 — outer-perimeter skirts (all 4 edges, all LODs):
-        //   Sunk copies of edge vertices hang down by ringStep * 4 world units
-        //   (computed in the vertex shader from the skirt vertex ID range).
-        //   Winding verified CCW for each edge's outward normal direction.
 
         int frameQuads = (lod == 0) ? (NQ * NQ)
                                     : (NQ * NQ - IHW * IHW);
-        int outerSkirtIndices = 4 * NQ * 6;
-        indexCount = frameQuads * 6 + outerSkirtIndices;
+        indexCount = frameQuads * 6;
 
         IntBuffer ib = MemoryUtil.memAllocInt(indexCount);
 
-        // ---- Section 1: main grid -------------------------------------------
         for (int ix = 0; ix < NQ; ix++) {
             for (int iz = 0; iz < NQ; iz++) {
                 if (lod > 0
@@ -138,7 +116,7 @@ final class TerrainRing {
                         && iz >= HOLE_START && iz < HOLE_END) {
                     continue;
                 }
-                // CCW winding → upward normal (matches original terrain)
+                // CCW winding → upward normal
                 int v0 =  ix      * NV + iz;
                 int v1 =  ix      * NV + iz + 1;
                 int v2 = (ix + 1) * NV + iz;
@@ -146,58 +124,6 @@ final class TerrainRing {
                 ib.put(v0).put(v1).put(v2);
                 ib.put(v1).put(v3).put(v2);
             }
-        }
-
-        // ---- Section 2: outer-perimeter skirts ------------------------------
-        // Skirts face INWARD (toward the ring center / the player), so they are
-        // visible when the player looks outward from the ring's interior.
-        // This covers the height-seam gap at each ring boundary as seen from
-        // the player's perspective.
-        //
-        // Winding gives CCW normal pointing toward the ring center:
-        //   top    (iz=0):  inward = +Z → T(v0,s0,v1) T(v1,s0,s1)
-        //   bottom (iz=NQ): inward = -Z → T(v0,v1,s0) T(v1,s1,s0)
-        //   left   (ix=0):  inward = +X → T(v0,v1,s0) T(v1,s1,s0)
-        //   right  (ix=NQ): inward = -X → T(v0,s0,v1) T(v1,s0,s1)
-
-        // Top (iz = 0, inward normal = +Z)
-        for (int ix = 0; ix < NQ; ix++) {
-            int v0 =  ix      * NV;
-            int v1 = (ix + 1) * NV;
-            int s0 = OUTER_BASE           + ix;
-            int s1 = OUTER_BASE           + ix + 1;
-            ib.put(v0).put(s0).put(v1);
-            ib.put(v1).put(s0).put(s1);
-        }
-
-        // Bottom (iz = NQ, inward normal = -Z)
-        for (int ix = 0; ix < NQ; ix++) {
-            int v0 =  ix      * NV + NQ;
-            int v1 = (ix + 1) * NV + NQ;
-            int s0 = OUTER_BASE + NV      + ix;
-            int s1 = OUTER_BASE + NV      + ix + 1;
-            ib.put(v0).put(v1).put(s0);
-            ib.put(v1).put(s1).put(s0);
-        }
-
-        // Left (ix = 0, inward normal = +X)
-        for (int iz = 0; iz < NQ; iz++) {
-            int v0 = iz;
-            int v1 = iz + 1;
-            int s0 = OUTER_BASE + 2 * NV + iz;
-            int s1 = OUTER_BASE + 2 * NV + iz + 1;
-            ib.put(v0).put(v1).put(s0);
-            ib.put(v1).put(s1).put(s0);
-        }
-
-        // Right (ix = NQ, inward normal = -X)
-        for (int iz = 0; iz < NQ; iz++) {
-            int v0 = NQ * NV + iz;
-            int v1 = NQ * NV + iz + 1;
-            int s0 = OUTER_BASE + 3 * NV + iz;
-            int s1 = OUTER_BASE + 3 * NV + iz + 1;
-            ib.put(v0).put(s0).put(v1);
-            ib.put(v1).put(s0).put(s1);
         }
 
         ib.flip();

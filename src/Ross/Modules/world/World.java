@@ -25,9 +25,6 @@ public final class World {
     public static final int RING_VERTS = 256;
     public static final int RING_QUADS = RING_VERTS - 1;
 
-    /** How far ring skirts hang below their edge, in cells of that ring. */
-    public static final float RING_SKIRT_STEPS = 4f;
-
     /**
      * World units per cell for each clipmap LOD level.
      * Ring L covers RING_QUADS * LOD_STEP[L] world units per side:

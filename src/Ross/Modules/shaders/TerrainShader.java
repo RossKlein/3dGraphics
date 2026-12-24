@@ -42,7 +42,6 @@ public class TerrainShader extends Shader {
         return new ShaderDefines()
                 .put("RING_VERTS",       World.RING_VERTS)
                 .put("LOD_COUNT",        World.LOD_COUNT)
-                .put("RING_SKIRT_STEPS", World.RING_SKIRT_STEPS)
                 .putColor("ROCK_LIGHT",  damp.light())
                 .putColor("ROCK_DARK",   damp.dark())
                 .putColor("DRY_LIGHT",   dry.light())
