@@ -10,7 +10,7 @@ public static final SceneDefinition OVERWORLD = new SceneDefinition(
         "overworld",
         SceneConfig.OVERWORLD,                                       // seed, haze, start position, biomes
         settings -> new FreeFly(..., settings.mouseSensitivity()),   // how the camera moves
-        () -> List.of(sky, terrain),                                 // what is in it
+        () -> List.of(sky, terrain, rocks, sea),                     // what is in it
         () -> List.of(new GodRaysPass()));                           // effects on the finished picture
 ```
 
@@ -25,6 +25,10 @@ made, and `seed=<hex>` as an argument to `Main` opens it again.
 A seed other than the usual one needs a place to start that shows something, which takes a few seconds of looking at its
 regions. Such a recipe has a `prepare` step: it runs on a worker and returns the recipe, start position included, that
 is loaded in its place. `Worlds.startPlace` picks a spot over open water with coastal cliffs ahead.
+
+The overworld's rocks share the terrain's streaming: `TerrainFeature` hands `RockFeature` the placed rocks and the drawn
+ground. `RockFeature` loads one mesh set for each kind of rock, so the loading bar moves, and must come after the terrain in
+the recipe, as its shaders read the ground the terrain has just placed.
 
 ## Who does what
 
@@ -41,22 +45,22 @@ is loaded in its place. `Worlds.startPlace` picks a spot over open water with co
 ## Adding a feature
 
 ```java
-public final class RocksFeature implements SceneFeature {
-    private final RocksRenderer renderer = new RocksRenderer();
+public final class GrassFeature implements SceneFeature {
+    private final GrassRenderer renderer = new GrassRenderer();
 
     @Override public RenderFeature renderer() { return renderer; }
 
     @Override public void load(FeatureLoader loader) {
-        loader.load("rocks", cancelled -> placeRocks(), renderer::upload);   // worker, then GL thread
+        loader.load("grass", cancelled -> makeBlades(), renderer::upload);   // worker, then GL thread
     }
 }
 
-public final class RocksRenderer implements RenderFeature {
+public final class GrassRenderer implements RenderFeature {
     @Override public RenderStage stage() { return RenderStage.OPAQUE; }
 
     @Override public void init(GpuScope gpu) {
         this.gpu = gpu;
-        shader = gpu.own(new RocksShader(), RocksShader::exit);
+        shader = gpu.own(new GrassShader(), GrassShader::exit);
     }
 
     void upload(MeshData mesh) { model = gpu.own(build(mesh), Model::dispose); }
@@ -65,7 +69,7 @@ public final class RocksRenderer implements RenderFeature {
 }
 ```
 
-Then add `new RocksFeature()` to a recipe. `SceneFeature.drawing(renderer)` wraps something that only draws, like the sky.
+Then add `new GrassFeature()` to a recipe. `SceneFeature.drawing(renderer)` wraps something that only draws, like the sky.
 
 - The world is not shown until everything `load` asked for has arrived, so `draw` needs no "is it ready" check.
 - A load that is dropped halfway throws its result away without freeing it. Return arrays or `BufferUtils` buffers, not

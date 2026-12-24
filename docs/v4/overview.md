@@ -1,5 +1,7 @@
 # lqjgl Engine — v4 Planning Overview
 
+> **Status:** history, from planning. [architecture.md](architecture.md) has the current state.
+
 ## Goal
 
 Build a bird flight game: an open world aerial experience driven by procedural terrain, beautiful atmosphere-first shaders, and aggressive rendering optimizations. The visual reference is Subnautica — shader tricks and atmosphere making limited geometry look exceptional.

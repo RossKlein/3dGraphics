@@ -1,7 +1,7 @@
 # v4 World Generation
 
 > **Status:** the per-chunk mesh design below (chunk lifecycle, per-chunk LOD meshes, upload jobs) is not what renders.
-> Most of its classes were deleted; `TerrainVboPool` and `LODSelector` remain, unused. Terrain is drawn
+> This is history: its classes were deleted. Terrain is drawn
 > by a geometry clipmap: `TerrainRenderer` and `TerrainRing`. Haze also does not hide LOD changes at current settings.
 > See [architecture.md](architecture.md) sections 5 and 6 for the current state.
 > The noise and biome rules are replaced too: [terrain-regions.md](terrain-regions.md) has the ones the game draws from. The asset placement ideas here still apply.

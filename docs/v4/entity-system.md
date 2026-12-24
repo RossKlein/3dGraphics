@@ -1,6 +1,6 @@
 # v4 Entity System
 
-> **Status:** not implemented, and partly replaced by [architecture.md](architecture.md) section 3.
+> **Status:** history. Not implemented, and partly replaced by [architecture.md](architecture.md) section 3.
 > Kept: game code never creates jobs directly. Changed: objects do not own jobs or draw themselves; an `Entity` is
 > plain data, and features draw entities in batches. Render layer numbers become named render stages.
 

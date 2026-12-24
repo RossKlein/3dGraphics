@@ -1,6 +1,6 @@
 # v4 Architecture
 
-Status: agreed direction. Build steps 1 to 5 (config and shaders, job system, World View, Scenes, terrain regions) are implemented; **the rest is not yet**.
+Status: agreed direction. Build steps 1 to 6 and 8, and the instanced part of 9 (rocks), are implemented; **the rest is not yet**.
 Unless a section says "today", it describes the target.
 Where another v4 doc disagrees with this one, this one wins.
 
@@ -52,12 +52,12 @@ Rules
   [terrain-regions.md](terrain-regions.md)
 - `Region`: what the terrain is, over 8 km at 16 m cells, as a list of `RegionPass`es
 - `Surface`: exact height and colour at any point, from the regions around it, as a list of `SurfaceLayer`s
-- `TileKey`, `TerrainTile`, and `TerrainStore`, which holds the finished regions and tiles of a world
+- `TileKey`, `TerrainTile`, and `TerrainStore`, which holds the finished regions, tiles and rocks of a world
+- `RockCatalog`, `RockLibrary` (the meshes) and `RockPlacer` (where copies lie), see [rocks.md](rocks.md)
 - Later: `Chunk`, for props and edits
 
 **Streaming** - set difference and priority ordering, plain Java
-- `TerrainStreamer`: camera position -> regions and tiles to make, keep, cancel. Chunks later
-- `LODSelector` for props
+- `TerrainStreamer`: camera position -> regions, tiles and squares of rocks to make, keep, cancel. Chunks later
 
 **World View** - quaternions, matrices, elapsed-time movement
 - Exists today in `Ross.Modules.view`; `WorldView` owns the pieces below
@@ -73,10 +73,11 @@ Rules
 - `SceneManager`: load, activate, swap, free. One active scene plus one loading
 
 **Renderer** - OpenGL 4.6, GLSL
-- `RenderFeature` interface: `stage`, `init`, `draw`; implementations `SkyRenderer`, `TerrainRenderer`, `SeaRenderer`, `TeapotRenderer`,
-  later `InstancedMeshRenderer`
+- `RenderFeature` interface: `stage`, `init`, `draw`; implementations `SkyRenderer`, `TerrainRenderer`, `RockRenderer`,
+  `SeaRenderer`, `TeapotRenderer`, `RockGalleryRenderer`
 - `Renderer`: the frame function. World buffer -> post passes -> screen -> UI
-- `TerrainRing`, shaders, `TerrainVboPool`, `ModelBuilder`, `Framebuffer`, `PostProcessChain`
+- `TerrainRing`, `GroundTextures`, shaders, `MeshPool`, `InstanceBuffer`, `ModelBuilder`, `Framebuffer`, `PostProcessChain`
+- `DrawnGround`: lets another feature read the ground exactly as it is drawn
 - `GpuScope`: tracks a scene's GL objects and frees them on the GL thread, so features need no `dispose`
 - There is no separate render profile: stages order the features, and the recipe holds the post passes
 
@@ -90,7 +91,7 @@ Rules
 |---|---|---|
 | Terrain | regions from a seed | none, or flat |
 | Movement | `FreeFly`, later `BirdFlight` | `Orbit` |
-| Features | sky, terrain, sea, later props | sky, model |
+| Features | sky, terrain, rocks, sea, later props | sky, model |
 | Look | haze, god rays, 6 rings | no haze, no post passes |
 
 Keep it to these three interfaces (`MovementController`, `SceneFeature`, `RenderFeature`).
@@ -109,17 +110,17 @@ Two loops run at once, both targeting 100 per second (10 ms). They never wait fo
 6. World View + Scenes: publish an immutable `FrameSnapshot` (scene id, camera, matrices, sun, haze, feature data).
 
 **In the background (3 workers, across many frames)**
-- `TerrainSource` fills a tile (4.8 ms here) -> `TileCache` publishes it -> dependent prop placement starts
-  -> its GPU upload joins the GL queue.
+- `TerrainPipeline` fills a tile or a square of rocks -> `TerrainStore` publishes it. The rings copy tiles from there
+  and the rock renderer reads the squares; neither is a GL job.
 
 **Render frame (render thread)**
 1. Platform: poll window and input events.
 2. Renderer: read the newest snapshot once and use only that for the whole frame.
 3. Jobs: run queued GL uploads, up to 2 ms.
-4. Renderer: shift each terrain ring to the snapshot camera and copy newly exposed strips from `TileCache`.
+4. Renderer: shift each terrain ring to the snapshot camera and copy newly exposed strips from `TerrainStore`.
    Missing tile: use the coarser parent tile and mark the area for replacement.
-5. Renderer: draw the profile's features into the world buffer: sky, terrain (coarse to fine), props.
-6. Renderer: run the profile's post passes, for example god rays.
+5. Renderer: draw the scene's features into the world buffer: sky, terrain (coarse to fine), rocks, sea.
+6. Renderer: run the scene's post passes, for example god rays.
 7. UI: draw HUD and debug overlay.
 8. Platform: swap buffers.
 
@@ -170,7 +171,7 @@ Added with one line in a recipe in `Instance/Worlds.java`. Removing the line rem
 
 | Kind | For | Basis |
 |---|---|---|
-| `MeshPool` | geometry that rarely changes; one per vertex layout | `TerrainVboPool`, with variable-size ranges instead of fixed slots |
+| `MeshPool` | geometry that rarely changes; one per vertex layout | one large buffer, each mesh taking a range of its own size |
 | `InstanceBuffer` | transforms per chunk; add or remove a chunk's block | `InstanceBatch` in `entity-system.md`, but updating one block rather than rebuilding all |
 | `StreamBuffer` | data rewritten every frame, such as particles | new; three rotating regions so the CPU never writes what the GPU is reading |
 
@@ -178,7 +179,7 @@ Everything allocated is recorded in the scene's `GpuScope`, so features cannot l
 
 `MeshPool` and `InstanceBuffer` exist, and so far serve the rocks: `RockRenderer` keeps every level of detail of every
 rock in one pool, and writes the instances and indirect draw commands of each frame into an `InstanceBuffer`. Which rocks
-lie where is the rock stage of the terrain pipeline (`terrain-regions.md`), streamed by `TerrainStreamer` with the tiles.
+lie where is the rock stage of the terrain pipeline ([rocks.md](rocks.md)), streamed by `TerrainStreamer` with the tiles.
 
 **Shaders - `ShaderLibrary`** (Renderer)
 - Exists today: `ShaderDefines` passes Java constants to a shader, and `#include "common/atmosphere.glsl"` shares GLSL
@@ -189,7 +190,7 @@ lie where is the rock stage of the terrain pipeline (`terrain-regions.md`), stre
 **Jobs - `LoadRecipe`** (Jobs). A feature describes steps and never touches a queue:
 
 ```java
-LoadRecipe.cpu("rocks", cancelled -> placeRocks(tile, cancelled))   // worker, streaming lane
+LoadRecipe.cpu("props", cancelled -> placeProps(tile, cancelled))   // worker, streaming lane
           .needs(terrainJob)                                      // waits for terrain
           .group(sceneJobs)
           .thenUpload(data -> instances.put(chunk, data))         // GL thread, inside the 2 ms budget
@@ -246,8 +247,9 @@ dependency. These are fixed. [job-system.md](job-system.md) describes how it wor
 
 ## 5. What reaches the GPU each frame
 
-Now: view and projection matrices, sun, haze and time; 8 uniforms per ring; any new height and colour strips;
-6 draws, about 630K triangles, with no frustum culling; and one full-screen pass for the sea.
+Now: view and projection matrices, sun, haze and time; a small uniform block that places the rings; any new height and
+colour strips; 6 terrain draws, about 630K triangles, with no frustum culling; one indirect multi-draw for all rocks, culled
+rock by rock on the CPU; and one full-screen pass for the sea.
 
 | Work | Today | Verdict |
 |---|---|---|
@@ -271,13 +273,13 @@ Three concepts, kept separate:
 Flow: `TerrainStreamer` lists the tiles each ring needs plus 32 points of margin -> stored already, or a job (after its regions) ->
 tile immutable once stored -> ring copies the parts it needs.
 
-- **Memory:** 32 KB per tile (float height, soil colour, how bare the rock is), 3 MB per region. While flying, at most about 360 tiles
+- **Memory:** 36 KB per tile (float height, soil colour, how bare the rock is, dampness), 3 MB per region. While flying, at most about 360 tiles
   and 14 regions: under 60 MB.
 - **Missing tile:** the ring shows the coarser level there, then replaces it. The render thread never waits.
 - **Cancellation:** queued tiles more than one tile outside the needed area are dropped; stored ones more than two outside are forgotten.
 - **Ring textures** are addressed by world position, so one tile is always one unbroken rectangle.
-- **Disk:** the seed reproduces terrain, so save only edits.
-- **LOD:** the clipmap handles terrain; `Chunk` + `LODSelector` + a `TerrainVboPool`-style pool handle props.
+- **Disk:** the seed reproduces terrain, so save only edits. Rock meshes are kept on disk only to load faster.
+- **LOD:** the clipmap handles terrain. Rocks pick a mesh level by size on screen. Props and edits would use `Chunk`.
 
 ## 7. Config
 
@@ -290,7 +292,7 @@ tile immutable once stored -> ring copies the parts it needs.
 | `SceneConfig` | per world: seed, starting time of day, haze, near plane, camera start and speed |
 
 `World` keeps the grid sizes, and derives what follows from them. The current window size comes from `Window`.
-Terrain shaders receive ring size, skirt depth and rock colours as `#define`s from `TerrainShader`. Soil colours are in `Palette`.
+Terrain and rock shaders receive ring sizes and stone colours as `#define`s from `TerrainShader` and `RockShader`. Soil colours are in `Palette`.
 
 ## 8. Other review findings
 
@@ -307,7 +309,7 @@ Terrain shaders receive ring size, skirt depth and rock colours as `#define`s fr
 6. **Per-vertex colour noise is keyed to each ring's own grid**, so shading changes at ring boundaries.
 7. **`JobModule` had too many roles (mostly fixed):** it now only wires window, input, scheduler, `Renderer` and `SceneManager` together.
 8. **GPU memory was never freed (fixed):** a world's `GpuScope` is freed on the GL thread once its jobs have ended.
-9. **No portable build and few tests:** a Windows `.bat` with a hardcoded LWJGL path, only the job system, World View and world swapping have tests,
+9. **No portable build and few tests:** a Windows `.bat` with a hardcoded LWJGL path, tests are plain mains under `test/`,
    and the RmlUi DLL is Windows-only.
 
 What is solid: the clipmap approach, seamless world-space noise, GL upload budgeting, post-process
@@ -326,7 +328,8 @@ structure, uniform caching, and explicit native memory frees.
 7. Rivers, ponds and lakes, cut into the land.
 8. Detail per level and morphing between rings: **implemented**, brought forward. Still to do: soft biome borders; ground textures, without
    stretching on cliff faces; splitting each cell along the diagonal that follows the ground, which removes the teeth left on steep edges.
-9. `MeshPool`, `InstanceBuffer`, `InstancedMeshFeature`, chunks. Test: one rock, then a second asset with no new Java classes.
+9. `MeshPool` and `InstanceBuffer`: **implemented**, for rocks. Still to do: `InstancedMeshFeature` and chunks. Test: a second
+   asset with no new Java classes.
 10. Water surface: waves and moving foam on the flat sea. Test: nothing outside `features/sea/` changes.
 
 ## 10. How to check each step
@@ -335,5 +338,6 @@ structure, uniform caching, and explicit native memory frees.
   requests in the middle of loads, return to the same counts.
 - Regions: overlapping regions agree on every cell (`RegionTest`), and `RegionMap` draws a map and compares its averages with the spec.
 - Terrain: the flamegraph shows no terrain generation on the render thread.
+- Rocks: the tests in `test/Ross/Modules/rock` and `world/terrain/placement` pass; F3 shows the gallery.
 - Visual checks: the engine also runs on Linux with software OpenGL 4.6 under a virtual display, without the
   RmlUi HUD. Only real frame rates need the target PC.

@@ -13,20 +13,22 @@ One world unit is one metre.
 | Stage | Question it answers | Makes | Runs | Per LOD level? |
 |---|---|---|---|---|
 | 1. Region | *What* is here? Coast, cliffs, biomes, depth | `Region` | worker, about 240 ms | no, shared by all |
-| 2. Surface | What *shape and colour* is it exactly? | height, soil and rock at a point | inside stage 3 | yes |
+| 2. Surface | What *shape and colour* is it exactly? | height, soil, rock and dampness at a point | inside stages 3 and 4 | yes |
 | 3. Tile | Which points do we need? | `TerrainTile` | worker, up to 8 ms | yes |
-| 4. Stream | What is needed *now*? | jobs, and the `TerrainStore` | update thread | all levels |
-| 5. Draw | How does it reach the screen? | rings, shader | render thread | one ring each |
+| 4. Rocks | What *lies on* the ground? | `RockTile` | worker | no, one per size |
+| 5. Stream | What is needed *now*? | jobs, and the `TerrainStore` | update thread | all levels |
+| 6. Draw | How does it reach the screen? | rings and rocks | render thread | one ring each |
 
 Where a new feature goes:
 - It has to look *around* itself (distances, flow, spreading): a `RegionPass`, stage 1.
 - It only needs its own spot: a `SurfaceLayer`, stage 2.
+- A new reason for rocks to lie somewhere: a `RockRule`, stage 4.
 - Rivers need both: a pass for their course, a layer to cut the bed, between mountains and cliffs.
 
 Rules:
-- Each stage has its own package: `region`, `surface`, `tile`, `stream`; stage 5 is `Instance/features/terrain`. `noise` holds the tools
-  they share and knows no terrain rules.
-- A stage uses only earlier ones, and only stage 5 touches OpenGL. `TerrainPipeline` sits between tile and stream.
+- Each stage has its own package: `region`, `surface`, `tile`, `placement`, `stream`; stage 6 is `Instance/features/terrain` and
+  `features/rocks`. `noise` holds the tools they share and knows no terrain rules.
+- A stage uses only earlier ones, and only stage 6 touches OpenGL. `TerrainPipeline` holds stages 1 to 4.
 - Passes and layers hold no state, because workers share them. Scratch space goes in `RegionWork` or `SurfacePoint`.
 
 ## Why two levels
@@ -71,12 +73,12 @@ Regions are computed separately and must fit together exactly:
 
 ## The surface
 
-`Surface.fill` works out height and soil colour at any point, by running these layers on it:
+`Surface.fill` works out height, colour and dampness at any point, by running these layers on it:
 
 | Layer | Does |
 |---|---|
 | `HillLayer` | hills, flatter near the sea |
-| `MountainLayer` | ridges as chains of summits, side ridges and gullies on top |
+| `MountainLayer` | mountains: ridges and summits cut into flat faces, and where they are bare rock |
 | `SeaFloorLayer` | the sea bed and reefs, where there is no land |
 | `CliffLayer` | the banks of the coastal cliffs, and where rock is bare |
 | `SoilLayer` | colour, from biome, height and cliffs |
@@ -105,8 +107,14 @@ together are at most a third more work than the finest alone.
 
 **The grid only carries shapes it can hold.** A height grid cannot show a wall or a sharp edge without turning it into
 saw teeth, and has one height per spot. So the ground is smooth at 1 m, at most about 70 degrees but for small spots,
-with rounded crests. Rocks placed on it are to make the cliffs, the rubble and everything else finer than about 40 m.
+with rounded crests. [Rocks](rocks.md) placed on it make the cliffs, the rubble and most that is finer than about 40 m.
 `SurfaceProbe`, from `Surface.probe`, tells whoever places them about single points.
+
+**Mountains** (`MountainLayer`, `MountainFacets`). A smooth mass of ridges, spurs, gullies and summits is read only at the
+scattered corners of a lattice 120 m apart, and is flat between them. Corners move uphill, so crests become edges, and are held
+to a greatest steepness. A second lattice, 46 m apart, breaks up the steep faces. A spline rounds the edges where the points are
+close enough to show it. No mountain stands within 450 m of the coast. Rock is bare from about 34 to 39 degrees of face slope,
+and on gentler slopes high up.
 
 **Cliffs** (`CliffLayer`) are a line, not a height to blend: 16 m cells would turn them into a ramp. Each point gets its
 distance behind the foot of the cliff. In front of it nothing is raised; behind it rises an S-shaped bank with a rounded
@@ -124,31 +132,15 @@ foot and rim.
 | `crease` | `1 - abs(n)` with a rounded crest; small ones sit mostly on big ones | ribs, gullies, mountain ridges and spurs |
 | `blocks` | irregular blocks that slope into each other | headlands, buttresses |
 
-To tune cliffs, change the numbers in `CliffLayer`: each idea is one short method. Colours are in `Palette`; the colour
-of rock is in `res/shaders/common/rock.glsl`.
+To tune cliffs, change the numbers in `CliffLayer`: each idea is one short method. Soil colours are in `Palette`. The two
+stones of a world are in `RockCharacter`, and `res/shaders/common/rock.glsl` mixes them by dampness.
 
 ## Rocks
 
-The sixth stage of the pipeline, in `world/terrain/placement/`. `RockPlacer` puts copies of the world's rocks (`RockCatalog`)
-on one square of ground at a time, one size at a time, from single points of the surface. A square follows from the seed
-and its key alone, so it can be made on any worker, dropped and made again. `TerrainStreamer` asks for the squares within
-each size's reach, and `RockFeature` draws them instanced.
+Stage 4 has its own page: [rocks.md](rocks.md). `TerrainStreamer` asks for the squares within each size's reach.
 
-Spots lie on a jittered grid, closer together by area where the ground is steep. Each rule decides for itself what goes
-on a spot:
-
-| Rule | Puts |
-|---|---|
-| `SteepRule` | walls of upright rock on steep coasts, outcrops along gentler banks |
-| `MountainRule` | all rock of mountains: a skin of plates over the steep faces, which the shader bends onto the ground, deep rocks on summits and ridges, fallen rock only low down |
-| `RimRule` | broken rims and outcrops set back behind them |
-| `RubbleRule` | fallen rock below steep ground, and where a wall runs out |
-| `ShoreRule` | groups of boulders along the water |
-| `StackRule` | sea stacks off some headlands |
-| `FieldRule` | rare lone boulders and small groups on hills |
-
-Bare rock in the ground itself is the surface's decision (`CliffLayer` on coasts, `MountainLayer` on steep slopes and
-crests), and the terrain fragment shader draws it.
+Bare rock in the ground itself is the surface's decision (`CliffLayer` on coasts, `MountainLayer` on mountains), and the
+terrain fragment shader draws it with the same code the rocks blend into (`common/landscape.glsl`).
 
 ## Looking at a world
 
