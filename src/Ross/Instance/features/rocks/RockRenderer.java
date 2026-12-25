@@ -2,10 +2,11 @@ package Ross.Instance.features.rocks;
 
 import Ross.Modules.math.Mat4f;
 import Ross.Modules.math.Vec3f;
+import Ross.Modules.profile.Profiler;
 import Ross.Modules.render.BlockPool;
 import Ross.Modules.render.DrawnGround;
+import Ross.Modules.render.FrameList;
 import Ross.Modules.render.GpuScope;
-import Ross.Modules.render.InstanceBuffer;
 import Ross.Modules.render.MeshPool;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.render.RenderFrame;
@@ -35,7 +36,7 @@ import java.util.List;
 import static org.lwjgl.opengl.GL33.glBindVertexArray;
 
 /**
- * Draws every rock in sight with two calls.
+ * Draws every rock in sight with two calls, and every rock that casts into a layer of the shadow map with two more.
  *
  * <p>Each frame the squares within reach of each size are looked up, and every rock of those in view is tested by
  * itself, given a level of detail and counted in the bucket of its mesh. The instance records are then written bucket
@@ -142,7 +143,6 @@ public final class RockRenderer implements RenderFeature {
     private static final int BANDS = 128;
 
     private static final int INITIAL_INSTANCES = 1 << 14;
-    private static final int INITIAL_COMMANDS  = 1 << 9;
     private static final int INITIAL_PLATES    = 1 << 10;
 
     private final RockTiles     tiles;
@@ -156,10 +156,17 @@ public final class RockRenderer implements RenderFeature {
     private RockShader     depth;
     private RockShader     dissolvingDepth;
     private MeshPool       pool;
-    private InstanceBuffer instances;
-    /** Written for one layer of the shadow map after another, apart from the screen's so that neither waits. */
-    private InstanceBuffer casters;
-    private InstanceBuffer written;     // whichever of the two the last gathering went into
+
+    /**
+     * What one picture shows, as it is in the frame's list.
+     *
+     * @param solid the first of its commands, of the rocks that are fully there
+     */
+    private record Picture(FrameList.Section section, int solid, int commands) { }
+
+    /** Of this frame: the layers of the shadow map, then the screen; null for one without rocks. */
+    private final Picture[] pictures = new Picture[ShadowFrame.LAYERS + 1];
+    private static final int SCREEN = ShadowFrame.LAYERS;
 
     /** The keys last looked up, per size, so that asking again allocates nothing. */
     private final RockKey[][] keys   = new RockKey[SIZES.length][];
@@ -199,8 +206,6 @@ public final class RockRenderer implements RenderFeature {
      * rocks, then where the next one's record goes.
      */
     private int[] buckets = new int[0];
-    private int   commands;
-    private int   solidCommands;    // the first of them, of the rocks that are fully there
 
     /** The four sides of what is being gathered for, camera-relative: inward unit normal and distance, as ShadowFrame. */
     private final float[] planes = new float[16];
@@ -237,12 +242,8 @@ public final class RockRenderer implements RenderFeature {
         dissolving = gpu.own(RockShader.dissolving(character.dry(), character.damp()), RockShader::exit);
         pool   = gpu.own(new MeshPool(RockVertices.STRIDE, RockVertices.LAYOUT), MeshPool::dispose);
         lies   = gpu.own(new BlockPool(PlateLie.WORDS, INITIAL_PLATES), BlockPool::dispose);
-        instances = gpu.own(new InstanceBuffer(RockShader.INSTANCE_BYTES, INITIAL_INSTANCES, INITIAL_COMMANDS),
-                InstanceBuffer::dispose);
-        depth   = gpu.own(RockShader.shadow(character.dry(), character.damp()), RockShader::exit);
-        dissolvingDepth = gpu.own(RockShader.dissolvingShadow(character.dry(), character.damp()), RockShader::exit);
-        casters = gpu.own(new InstanceBuffer(RockShader.INSTANCE_BYTES, INITIAL_INSTANCES, INITIAL_COMMANDS),
-                InstanceBuffer::dispose);
+        depth   = gpu.own(RockShader.shadow(), RockShader::exit);
+        dissolvingDepth = gpu.own(RockShader.dissolvingShadow(), RockShader::exit);
     }
 
     void upload(RockKind kind, Rock rock) {
@@ -268,33 +269,35 @@ public final class RockRenderer implements RenderFeature {
 
     @Override
     public void draw(RenderFrame frame) {
-        if (prepare(frame.view(), frame.height()) > 0) submit();
+        submit(pictures[SCREEN], shader, dissolving);
     }
 
-    /**
-     * Picks the rocks in view and writes their records and draw commands.
-     *
-     * @param frameHeight pixels
-     * @return how many rocks there are to draw
-     */
-    int prepare(FrameSnapshot view, int frameHeight) {
-        look(view, frameHeight);
-        sides(view.view(), view.projection());
+    @Override
+    public void renderShadow(ShadowFrame shadow) {
+        submit(pictures[shadow.layer()], depth, dissolvingDepth);
+    }
+
+    /** Picks the rocks in view and writes their records and draw commands. */
+    @Override
+    public void list(RenderFrame frame, FrameList list) {
+        look(frame.view(), frame.height());
+        sides(frame.view().view(), frame.view().projection());
         casting = false;
         smallestRadius = 0;
         long now = System.nanoTime();
         step = Math.min(LONGEST_STEP, (now - frameTime) * 1e-9f);
         frameTime = now;
-        return gatherAll(instances);
+        pictures[SCREEN] = gatherAll(list);
     }
 
-    /** As {@link #prepare}, for the rocks that cast into one layer of the shadow map. */
-    int prepareShadow(ShadowFrame shadow) {
+    /** As {@link #list}, for the rocks that cast into one layer of the shadow map. */
+    @Override
+    public void listShadow(ShadowFrame shadow, FrameList list) {
         look(shadow.view(), shadow.height());
         System.arraycopy(shadow.planes(), 0, planes, 0, planes.length);
         casting = true;
         smallestRadius = shadow.texel();    // less than two texels across
-        return gatherAll(casters);
+        pictures[shadow.layer()] = gatherAll(list);
     }
 
     private void look(FrameSnapshot view, int frameHeight) {
@@ -305,41 +308,41 @@ public final class RockRenderer implements RenderFeature {
         errorDistance = (float) (ERROR_PER_CELL / MAX_ERROR_PIXELS * view.projection().m11() * frameHeight / 2.0);
     }
 
-    private int gatherAll(InstanceBuffer into) {
-        written = into;
+    private Picture gatherAll(FrameList list) {
         int bucketCount = 2 * levelCount * kinds.length;
         if (buckets.length != bucketCount) buckets = new int[bucketCount];
         else Arrays.fill(buckets, 0);
         Arrays.fill(bands, 0);
         seen = 0;
         seenTileCount = 0;
-        commands = 0;
-        for (int i = 0; i < SIZES.length; i++) gather(i);
-        if (seen > 0) write();
+        try (Profiler.Scope s = Profiler.scope("pick rocks")) {
+            for (int i = 0; i < SIZES.length; i++) gather(i);
+        }
+        Picture picture = null;
+        if (seen > 0) {
+            try (Profiler.Scope s = Profiler.scope("sort and write rocks")) {
+                picture = write(list);
+            }
+        }
         // Squares that are dropped must not be held on to.
         Arrays.fill(seenTiles, 0, seenTileCount, null);
-        return seen;
+        return picture;
     }
 
-    /** Draws what {@link #prepare} wrote. */
-    void submit() {
+    private void submit(Picture picture, RockShader whole, RockShader partly) {
+        if (picture == null) return;
         int anchorX = (int) (Math.floor(cameraX / ANCHOR_STEP) * ANCHOR_STEP);
         int anchorZ = (int) (Math.floor(cameraZ / ANCHOR_STEP) * ANCHOR_STEP);
         ground.bind();
         pool.bind();
-        long offset = written.bind(RockShader.INSTANCES);
+        long offset = picture.section.bind(RockShader.INSTANCES);
         lies.bind(RockShader.LIES);
-        draw(casting ? depth : shader, anchorX, anchorZ, offset, solidCommands);
-        draw(casting ? dissolvingDepth : dissolving, anchorX, anchorZ, offset + (long) solidCommands * InstanceBuffer.COMMAND_BYTES,
-                commands - solidCommands);
-        written.end(RockShader.INSTANCES);
+        draw(whole, anchorX, anchorZ, offset, picture.solid);
+        draw(partly, anchorX, anchorZ, offset + (long) picture.solid * FrameList.COMMAND_BYTES,
+                picture.commands - picture.solid);
+        picture.section.unbind(RockShader.INSTANCES);
         glBindVertexArray(0);
         ground.unbind();
-    }
-
-    @Override
-    public void renderShadow(ShadowFrame shadow) {
-        if (prepareShadow(shadow) > 0) submit();
     }
 
     private void draw(RockShader program, int anchorX, int anchorZ, long offset, int count) {
@@ -596,18 +599,18 @@ public final class RockRenderer implements RenderFeature {
     // ---- Writing ----------------------------------------------------------
 
     /** Sorts by counting: first where each bucket starts, then every record straight to its place. */
-    private void write() {
-        solidCommands = 0;
+    private Picture write(FrameList list) {
+        int commands = 0, solidCommands = 0;
         for (int b = 0; b < buckets.length; b++) {
             if (buckets[b] == 0) continue;
             commands++;
             if (b < buckets.length / 2) solidCommands++;
         }
-        written.begin(seen, commands);
+        FrameList.Section section = list.add(RockShader.INSTANCE_BYTES, seen, commands);
         sort();
 
         // Finest levels first, which are mostly the nearest, so that they hide what is drawn after them.
-        long command = written.commands();
+        long command = section.commands();
         int  start   = 0;
         for (int b = 0; b < buckets.length; b++) {
             int count = buckets[b];
@@ -618,12 +621,12 @@ public final class RockRenderer implements RenderFeature {
             MemoryUtil.memPutInt(command + 8, mesh.firstIndex());
             MemoryUtil.memPutInt(command + 12, mesh.baseVertex());
             MemoryUtil.memPutInt(command + 16, start);
-            command += InstanceBuffer.COMMAND_BYTES;
+            command += FrameList.COMMAND_BYTES;
             buckets[b] = start;
             start += count;
         }
 
-        long records = written.records();
+        long records = section.records();
         for (int n = 0; n < seen; n++) {
             int      i     = order[n];
             RockTile tile  = seenTiles[seenTile[i]];
@@ -647,6 +650,7 @@ public final class RockRenderer implements RenderFeature {
             MemoryUtil.memPutInt(to + 40, kind.plate ? seenBlocks[seenTile[i]][look[at + 2]]
                     : Float.floatToRawIntBits(RockPacking.dropped(look[at + 5])));
         }
+        return new Picture(section, solidCommands, commands);
     }
 
     /** Puts {@link #order} nearest first, by counting. */

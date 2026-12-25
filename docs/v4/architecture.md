@@ -44,7 +44,7 @@ Rules
   render/main thread, as GLFW requires; the update thread takes one per tick
 
 **Jobs** - worker threads, locks, atomics
-- `Job`, `JobScheduler` (3 workers, frame + streaming lanes, GL lane), `CancelToken`, `JobProfiler`
+- `Job`, `JobScheduler` (workers by the machine: 10 of 16 threads, frame + streaming lanes, GL lane), `CancelToken`; `profile/`: threads note scopes, the profiler thread adds them up into a `Profile`, `GpuTimer` adds the graphics card
 - `JobGroup` (cancel everything a scene started), `LoadRecipe` (load on a worker, upload on the GL thread)
 
 **World Data** - noise, concurrent map + LRU, file channels
@@ -76,12 +76,12 @@ Rules
 - `RenderFeature` interface: `stage`, `init`, `draw`; implementations `SkyRenderer`, `TerrainRenderer`, `RockRenderer`,
   `SeaRenderer`, `TeapotRenderer`, `RockGalleryRenderer`
 - `Renderer`: the frame function. World buffer -> post passes -> screen -> UI
-- `TerrainRing`, `GroundTextures`, shaders, `MeshPool`, `InstanceBuffer`, `ModelBuilder`, `Framebuffer`, `PostProcessChain`
+- `TerrainRing`, `GroundTextures`, shaders, `MeshPool`, `FrameList`, `ModelBuilder`, `Framebuffer`, `PostProcessChain`
 - `DrawnGround`: lets another feature read the ground exactly as it is drawn
 - `GpuScope`: tracks a scene's GL objects and frees them on the GL thread, so features need no `dispose`
 - There is no separate render profile: stages order the features, and the recipe holds the post passes
 
-**UI** - RmlUi (JNI), flamegraph
+**UI** - RmlUi (JNI); `ProfilerPanel` shows a `Profile` as flame graphs
 - `RmlUi`, HUD, pause menu, debug overlay. All belong to the engine for now, as overlays that stay when worlds change. The HUD
   moves into the recipes once a world needs its own
 
@@ -109,7 +109,7 @@ Two loops run at once, both targeting 100 per second (10 ms). They never wait fo
 5. Scenes: each `SceneFeature` updates. Work over about 1 ms goes to the frame lane, and the tick waits for it.
 6. World View + Scenes: publish an immutable `FrameSnapshot` (scene id, camera, matrices, sun, haze, feature data).
 
-**In the background (3 workers, across many frames)**
+**In the background (workers, across many frames)**
 - `TerrainPipeline` fills a tile or a square of rocks -> `TerrainStore` publishes it. The rings copy tiles from there
   and the rock renderer reads the squares; neither is a GL job.
 
@@ -119,7 +119,7 @@ Two loops run at once, both targeting 100 per second (10 ms). They never wait fo
 3. Jobs: run queued GL uploads, up to 2 ms.
 4. Renderer: shift each terrain ring to the snapshot camera and copy newly exposed strips from `TerrainStore`.
    Missing tile: use the coarser parent tile and mark the area for replacement.
-5. Renderer: draw the scene's features into the world buffer: sky, terrain (coarse to fine), rocks, sea.
+5. Renderer: draw the scene's features into the world buffer: sky, terrain (nearest ring first), rocks, sea.
 6. Renderer: run the scene's post passes, for example god rays.
 7. UI: draw HUD and debug overlay.
 8. Platform: swap buffers.
@@ -172,13 +172,13 @@ Added with one line in a recipe in `Instance/Worlds.java`. Removing the line rem
 | Kind | For | Basis |
 |---|---|---|
 | `MeshPool` | geometry that rarely changes; one per vertex layout | one large buffer, each mesh taking a range of its own size |
-| `InstanceBuffer` | transforms per chunk; add or remove a chunk's block | `InstanceBatch` in `entity-system.md`, but updating one block rather than rebuilding all |
+| `FrameList` | all instances and draw commands of a frame, of every feature and picture, in the order of drawing | `InstanceBatch` in `entity-system.md`, but updating one block rather than rebuilding all |
 | `StreamBuffer` | data rewritten every frame, such as particles | new; three rotating regions so the CPU never writes what the GPU is reading |
 
 Everything allocated is recorded in the scene's `GpuScope`, so features cannot leak it.
 
-`MeshPool` and `InstanceBuffer` exist, and so far serve the rocks: `RockRenderer` keeps every level of detail of every
-rock in one pool, and writes the instances and indirect draw commands of each frame into an `InstanceBuffer`. Which rocks
+`MeshPool` and `FrameList` exist, and so far serve the rocks: `RockRenderer` keeps every level of detail of every
+rock in one pool, and writes the instances and indirect draw commands of each frame into the `FrameList`. Which rocks
 lie where is the rock stage of the terrain pipeline ([rocks.md](rocks.md)), streamed by `TerrainStreamer` with the tiles.
 
 **Shaders - `ShaderLibrary`** (Renderer)
@@ -223,7 +223,7 @@ and render reading state while update changes it.
 
 ## 4. CPU jobs (4 hardware threads)
 
-Today: render thread + update thread (mostly asleep) + **one pool of 3 workers** = 5 threads.
+Today: render thread + update thread (mostly asleep) + **one pool of workers** (3 to 10, by the machine, see `EngineConfig`).
 The pool has a frame lane and a streaming lane. Frame jobs go first, and at most 2 streaming jobs run at once,
 so a worker is always free for frame work. GL jobs have their own lane, drained by the render thread.
 
@@ -328,7 +328,7 @@ structure, uniform caching, and explicit native memory frees.
 7. Rivers, ponds and lakes, cut into the land.
 8. Detail per level and morphing between rings: **implemented**, brought forward. Still to do: soft biome borders; ground textures, without
    stretching on cliff faces; splitting each cell along the diagonal that follows the ground, which removes the teeth left on steep edges.
-9. `MeshPool` and `InstanceBuffer`: **implemented**, for rocks. Still to do: `InstancedMeshFeature` and chunks. Test: a second
+9. `MeshPool` and `FrameList`: **implemented**, for rocks. Still to do: `InstancedMeshFeature` and chunks. Test: a second
    asset with no new Java classes.
 10. Generated data: a save per world, a texture pool and one way to upload. **Planned** in [generated-data.md](generated-data.md).
 11. Water surface: waves and moving foam on the flat sea. Test: nothing outside `features/sea/` changes.

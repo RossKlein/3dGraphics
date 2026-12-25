@@ -10,7 +10,6 @@
 #include "common/soil.glsl"
 
 // Defines supplied by TerrainShader:
-//   ROCK_LIGHT, ROCK_DARK, DRY_LIGHT, DRY_DARK  (vec3)
 
 // ---- Inputs from vertex shader ---------------------------------------
 

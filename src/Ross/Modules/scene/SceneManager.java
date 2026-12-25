@@ -5,6 +5,7 @@ import Ross.Modules.JobScheduler;
 import Ross.Modules.config.SceneConfig;
 import Ross.Modules.config.UserSettings;
 import Ross.Modules.input.InputState;
+import Ross.Modules.profile.Profiler;
 import Ross.Modules.render.GpuScope;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.view.FrameSnapshot;
@@ -143,7 +144,9 @@ public final class SceneManager {
         List<Job> jobs = new ArrayList<>();
         for (SceneFeature overlay : overlays) jobs.addAll(overlay.update(tick));
         jobs.addAll(active.update(tick));
-        scheduler.runAndWait(jobs);
+        try (Profiler.Scope s = Profiler.scope("jobs")) {
+            scheduler.runAndWait(jobs);
+        }
 
         // After the jobs, so a frame never sees a tick that is still being worked on.
         drawn = new Drawn(active, active.view().snapshot(aspect));

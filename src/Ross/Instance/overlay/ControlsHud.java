@@ -3,6 +3,8 @@ package Ross.Instance.overlay;
 import Ross.Instance.Worlds;
 import Ross.Instance.features.rocks.StoneGalleryFeature;
 import Ross.Modules.JobModule;
+import Ross.Modules.math.Vec3f;
+import Ross.Modules.profile.Profiler;
 import Ross.Modules.render.GpuScope;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.render.RenderFrame;
@@ -26,6 +28,9 @@ import java.util.Locale;
  *   =   increase by 15 minutes
  *
  * F6 turns the sun's shadows off and on.
+ *
+ * Enter shows the {@link ProfilerPanel}, holds it still with the game paused, and hides it again; Tab and Backspace
+ * are its keys too.
  */
 public class ControlsHud implements RenderFeature {
 
@@ -35,12 +40,19 @@ public class ControlsHud implements RenderFeature {
     private RmlUi     rmlUi       = null;
     private long      controlsDoc = 0;
     private PauseMenu pauseMenu   = null;
-    /** Whether the pause menu and cursor are up, which lags a clock changed by someone else. */
-    private boolean shownPaused  = false;
+    private ProfilerPanel profiler = null;
+
+    /** What is up, which lags a clock changed by someone else. */
+    private record Shown(boolean cursor, boolean menu, boolean controls) { }
+    private Shown shown = new Shown(false, false, true);
+
     private boolean escWasDown   = false;
     private boolean minusWasDown = false;
     private boolean equalWasDown = false;
     private boolean f6WasDown    = false;
+    private boolean enterWasDown = false;
+    private boolean tabWasDown   = false;
+    private boolean backWasDown  = false;
 
     // FPS is the count over each half second: steady enough to read, and one odd frame cannot throw it far off.
     private static final double FPS_INTERVAL = 0.5;
@@ -71,10 +83,12 @@ public class ControlsHud implements RenderFeature {
         }
         escWasDown = escDown;
 
-        // Not only on Esc: a world swapped in while paused brings a clock that is running.
-        if (clock.isPaused() != shownPaused) {
-            applyPauseState(clock.isPaused());
-        }
+        profilerKeys(clock);
+
+        // Not only on a key: a world swapped in while paused brings a clock that is running.
+        boolean paused = clock.isPaused();
+        if (!paused && profiler.isHeld()) profiler.close();
+        show(new Shown(paused, paused && !profiler.isHeld(), !paused && !profiler.isOpen()));
 
         // ---- Time-of-day controls (- / =) ----------------------------------
         boolean minusDown = engine.inputHandler.isKeyDown(GLFW.GLFW_KEY_MINUS);
@@ -92,16 +106,54 @@ public class ControlsHud implements RenderFeature {
         if (f6Down && !f6WasDown) engine.toggleShadows();
         f6WasDown = f6Down;
 
-        if (clock.isPaused()) {
+        if (shown.menu()) {
             pauseMenu.forwardMouse(frame.width(), frame.height());
+        }
+        try (Profiler.Scope s = Profiler.scope("profiler panel")) {
+            profiler.update(frame.width(), frame.height());
         }
 
         // Every frame, so that key presses and a new world show even when paused.
         updateStats(frame, clock);
         updateLoading();
 
-        rmlUi.update();
+        try (Profiler.Scope s = Profiler.scope("lay out")) {
+            rmlUi.update();
+        }
         rmlUi.render();
+    }
+
+    private void profilerKeys(WorldClock clock) {
+        boolean enter = engine.inputHandler.isKeyDown(GLFW.GLFW_KEY_ENTER);
+        boolean tab   = engine.inputHandler.isKeyDown(GLFW.GLFW_KEY_TAB);
+        boolean back  = engine.inputHandler.isKeyDown(GLFW.GLFW_KEY_BACKSPACE);
+        if (enter && !enterWasDown) {
+            if (!profiler.isOpen()) {
+                profiler.open();
+            } else if (!profiler.isHeld()) {
+                profiler.hold();
+                clock.setPaused(true);
+            } else {
+                clock.setPaused(false);    // which closes it
+            }
+        }
+        if (profiler.isOpen() && tab && !tabWasDown) profiler.switchSlowest();
+        if (profiler.isOpen() && back && !backWasDown) {
+            if (profiler.isHeld()) clock.setPaused(false);
+            profiler.restart();
+        }
+        enterWasDown = enter;
+        tabWasDown   = tab;
+        backWasDown  = back;
+    }
+
+    /** Where the camera is, for a text that is copied. */
+    private String place() {
+        SceneManager.Drawn drawn = scenes.drawn();
+        Vec3f              at    = drawn.view().cameraPos();
+        return String.format(Locale.ROOT, "%s, seed %x, x %.1f y %.1f z %.1f, window %d x %d", drawn.scene().name(),
+                drawn.scene().view().config().seed(), at.x(), at.y(), at.z(),
+                engine.window.getW(), engine.window.getH());
     }
 
     private void updateStats(RenderFrame frame, WorldClock clock) {
@@ -157,24 +209,22 @@ public class ControlsHud implements RenderFeature {
         rmlUi.setModelString("loading", "percent", (int) (loading.progress() * 100f) + "%");
     }
 
-    private void applyPauseState(boolean paused) {
-        if (rmlUi == null) return;
-        shownPaused = paused;
-        if (paused) {
-            engine.inputHandler.setCursorMode(GLFW.GLFW_CURSOR_NORMAL);
-            if (controlsDoc != 0) rmlUi.hideDocument(controlsDoc);
-            pauseMenu.show();
-        } else {
-            engine.inputHandler.setCursorMode(GLFW.GLFW_CURSOR_DISABLED);
-            pauseMenu.hide();
-            if (controlsDoc != 0) rmlUi.showDocument(controlsDoc);
+    private void show(Shown wanted) {
+        if (wanted.cursor() != shown.cursor()) {
+            engine.inputHandler.setCursorMode(wanted.cursor() ? GLFW.GLFW_CURSOR_NORMAL : GLFW.GLFW_CURSOR_DISABLED);
         }
+        if (wanted.menu() != shown.menu()) {
+            if (wanted.menu()) pauseMenu.show(); else pauseMenu.hide();
+        }
+        if (wanted.controls() != shown.controls() && controlsDoc != 0) {
+            if (wanted.controls()) rmlUi.showDocument(controlsDoc); else rmlUi.hideDocument(controlsDoc);
+        }
+        shown = wanted;
     }
 
     private void resumeFromPause() {
         currentClock().setPaused(false);
         escWasDown = engine.inputHandler.isKeyDown(GLFW.GLFW_KEY_ESCAPE);
-        applyPauseState(false);
     }
 
     // ---- Helpers -----------------------------------------------------------
@@ -242,6 +292,7 @@ public class ControlsHud implements RenderFeature {
         controlsDoc = rmlUi.loadDocumentFromMemory(
                 UiTemplate.fill("res/ui/controls.rml", "<!-- world-rows -->", worldRows()));
         pauseMenu   = new PauseMenu(engine, scenes, rmlUi, this::resumeFromPause);
+        profiler    = new ProfilerPanel(engine, rmlUi, this::place);
         long loadingDoc = rmlUi.loadDocument("res/ui/loading.rml");
 
         if (controlsDoc != 0) rmlUi.showDocument(controlsDoc);

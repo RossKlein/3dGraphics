@@ -31,10 +31,15 @@ public final class StoneGalleryFeature implements SceneFeature {
 
     private final StoneGalleryRenderer renderer = new StoneGalleryRenderer(StoneRecipes.ALL);
 
-    private final MadeStore store;
+    private final MadeStore store, shared;
 
-    public StoneGalleryFeature(MadeStore store) {
-        this.store = store;
+    /**
+     * @param store  keeps the rocks
+     * @param shared by all worlds, which keeps the textures of the stones
+     */
+    public StoneGalleryFeature(MadeStore store, MadeStore shared) {
+        this.store  = store;
+        this.shared = shared;
     }
 
     @Override public RenderFeature renderer() { return renderer; }
@@ -75,7 +80,7 @@ public final class StoneGalleryFeature implements SceneFeature {
                 if (part == StoneRecipe.Part.ACROSS && recipe.across() == null) continue;
                 TextureRecipe texture = StoneFiles.texture(recipe, part);
                 loader.load("stone:" + texture.id(),
-                        cancelled -> store.get(texture, cancelled),
+                        cancelled -> shared.get(texture, cancelled),
                         made -> renderer.uploadTexture(index, part, made));
             }
         }

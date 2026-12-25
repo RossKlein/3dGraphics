@@ -3,6 +3,7 @@ package Ross.Modules.shaders;
 import Ross.Modules.math.Mat4f;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL41;
 import org.lwjgl.system.MemoryStack;
 
 import java.nio.FloatBuffer;
@@ -70,6 +71,12 @@ public abstract class Shader {
 
     protected void uniform1i(String name, int v) {
         GL20.glUniform1i(uniformLocation(name), v);
+    }
+
+    /** Sets a {@code vec3} for good from a colour written as {@code 0xRRGGBB}. The shader need not be started. */
+    protected void setColour(String name, int rgb) {
+        GL41.glProgramUniform3f(programId, uniformLocation(name),
+                (rgb >> 16 & 0xFF) / 255f, (rgb >> 8 & 0xFF) / 255f, (rgb & 0xFF) / 255f);
     }
 
     // ---- Program lifecycle -------------------------------------------------

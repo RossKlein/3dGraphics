@@ -1,8 +1,10 @@
 // The colour of rock, shared so that the ground between rocks matches them.
 //
-// Needs common/frame.glsl, and defines the including shader must have:
-//   ROCK_LIGHT, ROCK_DARK  (vec3)  the stone of humid places
-//   DRY_LIGHT, DRY_DARK    (vec3)  the stone of arid ones
+// Needs common/frame.glsl.
+
+// Of the world, see RockColouredShader.
+uniform vec3 dampLight, dampDark;    // the stone of humid places
+uniform vec3 dryLight, dryDark;      // the stone of arid ones
 
 #include "common/hash.glsl"
 
@@ -33,8 +35,8 @@ const float STONE_OWN  = 0.04;    // how far one rock is lighter or darker than 
 vec3 rockColour(float damp, float own, float height) {
     // Which stone, with the same limits as the shingle has.
     float slate  = smoothstep(0.35, 0.6, damp);
-    vec3  dark   = mix(DRY_DARK, ROCK_DARK, slate);
-    vec3  colour = mix(dark, mix(DRY_LIGHT, ROCK_LIGHT, slate), STONE_TONE) * (1.0 + STONE_OWN * own);
+    vec3  dark   = mix(dryDark, dampDark, slate);
+    vec3  colour = mix(dark, mix(dryLight, dampLight, slate), STONE_TONE) * (1.0 + STONE_OWN * own);
 
     // Wet and dark just above the sea.
     float wet = 1.0 - smoothstep(0.6, 2.2, height);

@@ -1,5 +1,7 @@
 package Ross.Modules.render;
 
+import java.util.Locale;
+
 import static org.lwjgl.opengl.GL33.*;
 
 /**
@@ -53,6 +55,7 @@ public enum RenderStage {
         }
     }
 
+    private final String  label = name().toLowerCase(Locale.ROOT);
     private final boolean depthTest;
     private final boolean depthWrite;
     private final Blend   blend;
@@ -62,6 +65,9 @@ public enum RenderStage {
         this.depthWrite = depthWrite;
         this.blend      = blend;
     }
+
+    /** What the stage is called in a profile. */
+    String label() { return label; }
 
     /** Sets this stage's state. GL thread only. */
     void begin() {

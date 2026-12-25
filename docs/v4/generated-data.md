@@ -12,10 +12,10 @@ step has one way of being done (`LoadRecipe`, `FeatureLoader`). The other two ha
 | Data | How it reaches the GPU | In the way |
 |---|---|---|
 | Rock meshes | `MeshPool`: a temporary buffer for every upload, then a copy | works; makes and drops two buffers per mesh |
-| Rock instances and draw commands | `InstanceBuffer`: mapped memory in three parts, with fences | good; the pattern to follow |
+| Rock instances and draw commands | `FrameList`: mapped memory in three parts, one to a frame, with a fence each | good; the pattern to follow |
 | Terrain heights and colours | `TerrainRing`: two `glTexSubImage3D` for every rectangle, from CPU memory | the driver copies or waits as it likes |
 | Camera, rings, shadow boxes | three uniform blocks, each with its own code | the same thing written three times |
-| Images from files | `TextureLoader`: one 2D texture each, no arrays | teapot world and flamegraph only |
+| Images from files | `TextureLoader`: one 2D texture each, no arrays | teapot world only |
 | Ring indices, teapot, full-screen quad | `glBufferData` in five places | harmless, small |
 | Generated textures | nothing | needed for stone and ground |
 
@@ -93,11 +93,11 @@ No feature calls `glBufferData` or `glTexImage` itself.
 
 | Piece | Does | From |
 |---|---|---|
-| `FrameRing` | mapped memory in three parts with a fence each; hands out aligned pieces for this frame | taken out of `InstanceBuffer` |
+| `FrameRing` | mapped memory in three parts with a fence each; hands out aligned pieces for this frame | taken out of `FrameList` |
 | `Uploads` | takes jobs of "these bytes to that place", copies them through a `FrameRing`, **limited by bytes per frame**; cuts large ones into slices (mip levels, rows, ranges of a buffer) and reports when all of it has arrived | replaces the temporary buffers of `MeshPool` |
 | `MeshPool` | as today; `add` reserves the range at once and lets `Uploads` fill it | exists |
 | `TexturePool` | the same for textures, below | new |
-| `InstanceBuffer` | as today, on a `FrameRing` | exists |
+| `FrameList` | as today, on a `FrameRing` | exists |
 | `UniformBlock` | a small block rewritten each frame, by name and binding | replaces three copies |
 
 ### TexturePool
@@ -126,7 +126,7 @@ Each step is a commit and leaves the game running.
 
 1. **`TexturePool`**, in its simple form, uploading directly. With the stone gallery, which is its first user. Done.
 2. **`MadeStore`**, with rocks and stone textures on it. Done.
-3. **`FrameRing` and `Uploads`**; `InstanceBuffer`, `MeshPool` and `TexturePool` move onto them.
+3. **`FrameRing` and `Uploads`**; `FrameList`, `MeshPool` and `TexturePool` move onto them.
 4. **Terrain rings** upload through `Uploads`; **`UniformBlock`** for the camera, the rings and the shadow boxes.
 5. **`world.save`**, and the list of worlds in the pause menu.
 

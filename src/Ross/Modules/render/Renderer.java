@@ -1,5 +1,6 @@
 package Ross.Modules.render;
 
+import Ross.Modules.profile.Profiler;
 import Ross.Modules.view.FrameSnapshot;
 
 import static org.lwjgl.opengl.GL33.*;
@@ -12,7 +13,8 @@ import java.util.List;
  * Pipeline (each {@link #draw}):
  * <pre>
  *   upload the {@link FrameSnapshot} for the shaders
- *   features prepare, then cast their shadows into the {@link ShadowMap}
+ *   features prepare, then write what they draw by instances, for every picture, into the {@link FrameList}
+ *   features cast their shadows into the {@link ShadowMap}
  *   BACKGROUND, OPAQUE, TRANSPARENT features → world buffer → post-process passes → screen
  *   UI features → screen (drawn on top of the post-processed world)
  * </pre>
@@ -26,6 +28,8 @@ public final class Renderer {
     private final PostProcessChain postProcessChain;
     private final FrameUniforms    frameUniforms;
     private final ShadowMap        shadows;
+    private final FrameList        list  = new FrameList();
+    private final GpuTimer         timer = new GpuTimer();
     private boolean                shadowsOn = true;
     private Framebuffer            world;
 
@@ -45,6 +49,9 @@ public final class Renderer {
         shadows          = new ShadowMap(shadowResolution, shadowDistance);
     }
 
+    /** Times what is drawn; a frame has to be opened on it before {@link #draw}. */
+    public GpuTimer timer() { return timer; }
+
     /** Turns shadows off, or on again. */
     public void toggleShadows() {
         shadowsOn = !shadowsOn;
@@ -62,8 +69,21 @@ public final class Renderer {
      */
     public void draw(FrameSnapshot view, List<RenderFeature> features, List<PostProcessPass> passes, double seconds) {
         RenderFrame worldFrame = new RenderFrame(view, world.getWidth(), world.getHeight(), seconds, 0);
-        for (int i = 0; i < features.size(); i++) features.get(i).prepare(worldFrame);
-        shadows.draw(view, features, frameUniforms, world.getHeight(), shadowsOn);
+        try (Profiler.Scope s = timer.scope("prepare")) {
+            for (int i = 0; i < features.size(); i++) {
+                try (Profiler.Scope f = timer.scope(name(features.get(i)))) {
+                    features.get(i).prepare(worldFrame);
+                }
+            }
+        }
+        shadows.place(view, world.getHeight(), shadowsOn);
+        try (Profiler.Scope s = Profiler.scope("instances")) {
+            list.begin();
+            fill(features, worldFrame);
+        }
+        try (Profiler.Scope s = timer.scope("shadows")) {
+            shadows.draw(view, features, frameUniforms, timer);
+        }
 
         frameUniforms.upload(view);
         world.bind();
@@ -82,12 +102,29 @@ public final class Renderer {
                       new RenderFrame(view, world.getWidth(), world.getHeight(), seconds, world.copyDepth()));
         }
 
-        postProcessChain.run(world, passes, screen);
+        try (Profiler.Scope s = timer.scope("post-processing")) {
+            postProcessChain.run(world, passes, screen);
+        }
 
         screen.bind();
         glViewport(0, 0, screen.getWidth(), screen.getHeight());
         drawStage(RenderStage.UI, features,
                   new RenderFrame(view, screen.getWidth(), screen.getHeight(), seconds, 0));
+        list.end();
+    }
+
+    /** In the order of drawing, because that is the order in which the graphics card then reads the list. */
+    private void fill(List<RenderFeature> features, RenderFrame frame) {
+        for (int layer = 0; layer < ShadowFrame.LAYERS; layer++) {
+            ShadowFrame shadow = shadows.due(layer);
+            if (shadow == null) continue;
+            try (Profiler.Scope s = Profiler.scope(ShadowMap.LAYER_NAMES[layer])) {
+                for (int i = 0; i < features.size(); i++) features.get(i).listShadow(shadow, list);
+            }
+        }
+        try (Profiler.Scope s = Profiler.scope("screen")) {
+            for (int i = 0; i < features.size(); i++) features.get(i).list(frame, list);
+        }
     }
 
     // ---- Resize ------------------------------------------------------------
@@ -109,14 +146,28 @@ public final class Renderer {
         return false;
     }
 
+    /** What a feature is called in a profile. */
+    static String name(RenderFeature feature) {
+        return feature.getClass().getSimpleName();
+    }
+
     private void drawStage(RenderStage stage, List<RenderFeature> features, RenderFrame frame) {
+        if (!uses(stage, features)) return;
+        try (Profiler.Scope s = timer.scope(stage.label())) {
+            drawAll(stage, features, frame);
+        }
+    }
+
+    private void drawAll(RenderStage stage, List<RenderFeature> features, RenderFrame frame) {
         // Indexed, so that no iterator is allocated every frame.
         for (int i = 0; i < features.size(); i++) {
             RenderFeature feature = features.get(i);
             if (feature.stage() != stage) continue;
             // Every time, because a library a feature uses, such as RmlUi, may leave its own state behind.
             stage.begin();
-            feature.draw(frame);
+            try (Profiler.Scope f = timer.scope(name(feature))) {
+                feature.draw(frame);
+            }
         }
     }
 }

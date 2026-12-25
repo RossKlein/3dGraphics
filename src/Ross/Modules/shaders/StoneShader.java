@@ -11,7 +11,7 @@ import org.lwjgl.opengl.GL30;
  *
  * <p>Camera, sun and haze come from the {@code FrameData} uniform block.
  */
-public class StoneShader extends Shader {
+public class StoneShader extends RockColouredShader {
 
     public static final int TEXTURES = 0;
 
@@ -28,8 +28,8 @@ public class StoneShader extends Shader {
     private static final int LOOK   = 5;
     private static final int SEED   = 6;
 
-    private StoneShader(String fragment, ShaderDefines defines) {
-        super(VERT, fragment, defines);
+    private StoneShader(String fragment) {
+        super(VERT, fragment, sizes(new ShaderDefines()));
     }
 
     /**
@@ -37,20 +37,14 @@ public class StoneShader extends Shader {
      * @param damp that of humid ones, for the slates
      */
     public static StoneShader lit(RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        return new StoneShader(FRAG, defines(dry, damp));
+        StoneShader shader = new StoneShader(FRAG);
+        shader.setColours(dry, damp);
+        return shader;
     }
 
     /** As {@link #lit}, but depth alone, for the shadow map. */
-    public static StoneShader shadow(RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        return new StoneShader(DEPTH, defines(dry, damp));
-    }
-
-    private static ShaderDefines defines(RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        return sizes(new ShaderDefines())
-                .putColor("ROCK_LIGHT", damp.light())
-                .putColor("ROCK_DARK",  damp.dark())
-                .putColor("DRY_LIGHT",  dry.light())
-                .putColor("DRY_DARK",   dry.dark());
+    public static StoneShader shadow() {
+        return new StoneShader(DEPTH);
     }
 
     /** What {@code common/stone.glsl} needs to know of the textures. */

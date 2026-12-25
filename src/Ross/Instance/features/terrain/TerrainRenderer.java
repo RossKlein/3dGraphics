@@ -27,8 +27,9 @@ import java.util.List;
  * {@link TerrainStore}. As the camera moves only the newly exposed strips are uploaded.
  *
  * <h3>Rendering</h3>
- * Rings are drawn coarsest-first.  The depth test ensures finer rings correctly overwrite coarser ones wherever
- * they overlap, with one draw call per level.  Towards its outer edge each ring morphs onto the next coarser one,
+ * Rings are drawn finest first, which is nearest first, with one draw call per level: the graphics card then leaves out
+ * the pixels of whatever ground nearer ground hides. Colouring pixels is nearly all that the ground costs, its triangles
+ * next to nothing, so there is no other culling.  Towards its outer edge each ring morphs onto the next coarser one,
  * whose layer it therefore reads as well as its own.
  *
  * <p>The layers are also the {@link DrawnGround} of whatever else has to meet the ground as it is seen.
@@ -63,7 +64,7 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
     @Override
     public void init(GpuScope gpu) {
         shader = gpu.own(new TerrainShader(dry, damp), TerrainShader::exit);
-        depth  = gpu.own(TerrainShader.shadow(dry, damp), TerrainShader::exit);
+        depth  = gpu.own(TerrainShader.shadow(), TerrainShader::exit);
         ground = new GroundTextures();
         ground.init();
         gpu.own(ground, GroundTextures::dispose);
@@ -97,8 +98,7 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
         shader.startShader();
         ground.bind();
 
-        // Render coarsest → finest
-        for (int lod = World.LOD_COUNT - 1; lod >= 0; lod--) {
+        for (int lod = 0; lod < World.LOD_COUNT; lod++) {
             shader.loadRing(lod);
             rings[lod].draw();
         }

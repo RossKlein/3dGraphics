@@ -87,7 +87,7 @@ public final class StoneGalleryRenderer implements RenderFeature {
     @Override
     public void init(GpuScope gpu) {
         shader       = gpu.own(StoneShader.lit(PALE, SLATE), StoneShader::exit);
-        shadowShader = gpu.own(StoneShader.shadow(PALE, SLATE), StoneShader::exit);
+        shadowShader = gpu.own(StoneShader.shadow(), StoneShader::exit);
         floorShader  = gpu.own(new RockShader(), RockShader::exit);
         pool         = gpu.own(new MeshPool(RockVertices.STRIDE, RockVertices.LAYOUT), MeshPool::dispose);
 

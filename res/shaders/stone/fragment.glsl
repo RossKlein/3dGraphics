@@ -6,7 +6,6 @@
 #include "common/rock.glsl"
 
 // Defines supplied by StoneShader:
-//   ROCK_LIGHT, ROCK_DARK, DRY_LIGHT, DRY_DARK  (vec3)
 //   DETAIL_METRES, LARGE_METRES                 metres that the fine and the large textures cover
 //   DETAIL_SLOPE, LARGE_SLOPE                   the slope that a full channel of each stands for
 //

@@ -5,6 +5,7 @@ import Ross.Modules.JobGroup;
 import Ross.Modules.JobScheduler;
 import Ross.Modules.LoadRecipe;
 import Ross.Modules.config.UserSettings;
+import Ross.Modules.profile.Profiler;
 import Ross.Modules.render.GpuScope;
 import Ross.Modules.render.PostProcessPass;
 import Ross.Modules.render.RenderFeature;
@@ -169,9 +170,11 @@ public final class Scene {
     List<Job> update(Tick tick) {
         List<Job> jobs = new ArrayList<>();
         for (SceneFeature feature : features) {
-            for (Job job : feature.update(tick)) {
-                if (job.group == null) job.group = group;
-                jobs.add(job);
+            try (Profiler.Scope s = Profiler.scope(feature.getClass().getSimpleName())) {
+                for (Job job : feature.update(tick)) {
+                    if (job.group == null) job.group = group;
+                    jobs.add(job);
+                }
             }
         }
         return jobs;

@@ -1,6 +1,8 @@
 package Ross.Modules;
 
-import org.lwjgl.glfw.GLFW;
+import Ross.Modules.profile.Lane;
+import Ross.Modules.profile.Profile;
+import Ross.Modules.profile.Profiler;
 
 public class Engine {
 
@@ -11,6 +13,7 @@ public class Engine {
 
     protected Runnable updateLoop(JobModule jobModule) {
         return () -> {
+            Profiler.join(Lane.TICK);
 
             final long TIME_PER_TICK = (long) (1e9 / jobModule.config.ticksPerSecond());
             long lastTime, thisTime, elapsedTime, sleepTime = 0;
@@ -26,13 +29,16 @@ public class Engine {
                 sleepTime += TIME_PER_TICK - elapsedTime;
                 lastTime = thisTime;
 
-                jobModule.updateJobs(deltaTime);
-
+                try (Profiler.Scope tick = Profiler.scope(Lane.TICK.run)) {
+                    jobModule.updateJobs(deltaTime);
+                }
+                // Not part of the tick, or the sleep would hide its work.
                 sleep( sleepTime);
             }
         };
     }
     protected void renderLoop(JobModule jobModule) {
+        Profiler.join(Lane.FRAME);
 
         final long TIME_PER_TICK = (long) (1e9 / jobModule.settings.maxFps());
         long lastTime, thisTime, elapsedTime, sleepTime = 0;
@@ -47,17 +53,14 @@ public class Engine {
             sleepTime += TIME_PER_TICK - elapsedTime;
             lastTime = thisTime;
 
-
-            jobModule.renderJobs(deltaTime);
-
-            jobModule.getWindow().update();
-
-
-
-            run = !jobModule.getWindow().isClosed();
-
-
-            sleep( sleepTime);
+            try (Profiler.Scope frame = Profiler.scope(Lane.FRAME.run)) {
+                jobModule.renderJobs(deltaTime);
+                jobModule.getWindow().update();
+                run = !jobModule.getWindow().isClosed();
+                try (Profiler.Scope s = Profiler.waiting(Profile.FRAME_RATE_PAUSE)) {
+                    sleep( sleepTime);
+                }
+            }
         }
         // The update thread may be waiting on a tick; shutdown releases it.
         jobModule.scheduler.shutdown();

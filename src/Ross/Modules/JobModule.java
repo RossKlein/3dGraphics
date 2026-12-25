@@ -3,6 +3,8 @@ package Ross.Modules;
 import Ross.Modules.config.EngineConfig;
 import Ross.Modules.config.UserSettings;
 import Ross.Modules.input.InputHandler;
+import Ross.Modules.profile.Profiler;
+import Ross.Modules.render.GpuTimer;
 import Ross.Modules.render.Renderer;
 import Ross.Modules.scene.SceneManager;
 
@@ -102,17 +104,18 @@ public class JobModule {
     }
 
     public void renderJobs(double deltaTime) {
-        JobProfiler.markFrame("FRAME START", System.nanoTime(), "Frame");
+        GpuTimer timer = renderer.timer();
+        try (Profiler.Scope frame = timer.frame()) {
+            // Bounded so a burst of pending uploads cannot stall the whole frame.
+            try (Profiler.Scope s = timer.scope("uploads")) {
+                scheduler.drainGl(config.glUploadBudgetMs());
+            }
 
-        // Bounded so a burst of pending uploads cannot stall the whole frame.
-        scheduler.drainGl(config.glUploadBudgetMs());
-
-        // Before drawn() is read, so that a world freed here cannot be the one drawn.
-        scenes.freeRetired();
-        SceneManager.Drawn drawn = scenes.drawn();
-        renderer.draw(drawn.view(), drawn.scene().renderers(), drawn.scene().postPasses(), deltaTime);
-        JobProfiler.markFrame("FRAME END", System.nanoTime(), "Frame");
-
+            // Before drawn() is read, so that a world freed here cannot be the one drawn.
+            scenes.freeRetired();
+            SceneManager.Drawn drawn = scenes.drawn();
+            renderer.draw(drawn.view(), drawn.scene().renderers(), drawn.scene().postPasses(), deltaTime);
+        }
     }
 
     private float aspect() {

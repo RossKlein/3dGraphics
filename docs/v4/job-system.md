@@ -9,8 +9,8 @@ A ready job goes to one of three lanes:
 
 | Lane | Jobs | Run by |
 |---|---|---|
-| Frame | neither `background` nor `glThread` | the 3 workers; taken before streaming jobs |
-| Streaming | `background = true` | the workers, at most 2 at once |
+| Frame | neither `background` nor `glThread` | the workers; taken before streaming jobs |
+| Streaming | `background = true` | the workers, all but one at once |
 | GL | `glThread = true` | the render thread, in `drainGl`, up to 2 ms per frame |
 
 At least one worker is therefore always free for frame work. Within a lane the order is `priority`

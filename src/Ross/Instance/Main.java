@@ -1,7 +1,6 @@
 package Ross.Instance;
 
 import Ross.Instance.overlay.ControlsHud;
-import Ross.Instance.overlay.FlamegraphOverlay;
 import Ross.Instance.overlay.WorldKeys;
 import Ross.Modules.JobModule;
 import Ross.Modules.config.EngineConfig;
@@ -32,8 +31,9 @@ public class Main {
         //   F6             shadows off and on
         //   M              the map: small, large, none
         //   Esc            toggle pause menu
-        //   Enter (hold)   capture the profiler
-        //   Backspace      reset the profiler
+        //   Enter          the profiler: show, then hold still to click on it, then hide
+        //   Tab            in the profiler, between an average frame and the slowest
+        //   Backspace      in the profiler, start over
         //
         // Arguments:
         //   seed=<hex>     start in the world of that seed, as shown on screen
@@ -44,7 +44,6 @@ public class Main {
 
         // Overlays stay when the world changes, and draw in this order.
         scenes.addOverlay(SceneFeature.drawing(new ControlsHud(taskmaster, scenes)));
-        scenes.addOverlay(new FlamegraphOverlay(taskmaster.window));
         scenes.addOverlay(new WorldKeys(scenes));
 
         scenes.request(first);

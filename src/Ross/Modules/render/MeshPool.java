@@ -152,7 +152,7 @@ public final class MeshPool {
 
     /**
      * Draws many meshes, each any number of times, in one call. The pool must be bound, and a buffer of draw commands
-     * too, as {@link InstanceBuffer#bind} does.
+     * too, as {@link FrameList.Section#bind} does.
      *
      * @param offset   bytes from the start of that buffer to the first command
      * @param commands how many, one after another without gaps

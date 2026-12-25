@@ -17,10 +17,19 @@ public interface RenderFeature {
     void init(GpuScope gpu);
 
     /**
-     * Brings up to date what {@link #draw} and {@link #renderShadow} both go by. Called once a frame before either,
-     * under the same condition as {@code draw}.
+     * Brings up to date what {@link #draw} and {@link #renderShadow} both go by. Called once a frame before anything
+     * else, under the same condition as {@code draw}.
      */
     default void prepare(RenderFrame frame) { }
+
+    /**
+     * Writes what {@link #renderShadow} is going to draw by instances. Called for each layer that is due, all of them
+     * before anything is drawn, in the order of drawing.
+     */
+    default void listShadow(ShadowFrame shadow, FrameList list) { }
+
+    /** Writes what {@link #draw} is going to draw by instances, after every {@link #listShadow}. */
+    default void list(RenderFrame frame, FrameList list) { }
 
     /**
      * Draws the depth of what casts a shadow into one layer of the shadow map, which is bound with its state set.

@@ -7,8 +7,8 @@ import Ross.Modules.world.World;
 /**
  * Shader for the geometry clipmap terrain.
  *
- * <p>Constants shared with Java (ring size) and rock colours reach both
- * stages as {@code #define}s built here.
+ * <p>Constants shared with Java (ring size) reach both stages as
+ * {@code #define}s built here.
  *
  * <h3>Uniforms</h3>
  * {@code ring} says which level is drawn. Heights, colours and where the rings lie come through
@@ -16,7 +16,7 @@ import Ross.Modules.world.World;
  *
  * <p>Camera, sun and haze come from the {@code FrameData} uniform block.
  */
-public class TerrainShader extends Shader {
+public class TerrainShader extends RockColouredShader {
 
     private static final String VERT = "/shaders/terrain/vertex.glsl";
     private static final String FRAG = "/shaders/terrain/fragment.glsl";
@@ -27,28 +27,25 @@ public class TerrainShader extends Shader {
      * @param damp its stone in humid ones
      */
     public TerrainShader(RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        super(VERT, FRAG, defines(dry, damp));
+        super(VERT, FRAG, defines());
+        setColours(dry, damp);
     }
 
-    private TerrainShader(ShaderDefines defines) {
-        super(VERT, DEPTH, defines);
+    private TerrainShader() {
+        super(VERT, DEPTH, defines());
     }
 
     /** As the ground is drawn, but its depth alone, for the shadow map. */
-    public static TerrainShader shadow(RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        return new TerrainShader(defines(dry, damp));
+    public static TerrainShader shadow() {
+        return new TerrainShader();
     }
 
-    private static ShaderDefines defines(RockCharacter.Stone dry, RockCharacter.Stone damp) {
+    private static ShaderDefines defines() {
         return StoneShader.sizes(new ShaderDefines())
                 .put("RING_VERTS",       World.RING_VERTS)
                 .put("SAND_METRES", SandRecipe.METRES)
                 .put("SAND_SLOPE", SandRecipe.MAX_SLOPE)
-                .put("LOD_COUNT",        World.LOD_COUNT)
-                .putColor("ROCK_LIGHT",  damp.light())
-                .putColor("ROCK_DARK",   damp.dark())
-                .putColor("DRY_LIGHT",   dry.light())
-                .putColor("DRY_DARK",    dry.dark());
+                .put("LOD_COUNT",        World.LOD_COUNT);
     }
 
     @Override

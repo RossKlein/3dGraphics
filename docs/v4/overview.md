@@ -18,7 +18,7 @@ Build a bird flight game: an open world aerial experience driven by procedural t
 |--------|-------|
 | Job system (work-stealing, subtasks) | Keep. Now has priority levels and cancellation. |
 | Quaternion camera | Keep. Replace with flight physics camera. |
-| Flamegraph profiler | Keep as-is. |
+| Profiler | Rebuilt: `Ross.Modules.profile` measures, `ProfilerPanel` shows it. |
 | `ModelBuilder` (arrays → GPU) | Keep as the GPU upload layer. |
 | `OBJLoader` | **Replaced** by `AssimpLoader`. Assimp handles OBJ, FBX, GLTF, and 40+ other formats with one API — and adds skeletal animation data. |
 | Phong lighting | Starting point. Extend to support dynamic sun direction. |
@@ -87,7 +87,7 @@ Ross/
     Window.java                (unchanged)
     math/                      (unchanged)
     input/                     (unchanged)
-    flamegraph/                (unchanged)
+    profile/                   (what threads, jobs and the graphics card spend time on)
     shaders/
       Shader.java              (unchanged)
       StaticShader.java        (unchanged)

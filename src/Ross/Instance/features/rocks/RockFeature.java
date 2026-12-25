@@ -32,13 +32,17 @@ public final class RockFeature implements SceneFeature {
     /** How the files began that rocks were kept in before there was a {@link MadeStore}. */
     private static final int OLD_MAGIC = 0x524F434B;
 
-    private final MadeStore    store;
+    private final MadeStore    store, shared;
     private final RockCatalog  catalog;
     private final RockRenderer renderer;
 
-    /** @param store of the world, which keeps its rocks */
-    public RockFeature(MadeStore store, RockCatalog catalog, RockTiles tiles, DrawnGround ground) {
+    /**
+     * @param store  of the world, which keeps its rocks
+     * @param shared by all worlds, which keeps the textures of the stones: each is the same wherever it is used
+     */
+    public RockFeature(MadeStore store, MadeStore shared, RockCatalog catalog, RockTiles tiles, DrawnGround ground) {
         this.store    = store;
+        this.shared   = shared;
         this.catalog  = catalog;
         this.renderer = new RockRenderer(catalog, tiles, ground);
     }
@@ -66,7 +70,7 @@ public final class RockFeature implements SceneFeature {
                 if (part == StoneRecipe.Part.ACROSS && stones.get(i).across() == null) continue;
                 TextureRecipe texture = StoneFiles.texture(stones.get(i), part);
                 loader.load("stone:" + texture.id(),
-                        cancelled -> store.get(texture, cancelled),
+                        cancelled -> shared.get(texture, cancelled),
                         made -> renderer.upload(slot, part, made));
             }
         }

@@ -2,6 +2,7 @@ package Ross.Modules.render;
 
 import Ross.Modules.math.Mat4f;
 import Ross.Modules.math.Vec3f;
+import Ross.Modules.profile.Profiler;
 import Ross.Modules.view.FrameSnapshot;
 import org.lwjgl.system.MemoryStack;
 
@@ -22,7 +23,9 @@ import static org.lwjgl.opengl.GL45.*;
  */
 final class ShadowMap {
 
-    static final int LAYERS = 3;
+    private static final int LAYERS = ShadowFrame.LAYERS;
+
+    static final String[] LAYER_NAMES = { "near shadows", "middle shadows", "far shadows" };
 
     private static final int BLOCK_BINDING = 2;    // Shadows in shadow.glsl
     private static final int TEXTURE_UNIT  = 7;
@@ -50,9 +53,12 @@ final class ShadowMap {
     private final boolean[]  drawn  = new boolean[LAYERS];
     private int turn;
 
-    private final Mat4f   view       = new Mat4f().empty();
-    private final Mat4f   projection = new Mat4f().empty();
-    private final float[] planes     = new float[16];
+    // Of the frame at hand: the layers that are due, or null, and how each is seen.
+    private final ShadowFrame[] due         = new ShadowFrame[LAYERS];
+    private final Mat4f[]       views       = new Mat4f[LAYERS];
+    private final Mat4f[]       projections = new Mat4f[LAYERS];
+    private final float[][]     planes      = new float[LAYERS][16];
+    private float strength;
 
     /**
      * @param resolution texels a side of each layer
@@ -73,6 +79,8 @@ final class ShadowMap {
         glTextureParameteri(texture, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
 
         for (int i = 0; i < LAYERS; i++) {
+            views[i]        = new Mat4f().empty();
+            projections[i]  = new Mat4f().empty();
             framebuffers[i] = glCreateFramebuffers();
             glNamedFramebufferTextureLayer(framebuffers[i], GL_DEPTH_ATTACHMENT, texture, 0, i);
             glNamedFramebufferDrawBuffer(framebuffers[i], GL_NONE);
@@ -83,30 +91,44 @@ final class ShadowMap {
     }
 
     /**
+     * Settles which layers are due in this frame and where their boxes are. Makes no GL calls.
+     *
+     * @param frameHeight pixels of the screen's frame
+     * @param enabled     if not, nothing is due and nothing is in shadow
+     */
+    void place(FrameSnapshot frame, int frameHeight, boolean enabled) {
+        Vec3f sun = frame.sunDir();
+        strength = enabled ? Math.max(0, Math.min(1, (sun.y() - SUN_LOW) / (SUN_HIGH - SUN_LOW))) : 0;
+        int other = 1 + (strength > 0 ? turn++ & 1 : 0);
+        for (int i = 0; i < LAYERS; i++) {
+            boolean now = strength > 0 && (i == 0 || i == other || !drawn[i]);
+            due[i] = now ? placeLayer(i, frame, frameHeight) : null;
+            if (strength == 0) drawn[i] = false;
+        }
+    }
+
+    /** The layer as this frame draws it, or null if it does not. Good after {@link #place}. */
+    ShadowFrame due(int layer) { return due[layer]; }
+
+    /**
      * Draws the layers that are due from whatever of {@code features} casts shadows, then makes them ready to be read.
      * Leaves the viewport and {@code FrameData} changed.
      *
-     * @param frameHeight pixels of the screen's frame
-     * @param enabled     if not, nothing is drawn and nothing is in shadow
+     * @param timer given a scope for each layer and what is in it
      */
-    void draw(FrameSnapshot frame, List<RenderFeature> features, FrameUniforms uniforms, int frameHeight,
-              boolean enabled) {
-        Vec3f sun = frame.sunDir();
-        float strength = enabled ? Math.max(0, Math.min(1, (sun.y() - SUN_LOW) / (SUN_HIGH - SUN_LOW))) : 0;
-        if (strength > 0) {
-            int due = 1 + (turn++ & 1);
-            for (int i = 0; i < LAYERS; i++) {
-                if (i == 0 || i == due || !drawn[i]) drawLayer(i, frame, features, uniforms, frameHeight);
+    void draw(FrameSnapshot frame, List<RenderFeature> features, FrameUniforms uniforms, GpuTimer timer) {
+        for (int i = 0; i < LAYERS; i++) {
+            if (due[i] == null) continue;
+            try (Profiler.Scope s = timer.scope(LAYER_NAMES[i])) {
+                drawLayer(i, frame, features, uniforms, timer);
             }
-        } else {
-            for (int i = 0; i < LAYERS; i++) drawn[i] = false;
         }
         upload(frame.cameraPos(), strength);
         glBindTextureUnit(TEXTURE_UNIT, texture);
     }
 
-    private void drawLayer(int layer, FrameSnapshot frame, List<RenderFeature> features, FrameUniforms uniforms,
-                           int frameHeight) {
+    private ShadowFrame placeLayer(int layer, FrameSnapshot frame, int frameHeight) {
+        Mat4f view = views[layer], projection = projections[layer];
         Vec3f sun    = frame.sunDir();
         Vec3f camera = frame.cameraPos();
         float  r     = radius[layer];
@@ -140,12 +162,18 @@ final class ShadowMap {
         projection.m22(-1 / deep);
         projection.m23(-oz / deep);
         projection.m33(1);
-        uniforms.upload(frame, view, projection);
 
-        plane(0, a, 0, 1, r + ox);
-        plane(1, a, 0, -1, r - ox);
-        plane(2, a, 1, 1, r + oy);
-        plane(3, a, 1, -1, r - oy);
+        float[] p = planes[layer];
+        plane(p, 0, a, 0, 1, r + ox);
+        plane(p, 1, a, 0, -1, r - ox);
+        plane(p, 2, a, 1, 1, r + oy);
+        plane(p, 3, a, 1, -1, r - oy);
+        return new ShadowFrame(layer, frame, frameHeight, p, r, (float) texel);
+    }
+
+    private void drawLayer(int layer, FrameSnapshot frame, List<RenderFeature> features, FrameUniforms uniforms,
+                           GpuTimer timer) {
+        uniforms.upload(frame, views[layer], projections[layer]);
 
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffers[layer]);
         glViewport(0, 0, resolution, resolution);
@@ -157,8 +185,11 @@ final class ShadowMap {
         glEnable(GL_DEPTH_CLAMP);
         glEnable(GL_POLYGON_OFFSET_FILL);
         glPolygonOffset(1.5f, 2f);
-        ShadowFrame shadow = new ShadowFrame(frame, frameHeight, planes, r, (float) texel);
-        for (int i = 0; i < features.size(); i++) features.get(i).renderShadow(shadow);
+        for (int i = 0; i < features.size(); i++) {
+            try (Profiler.Scope s = timer.scope(Renderer.name(features.get(i)))) {
+                features.get(i).renderShadow(due[layer]);
+            }
+        }
         glDisable(GL_POLYGON_OFFSET_FILL);
         glDisable(GL_DEPTH_CLAMP);
         drawn[layer] = true;
@@ -168,7 +199,7 @@ final class ShadowMap {
         return axes[3 * axis] * p.x() + axes[3 * axis + 1] * p.y() + axes[3 * axis + 2] * p.z();
     }
 
-    private void plane(int index, double[] a, int axis, int sign, float d) {
+    private static void plane(float[] planes, int index, double[] a, int axis, int sign, float d) {
         planes[4 * index]     = (float) (sign * a[3 * axis]);
         planes[4 * index + 1] = (float) (sign * a[3 * axis + 1]);
         planes[4 * index + 2] = (float) (sign * a[3 * axis + 2]);

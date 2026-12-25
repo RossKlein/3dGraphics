@@ -43,7 +43,7 @@ import org.lwjgl.opengl.GL30;
  *
  * <p>Camera, sun and haze come from the {@code FrameData} uniform block.
  */
-public class RockShader extends Shader {
+public class RockShader extends RockColouredShader {
 
     public static final float NO_TINT   = 0f;
     public static final float SAND_TINT = 1f;
@@ -75,15 +75,18 @@ public class RockShader extends Shader {
     private static final int CAMERA = 0;    // of the instanced vertex shader
 
     public RockShader() {
-        super(VERT, FRAG, defines(SHOWN_DRY, SHOWN_DAMP));
+        super(VERT, FRAG, defines());
+        setColours(SHOWN_DRY, SHOWN_DAMP);
     }
 
-    private RockShader(ShaderDefines defines) {
+    private RockShader(ShaderDefines defines, RockCharacter.Stone dry, RockCharacter.Stone damp) {
         super(INSTANCED, FRAG, defines);
+        setColours(dry, damp);
     }
 
-    private RockShader(String fragment, ShaderDefines defines) {
-        super(INSTANCED, fragment, defines);
+    /** Depth alone. */
+    private RockShader(ShaderDefines defines) {
+        super(INSTANCED, DEPTH, defines);
     }
 
     /**
@@ -91,7 +94,7 @@ public class RockShader extends Shader {
      * @param damp its stone in humid ones
      */
     public static RockShader instanced(RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        return new RockShader(inGround(dry, damp));
+        return new RockShader(inGround(), dry, damp);
     }
 
     /**
@@ -99,7 +102,7 @@ public class RockShader extends Shader {
      * skipping hidden ones early, so the rest are not drawn with it.
      */
     public static RockShader dissolving(RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        return new RockShader(inGround(dry, damp).put("FADING", 1));
+        return new RockShader(inGround().put("FADING", 1), dry, damp);
     }
 
     /**
@@ -107,17 +110,17 @@ public class RockShader extends Shader {
      * detail: it draws them a little further from the sun, so that neither level is in the shadow of the other. The first
      * threshold of a record is here how far, 0 to 1, and all pixels count from 0.
      */
-    public static RockShader dissolvingShadow(RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        return new RockShader(DEPTH, inGround(dry, damp).put("FADING", 1).put("CASTING", 1));
+    public static RockShader dissolvingShadow() {
+        return new RockShader(inGround().put("FADING", 1).put("CASTING", 1));
     }
 
     /** As {@link #instanced}, but depth alone, for the shadow map. */
-    public static RockShader shadow(RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        return new RockShader(DEPTH, inGround(dry, damp));
+    public static RockShader shadow() {
+        return new RockShader(inGround());
     }
 
-    private static ShaderDefines inGround(RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        return StoneShader.sizes(defines(dry, damp))
+    private static ShaderDefines inGround() {
+        return StoneShader.sizes(defines())
                 .put("GROUND",     1)
                 .put("LOD_COUNT",  World.LOD_COUNT)
                 .put("RING_VERTS", World.RING_VERTS)
@@ -129,12 +132,8 @@ public class RockShader extends Shader {
                 .put("LIE_HEIGHT", PlateLie.HALF_HEIGHT);
     }
 
-    private static ShaderDefines defines(RockCharacter.Stone dry, RockCharacter.Stone damp) {
+    private static ShaderDefines defines() {
         return new ShaderDefines()
-                .putColor("ROCK_LIGHT", damp.light())
-                .putColor("ROCK_DARK",  damp.dark())
-                .putColor("DRY_LIGHT",  dry.light())
-                .putColor("DRY_DARK",   dry.dark())
                 .putColor("SAND",       0xC9B68E)
                 .putColor("TEAL",       0x1F8A8A);
     }

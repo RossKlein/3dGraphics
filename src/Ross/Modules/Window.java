@@ -1,6 +1,7 @@
 package Ross.Modules;
 
 import Ross.Modules.config.UserSettings;
+import Ross.Modules.profile.Profiler;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.glfw.GLFWFramebufferSizeCallback;
 import org.lwjgl.glfw.GLFWVidMode;
@@ -203,6 +204,8 @@ public class Window {
         GLFW.glfwSetWindowPos(windowId, x, y);
         GLFW.glfwMakeContextCurrent(windowId);
         GLFW.glfwSwapInterval(vSync);
+        GLFWVidMode screen = GLFW.glfwGetVideoMode(GLFW.glfwGetPrimaryMonitor());
+        Profiler.setScreen(getvSync() && screen != null ? 1000.0 / screen.refreshRate() : 0);
         GL.createCapabilities();
 
         Callback debugProc = GLUtil.setupDebugMessageCallback();
@@ -252,16 +255,14 @@ public class Window {
     }
 
     public void update() {
-        long thisTime = System.nanoTime();
-        GLFW.glfwPollEvents();
-        long thatTime = System.nanoTime();
-        double delta = (thatTime-thisTime)/1e6;
-        if(delta > 16){
-            System.out.println("Polling time (ms): " + delta);
+        try (Profiler.Scope s = Profiler.scope("window events")) {
+            GLFW.glfwPollEvents();
         }
-        GLFW.glfwSwapBuffers(windowId);
-
-        GL11.glClear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
+        // Where the drawing thread is held when the card is behind, or until the screen takes the picture with v-sync.
+        try (Profiler.Scope s = Profiler.waiting("swap: card or screen")) {
+            GLFW.glfwSwapBuffers(windowId);
+            GL11.glClear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
+        }
 
     }
 

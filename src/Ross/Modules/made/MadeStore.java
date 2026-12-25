@@ -1,5 +1,7 @@
 package Ross.Modules.made;
 
+import Ross.Modules.profile.Profiler;
+
 import java.io.EOFException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -68,11 +70,21 @@ public final class MadeStore {
      * @return null if cancelled
      */
     public <T> T get(Recipe<T> recipe, BooleanSupplier cancelled) {
-        T kept = read(recipe);
+        T kept;
+        try (Profiler.Scope s = Profiler.scope("read from disk")) {
+            kept = read(recipe);
+        }
         if (kept != null) return kept;
 
-        T fresh = recipe.make(cancelled);
-        if (fresh != null && !cancelled.getAsBoolean()) write(recipe, fresh);
+        T fresh;
+        try (Profiler.Scope s = Profiler.scope("make")) {
+            fresh = recipe.make(cancelled);
+        }
+        if (fresh != null && !cancelled.getAsBoolean()) {
+            try (Profiler.Scope s = Profiler.scope("write to disk")) {
+                write(recipe, fresh);
+            }
+        }
         return fresh;
     }
 

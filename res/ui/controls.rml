@@ -76,8 +76,7 @@
 
         <div class="separator"/>
 
-        <div class="row"><span class="key">Enter (hold)</span><span class="desc">Capture profiler</span></div>
-        <div class="row"><span class="key">Backspace</span><span class="desc">Reset profiler</span></div>
+        <div class="row"><span class="key">Enter</span><span class="desc">Profiler</span></div>
     </div>
 
     <!-- Live values -->

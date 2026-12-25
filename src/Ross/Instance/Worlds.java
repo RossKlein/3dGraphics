@@ -73,11 +73,11 @@ public final class Worlds {
     /** New each time. The rocks lie where the ground's streaming has them placed, so they share its store. */
     private static List<SceneFeature> overworldFeatures(SceneConfig config) {
         MadeStore      made    = MadeStore.of(Long.toHexString(config.seed()));
-        TerrainFeature terrain = new TerrainFeature(MadeStore.of("shared"), config);
+        TerrainFeature terrain = new TerrainFeature(sharedStore(), config);
         return List.of(
                 SceneFeature.drawing(new SkyRenderer()),
                 terrain,
-                new RockFeature(made, terrain.rocks(), terrain.rockTiles(), terrain.drawnGround()),
+                new RockFeature(made, sharedStore(), terrain.rocks(), terrain.rockTiles(), terrain.drawnGround()),
                 SceneFeature.drawing(new SeaRenderer()),
                 new MinimapFeature(terrain.regions()),
                 clearingOut(made));
@@ -201,8 +201,13 @@ public final class Worlds {
             settings -> new FreeFly(SceneConfig.STONES.flySpeed(), settings.mouseSensitivity()),
             () -> List.of(
                     SceneFeature.drawing(new SkyRenderer()),
-                    new StoneGalleryFeature(galleryStore())),
+                    new StoneGalleryFeature(galleryStore(), sharedStore())),
             () -> List.of());
+
+    /** For what does not depend on a world's seed, so that it is made once for all of them. Nothing clears it out. */
+    private static MadeStore sharedStore() {
+        return MadeStore.of("shared");
+    }
 
     /** Shared by the galleries, which each ask for part of it only and so must not clear anything out. */
     private static MadeStore galleryStore() {

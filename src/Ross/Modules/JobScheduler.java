@@ -1,5 +1,8 @@
 package Ross.Modules;
 
+import Ross.Modules.profile.Lane;
+import Ross.Modules.profile.Profiler;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -76,10 +79,12 @@ public final class JobScheduler implements JobDispatcher {
         }
         this.maxStreaming = maxStreaming;
         for (int i = 1; i <= workers; i++) {
-            Thread t = new Thread(this::workerLoop, "worker-" + i);
+            Thread t = new Thread(this::work, "worker-" + i);
             t.setDaemon(true);
             t.start();
         }
+        Profiler.gauge("long jobs waiting", this::queuedStreaming);
+        Profiler.gauge("uploads waiting", this::queuedGl);
     }
 
     // ---- Submission -------------------------------------------------------
@@ -90,7 +95,6 @@ public final class JobScheduler implements JobDispatcher {
      * @return false, changing nothing, if a run is already in progress
      */
     public boolean submit(Job job) {
-        job.initTime = System.nanoTime();
         boolean started = job.submitTo(this);
         // A job that must not run finishes inside submitTo, along with whatever
         // was waiting for it.
@@ -148,13 +152,15 @@ public final class JobScheduler implements JobDispatcher {
         }
 
         boolean interrupted = false;
-        for (Job job : awaited) {
-            while (true) {
-                try {
-                    job.await();
-                    break;
-                } catch (InterruptedException e) {
-                    interrupted = true;  // returning early would expose unfinished results
+        try (Profiler.Scope s = Profiler.waiting("wait for workers")) {
+            for (Job job : awaited) {
+                while (true) {
+                    try {
+                        job.await();
+                        break;
+                    } catch (InterruptedException e) {
+                        interrupted = true;  // returning early would expose unfinished results
+                    }
                 }
             }
         }
@@ -291,6 +297,15 @@ public final class JobScheduler implements JobDispatcher {
     }
 
     // ---- Workers ----------------------------------------------------------
+
+    private void work() {
+        Profiler.join(Lane.WORKERS);
+        try {
+            workerLoop();
+        } finally {
+            Profiler.leave();
+        }
+    }
 
     private void workerLoop() {
         while (true) {

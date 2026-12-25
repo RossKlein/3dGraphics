@@ -15,7 +15,7 @@
 #endif
 
 // Defines supplied by RockShader:
-//   ROCK_LIGHT, ROCK_DARK, DRY_LIGHT, DRY_DARK, SAND, TEAL  (vec3)
+//   SAND, TEAL  (vec3)
 //   and for rocks in the ground GROUND, LOD_COUNT, RING_VERTS
 //   and for those of them that are dissolving FADING
 

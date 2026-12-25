@@ -1,5 +1,7 @@
 package Ross.Modules;
 
+import Ross.Modules.profile.Profiler;
+
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -184,16 +186,11 @@ public abstract class Job implements Comparable<Job> {
 
     protected long lastDuration = 0;
 
-    /**
-     * Nanosecond timestamp of when this job was last submitted. Reset by
-     * {@link JobScheduler#submit} for every run, so reused jobs such as the
-     * per-tick camera job get an accurate wait_ms in the profiler rather than a
-     * stale timestamp from construction.
-     */
-    long initTime;
+    /** {@link System#nanoTime} of when this run had nothing left to wait for but a thread. */
+    private volatile long readyTime;
 
     /**
-     * Human-readable job name recorded in the profiler.
+     * Human-readable job name recorded in the profiler, which leaves places and numbers out of it.
      * Defaults to the class simple name; override for anonymous subclasses:
      * <pre>
      *   Job j = new Job() { { name = "ChunkGenerate[0,0]"; } ... };
@@ -204,23 +201,8 @@ public abstract class Job implements Comparable<Job> {
     // -----------------------------------------------------------------------
 
     public Job() {
-        this.initTime = System.nanoTime();  // overwritten on each submit
         String simple = getClass().getSimpleName();
         this.name = (simple == null || simple.isEmpty()) ? "(anonymous)" : simple;
-    }
-
-    /**
-     * Short flag string used in the profiler dump.
-     * <ul>
-     *   <li>{@code GL} — pinned to the render/GL thread</li>
-     *   <li>{@code BG} — background (fire-and-forget, never blocks the tick)</li>
-     *   <li>{@code FG} — normal foreground job (tick waits for completion)</li>
-     * </ul>
-     */
-    public String flags() {
-        if (glThread)   return "GL";
-        if (background) return "BG";
-        return "FG";
     }
 
     /** Override with the actual work. Must be safe to run on the worker pool
@@ -314,6 +296,7 @@ public abstract class Job implements Comparable<Job> {
         synchronized (lock) {
             status = Status.QUEUED;
         }
+        readyTime = System.nanoTime();
         target.dispatch(this);
     }
 
@@ -338,7 +321,7 @@ public abstract class Job implements Comparable<Job> {
         outstanding.set(1);
         long start = System.nanoTime();
 
-        try {
+        try (Profiler.Scope s = Profiler.job(name, start - readyTime)) {
             code();
         } catch (Throwable t) {
             // Log but do NOT rethrow — the run must always finish, or dependent
@@ -347,13 +330,7 @@ public abstract class Job implements Comparable<Job> {
             report(t);
         }
 
-        long end = System.nanoTime();
-        lastDuration = end - start;
-        JobProfiler.record(
-                name,
-                initTime, start, end,
-                Thread.currentThread().getName(),
-                flags());
+        lastDuration = System.nanoTime() - start;
 
         if (outstanding.decrementAndGet() == 0) settle();
     }
@@ -480,7 +457,6 @@ public abstract class Job implements Comparable<Job> {
         subtask.background = background;
         if (subtask.cancelToken == null) subtask.cancelToken = cancelToken;
         if (subtask.group == null)       subtask.group       = runGroup;
-        subtask.initTime = System.nanoTime();
 
         if (!subtask.submit(dispatcher, this)) {
             outstanding.decrementAndGet();
@@ -491,7 +467,6 @@ public abstract class Job implements Comparable<Job> {
     // ---- Accessors --------------------------------------------------------
 
     public long       getLastDuration()  { return lastDuration; }
-    public long       getInitTime()      { return initTime; }
 
     // ---- Ordering ---------------------------------------------------------
 

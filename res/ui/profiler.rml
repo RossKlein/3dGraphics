@@ -1,0 +1,82 @@
+<rml>
+<head>
+    <title>Profiler</title>
+    <link type="text/rcss" href="/res/ui/style.rcss"/>
+    <link type="text/rcss" href="/res/ui/profiler.rcss"/>
+    <style>
+        body {
+            /* Above the lanes, for the frame round the box under the mouse. */
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        #head {
+            position: absolute;
+            left: 14px;
+            right: 14px;
+            height: 64px;
+            padding: 6px 10px;
+            box-sizing: border-box;
+            background-color: #191919f2;
+        }
+
+        #head .line {
+            display: flex;
+            height: 18px;
+            line-height: 18px;
+            font-size: 12px;
+            white-space: nowrap;
+        }
+
+        #limit {
+            color: #ffcc44;
+            margin-right: 16px;
+        }
+
+        #overview {
+            flex-grow: 1;
+        }
+
+        #hint {
+            color: #9c9c9c;
+        }
+
+        .legend {
+            color: #9c9c9c;
+            margin: 0 6px 0 12px;
+        }
+
+        .swatch {
+            width: 14px;
+            height: 10px;
+            margin-top: 4px;
+        }
+
+        #pointed {
+            position: absolute;
+            height: 18px;
+            box-sizing: border-box;
+            border: 1px #ffcc44;
+        }
+    </style>
+</head>
+<body data-model="profiler">
+    <div id="head" data-style-top="top">
+        <div class="line">
+            <span id="limit">{{limit}}</span>
+            <span id="overview">{{overview}}</span>
+            <span class="legend">time of its own, little to much</span>
+            <div class="swatch own0"/>
+            <div class="swatch own1"/>
+            <div class="swatch own2"/>
+            <div class="swatch own3"/>
+            <div class="swatch own4"/>
+            <span class="legend">waiting</span>
+            <div class="swatch wait"/>
+        </div>
+        <div class="line"><span>{{detail}}</span></div>
+        <div class="line"><span id="hint">{{hint}}</span></div>
+    </div>
+    <div id="pointed" data-if="pointed" data-style-left="boxLeft" data-style-top="boxTop" data-style-width="boxWidth"/>
+</body>
+</rml>
