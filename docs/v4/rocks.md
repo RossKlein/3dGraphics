@@ -31,7 +31,8 @@ dampness of the climate, so ground and rocks change together.
 ## Generator
 
 `RockGenerator` samples a density on a grid: `RockShape` gives the big form, `RockRelief` pushes beds, blocks and cracks in and
-out. `SurfaceNets` finds the surface and `Openness` says how enclosed each vertex is.
+out. `SurfaceNets` finds the surface and `Brokenness` says how broken it is at each vertex. How enclosed a vertex is was once kept too,
+but it smeared into blotches between vertices that lie far apart; what is dark in hollows is now up to the textures.
 
 **Plates** (`PlateShape`) are thin sheets of bedded rock with a flat back, about 104 m wide before scaling. Their sides sink
 below the ground along a ragged outline, so that plates which overlap run into each other.
@@ -58,6 +59,7 @@ rule may also lay by cells of its own.
 | `RimRule` | broken rims and outcrops set back behind them, nothing huge |
 | `RubbleRule` | fallen rock below steep ground, and where a wall runs out |
 | `ShoreRule` | groups of boulders along the water |
+| `ShingleRule` | heaps of boulders with smaller rocks around on gravel beaches and in the shallows before them, and single ones between |
 | `StackRule` | sea stacks off some headlands |
 | `FieldRule` | rare lone boulders and small groups on hills and meadows |
 
@@ -80,7 +82,8 @@ fronts stay where they are. The placement only says by how many metres; the vert
 
 ## Drawing
 
-`RockRenderer` draws everything in one indirect multi-draw. Each frame it looks up the squares within reach, culls every rock
+`RockRenderer` draws everything in one indirect multi-draw. All but its shaders, the record of a rock and the plates is in
+`ScatterRenderer`, which is meant for whatever else is strewn over the ground. Each frame it looks up the squares within reach, culls every rock
 against the view and picks a level by how large its cell would be on screen. An instance is 44 bytes; a negative size marks a
 plate. A vertex is 20 bytes and has two normals: its own, and a broad one that is the same on both sides of a sharp edge.
 The broad one decides where soil lies and which vertices are an underside, so no crack opens along an edge.
@@ -109,7 +112,17 @@ The rocks are bent and blended in the shaders, against the ground exactly as it 
 - **Chips** (`rockDetail` in `common/rock.glsl`, shared with bare ground): steep surfaces are broken into small flat faces, with
   thin sheets and cracks close by. They come in patches, with quiet surface between, and fade with distance.
 
+- **One even colour** to a climate. Weathering (patches of other tones and tints, streaks of water, pale tops) was tried and not wanted.
+- **Relief** (`common/stone.glsl`): the large texture is drawn steeper than it is, or its shape is lost some way off. Darkening its hollows
+  as well was tried: from afar they repeat as a pattern of spots.
+
 ## Constants to turn for the look
+
+In `res/shaders/common/stone.glsl` (no rebuild of the meshes needed):
+
+| Constant | Now | Turns |
+|---|---|---|
+| `STONE_RELIEF` | 1.45 | how strong the relief is from some way off |
 
 In `res/shaders/rock/instanced.glsl` (no rebuild of the meshes needed):
 

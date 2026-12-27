@@ -17,7 +17,7 @@ public final class StackRule implements RockRule {
     /** Metres around that place within which its stacks stand. */
     private static final double AROUND = 30;
     /** Metres of water a stack stands in. */
-    private static final double SHALLOWEST = 0.3, DEEPEST = 6;
+    private static final double SHALLOWEST = 0.3, DEEPEST = 20;
     /**
      * Metres between a stack and the steep ground it once belonged to: the rocks of that cliff stand out some way, and a
      * stack has to be clear of them. Looked for in steps, a rise of {@link #RISE} over one being a cliff.

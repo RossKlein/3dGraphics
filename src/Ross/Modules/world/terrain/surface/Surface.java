@@ -17,6 +17,15 @@ public final class Surface {
     /** How far beyond the points asked for the surface looks, in metres. Regions must be present that far out. */
     public static final double MARGIN = 64;
 
+    /** How far above the ground water is where there is none: well below it. */
+    public static final float NO_WATER = -8;
+
+    /** Steps per metre of the distance to the coastline, and the most metres that are told on land. */
+    public static final float SHORE_STEPS = 10, SHORE_MOST = 255;
+
+    /** Metres from the coastline on land and in water up to which land does something to the waves. */
+    public static final float SWELL_IN = 150, SWELL_OUT = 1500;
+
     private final StoneMap stones;
     private final List<SurfaceLayer> layers;
 
@@ -43,17 +52,25 @@ public final class Surface {
      *                soil: where rock is 255 on all but nearly level ground, and where it is 0 only on very steep ground
      */
     public void fill(double x, double z, double spacing, int size, Regions regions, float[] heights, int[] colours) {
-        fill(x, z, spacing, size, regions, heights, colours, null, null);
+        fill(x, z, spacing, size, regions, heights, colours, null, null, null, null, null);
     }
 
     /**
      * As above, and also says how damp the climate is at each point and how far it is from the water.
      *
      * @param damp  0 to 255 read as unsigned, or null if not wanted
-     * @param shore metres to the coastline read as unsigned, 0 in water and 255 for further, or null if not wanted
+     * @param shore how far it is to the coastline in {@link #SHORE_STEPS}, at most {@link #SHORE_MOST} metres on land and negative in water, or
+     *              null if not wanted
+     * @param lush  how well things grow, 0 to 255 read as unsigned, or null if not wanted
+     * @param water three numbers a point, or null if not wanted: metres that the water of a stream or pond stands above
+     *              the ground, which is less than none beside it, and metres a second that it flows in x and z
+     * @param swell three numbers a point, or null if not wanted: metres to the land that waves run towards, negative before it, 0 to 1 how much
+     *              open water they come over, and 0 to 1 how much rougher high land makes the sea
+     * @return whether there is any such water
      */
-    public void fill(double x, double z, double spacing, int size, Regions regions, float[] heights, int[] colours,
-                     byte[] damp, byte[] shore) {
+    public boolean fill(double x, double z, double spacing, int size, Regions regions, float[] heights, int[] colours,
+                        byte[] damp, short[] shore, byte[] lush, float[] water, float[] swell) {
+        boolean wet = false;
         double far = (size - 1) * spacing;
         SurfacePoint point = point(spacing, regions, x, z, x + far, z + far);
         SurfaceLayer[] steps = layers.toArray(SurfaceLayer[]::new);
@@ -68,10 +85,23 @@ public final class Surface {
                 colours[index] = texel(point.type, stones.at(point), point.region.seaward(),
                         Math.max(point.rock, point.mountainRock));
                 if (damp != null) damp[index] = (byte) Math.round(point.damp * 255);
-                if (shore != null) shore[index] = (byte) Math.round(Math.max(0, Math.min(255, point.shore)));
+                if (shore != null) shore[index] = (short) Math.round(SHORE_STEPS * Math.min(SHORE_MOST, point.shore));
+                if (lush != null) lush[index] = (byte) Math.round(point.lush * 255);
+                if (swell != null) {
+                    swell[3 * index]     = (float) point.region.swell();
+                    swell[3 * index + 1] = (float) point.region.open();
+                    swell[3 * index + 2] = (float) point.region.rough();
+                }
+                if (water != null) {
+                    boolean near = point.water.edge != Double.POSITIVE_INFINITY;
+                    wet |= near;
+                    water[3 * index]     = near ? (float) Math.max(NO_WATER, point.water.level - point.height) : NO_WATER;
+                    water[3 * index + 1] = near ? (float) point.water.flowX : 0;
+                    water[3 * index + 2] = near ? (float) point.water.flowZ : 0;
+                }
             }
         }
-    }
+        return wet;    }
 
     /**
      * A way to ask about single points of a rectangle of world positions, always at the detail of 1 m.

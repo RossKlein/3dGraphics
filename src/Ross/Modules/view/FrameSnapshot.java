@@ -3,6 +3,7 @@ package Ross.Modules.view;
 import Ross.Modules.config.SceneConfig;
 import Ross.Modules.math.Mat4f;
 import Ross.Modules.math.Vec3f;
+import Ross.Modules.weather.Air;
 import Ross.Modules.math.Vec4f;
 
 /**
@@ -23,6 +24,7 @@ import Ross.Modules.math.Vec4f;
  * @param sunScreenY   as {@code sunScreenX}
  * @param aspect       window width / height
  * @param fov          vertical field of view in degrees
+ * @param air          clouds and wind
  */
 public record FrameSnapshot(
         Mat4f view,
@@ -37,7 +39,8 @@ public record FrameSnapshot(
         float sunScreenY,
         float hazeDensity,
         float aspect,
-        float fov) {
+        float fov,
+        Air   air) {
 
     /**
      * How far the sun's way across the sky leans from upright, as its offset towards +z for each unit of the circle it
@@ -45,14 +48,15 @@ public record FrameSnapshot(
      */
     private static final float SUN_LEAN = 0.85f;
 
-    static FrameSnapshot of(Camera camera, float timeOfDay, SceneConfig config, float aspect) {
+    static FrameSnapshot of(Camera camera, float timeOfDay, SceneConfig config, float aspect, Air air) {
         Mat4f view       = camera.rotation().toMatrix();
         Mat4f projection = new Mat4f().infinitePerspective(camera.fov(), aspect, config.nearPlane());
 
         float angle  = (float) ((timeOfDay - 0.5f) * 2.0 * Math.PI);
         Vec3f sunDir = new Vec3f((float) Math.sin(angle), (float) Math.cos(angle), SUN_LEAN).normalize();
 
-        float dayF     = Math.max(0f, smoothstep(0.30f, 0.48f, timeOfDay) - smoothstep(0.52f, 0.70f, timeOfDay));
+        // By its height, so that it is warm for the last two hours only: 1 at noon, 0 as it rises and sets.
+        float dayF     = smoothstep(0f, 0.5f, (float) Math.cos(angle));
         Vec3f sunColor = new Vec3f(1.0f, 0.50f + dayF * (0.97f - 0.50f), 0.15f + dayF * (0.80f - 0.15f));
 
         // w=0 so the multiply ignores translation and acts as a 3x3 rotation.
@@ -70,7 +74,7 @@ public record FrameSnapshot(
         }
 
         return new FrameSnapshot(view, projection, camera.position(), timeOfDay, sunDir, sunIntensity, sunColor,
-                config.hazeStart(), sunScreenX, sunScreenY, config.hazeDensity(), aspect, camera.fov());
+                config.hazeStart(), sunScreenX, sunScreenY, config.hazeDensity(), aspect, camera.fov(), air);
     }
 
     /** GLSL-compatible smoothstep. */

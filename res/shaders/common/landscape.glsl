@@ -1,24 +1,5 @@
 // How the terrain colours and lights its ground, shared with what has to run into it without a seam.
-// Needs common/frame.glsl, common/light.glsl, common/rock.glsl and common/stone.glsl.
-
-// ---- Value noise ----------------------------------------------------
-// Hashes whole cell numbers as integers: the usual fract(sin()) hash breaks down far from the origin.
-
-float landHash(ivec2 cell) {
-    uint n = uint(cell.x) * 1597334677u ^ uint(cell.y) * 3812015801u;
-    n = (n ^ (n >> 15u)) * 2246822519u;
-    return float(n >> 8u) / 16777216.0;
-}
-
-// In [0, 1), one random value per unit cell, smoothly blended.
-float landNoise(vec2 p) {
-    vec2  corner = floor(p);
-    ivec2 c      = ivec2(corner);
-    vec2  f      = p - corner;
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(landHash(c),               landHash(c + ivec2(1, 0)), f.x),
-               mix(landHash(c + ivec2(0, 1)), landHash(c + ivec2(1, 1)), f.x), f.y);
-}
+// Needs common/frame.glsl, common/light.glsl, common/rock.glsl, common/stone.glsl and common/bare.glsl.
 
 // The mottling of soil.
 float landGrain(vec2 worldXZ) {
@@ -34,22 +15,7 @@ float landGrain(vec2 worldXZ) {
 // which one it is; rel is the point from the camera, and dpdx and dpdy how that changes from pixel to pixel.
 vec3 landscape(vec3 world, vec3 n, vec3 facet, vec3 soil, vec3 soilNormal, float rock, float damp, float pixel,
                int stone, vec3 rel, vec3 dpdx, vec3 dpdy) {
-    float broad = landNoise(world.xz / 14.0) - 0.5;
-    float fine  = (landNoise(world.xz / 5.0 + 37.0) - 0.5) * (1.0 - smoothstep(1.2, 2.5, pixel));
-
-    // ---- Rock or soil ---------------------------------------------------
-    // Decided by the smooth normal, never by the flat one of the triangle, and pushed about by noise so that the
-    // border does not follow the grid.  Where there is rock under the soil, slopes over about 25 degrees show it;
-    // elsewhere only over about 50.
-    float level      = n.y + 0.09 * broad + 0.03 * fine;
-    float bare       = clamp(rock + (0.6 * broad + 0.3 * fine) * rock * (1.0 - rock) * 4.0, 0.0, 1.0);
-    float rockAmount = max(1.0 - smoothstep(0.61, 0.69, level),
-                           bare * (1.0 - smoothstep(0.87, 0.95, level)));
-    // Where the rock is all but bare it breaks through in patches on level ground too: behind rims and along crests.
-    float patches    = smoothstep(0.54, 0.62, landNoise(world.xz / 9.0 + 71.0) + 0.25 * fine);
-    rockAmount       = max(rockAmount, patches * smoothstep(0.85, 0.98, bare));
-    // None under water, where it would grey the steep reefs. The foot of a sea cliff just under the surface keeps it.
-    rockAmount *= smoothstep(-2.5, -0.5, world.y);
+    float rockAmount = bareRock(world, n, rock, pixel);
 
     float grain = landGrain(world.xz);
     vec3  lit   = sunAndSky(soilNormal, 1.0) * soil;

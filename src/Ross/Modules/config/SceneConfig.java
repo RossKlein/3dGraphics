@@ -51,4 +51,20 @@ public record SceneConfig(
     /** The stone gallery, lit as the other one, starting before its first stones. */
     public static final SceneConfig STONES =
             new SceneConfig(0L, 0.42f, 1500f, 0f, 0.3f, new Vec3f(-84f, 6f, 34f), 12f);
+
+    /** The tree gallery, lit as the others, starting before the row of poles with the trees behind them. */
+    public static final SceneConfig TREES =
+            new SceneConfig(0L, 0.42f, 1500f, 0f, 0.2f, new Vec3f(0f, 9f, 22f), 12f);
+
+    /** The grass gallery, lit as the others, starting before the row of beds. */
+    public static final SceneConfig GRASSES =
+            new SceneConfig(0L, 0.42f, 1500f, 0f, 0.1f, new Vec3f(0f, 9f, 34f), 8f);
+
+    /** The gallery of bushes, moss and dead wood, lit as the others, starting above its avenue and looking at the dry grassland. */
+    public static final SceneConfig ACCENTS =
+            new SceneConfig(0L, 0.42f, 1500f, 0f, 0.2f, new Vec3f(-48f, 24f, 42f), 25f);
+
+    /** The test forest, lit as the galleries, starting before its edge at the height of its crowns. */
+    public static final SceneConfig FOREST =
+            new SceneConfig(0L, 0.42f, 1500f, 0f, 0.2f, new Vec3f(0f, 40f, 570f), 25f);
 }

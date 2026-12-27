@@ -18,9 +18,12 @@ public interface RenderFeature {
 
     /**
      * Brings up to date what {@link #draw} and {@link #renderShadow} both go by. Called once a frame before anything
-     * else, under the same condition as {@code draw}.
+     * else, under the same condition as {@code draw}, with the frame's {@code FrameData} uploaded.
      */
     default void prepare(RenderFrame frame) { }
+
+    /** Where this feature keeps the sun from everything, or null if it does not. Good after {@link #prepare}. */
+    default SunShade shade() { return null; }
 
     /**
      * Writes what {@link #renderShadow} is going to draw by instances. Called for each layer that is due, all of them

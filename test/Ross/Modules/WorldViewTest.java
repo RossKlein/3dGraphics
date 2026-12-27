@@ -1,6 +1,7 @@
 package Ross.Modules;
 
 import Ross.Modules.config.SceneConfig;
+import Ross.Modules.config.LiveSettings;
 import Ross.Modules.config.UserSettings;
 import Ross.Modules.input.InputState;
 import Ross.Modules.math.Quaternion;
@@ -53,7 +54,7 @@ public final class WorldViewTest {
 
     private static WorldView view() {
         UserSettings settings = UserSettings.DEFAULT;
-        return new WorldView(SceneConfig.OVERWORLD, settings, new FreeFly(SPEED, settings.mouseSensitivity()));
+        return new WorldView(SceneConfig.OVERWORLD, settings, new FreeFly(SPEED, LiveSettings.of(settings)));
     }
 
     private static InputState input(boolean forward, float mouseX, float mouseY) {

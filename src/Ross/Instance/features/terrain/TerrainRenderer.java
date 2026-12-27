@@ -9,8 +9,8 @@ import Ross.Modules.render.RenderStage;
 import Ross.Modules.render.ShadowFrame;
 import Ross.Modules.rock.RockCharacter;
 import Ross.Modules.shaders.TerrainShader;
-import Ross.Modules.soil.Sand;
-import Ross.Modules.soil.SandTextures;
+import Ross.Modules.soil.Soil;
+import Ross.Modules.soil.SoilTextures;
 import Ross.Modules.stone.StoneRecipe;
 import Ross.Modules.texture.Texture;
 import Ross.Modules.world.World;
@@ -75,8 +75,8 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
         }
     }
 
-    /** Gives the ground the look of one of its sands, which has to come before it is first drawn. */
-    public void upload(Sand sand, SandTextures textures) { ground.upload(sand, textures); }
+    /** Gives the ground the look of one of its soils, which has to come before it is first drawn. */
+    public void upload(Soil soil, SoilTextures textures) { ground.upload(soil, textures); }
 
     // ---- Draw (GL thread) -------------------------------------------------
 
@@ -122,12 +122,38 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
         depth.stopShader();
     }
 
+    // ---- For the water ----------------------------------------------------
+
+    /** From {@link #init} on. */
+    TerrainRing[] rings() { return rings; }
+
     // ---- The drawn ground, for other features -----------------------------
 
     /** Good from the first draw on; until the next one it shows the ground as last drawn. */
     @Override public void bind() { ground.bind(); }
 
     @Override public void unbind() { ground.unbind(); }
+
+    /** The ring that is asked what lies where: its points are close enough together, and it reaches further than grass does. */
+    private static final int ASKED = 2;
+
+    @Override
+    public int kinds(float minX, float minZ, float maxX, float maxZ) { return rings[ASKED].kinds(minX, minZ, maxX, maxZ); }
+
+    @Override
+    public boolean wet(float minX, float minZ, float maxX, float maxZ) { return rings[ASKED].wet(minX, minZ, maxX, maxZ); }
+
+    /** The rings that waves wash over: nobody can tell on those further out. */
+    private static final int WASHED = 4;
+
+    @Override
+    public int coastSquares(int[] into) {
+        int count = 0;
+        for (int lod = 0; lod < WASHED; lod++) count = rings[lod].coastSquares(into, count);
+        return count / 3;
+    }
+
+    @Override public int waterTexture() { return ground.waterTex(); }
 
     @Override public void use(List<StoneRecipe> stones) { ground.use(stones); }
 

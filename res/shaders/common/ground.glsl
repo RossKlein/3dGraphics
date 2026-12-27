@@ -19,7 +19,7 @@ const float MORPH_END   = 123.0;
 // One layer to a ring.  A layer is addressed by world position: the point at step s of its level is texel
 // s & (NV - 1), so that a ring that moves rewrites only what is newly exposed.
 
-layout(binding = 0) uniform sampler2DArray groundHeight;   // RGB32F: metres above sea level, dampness of the climate, metres to the water
+layout(binding = 0) uniform sampler2DArray groundHeight;   // RGBA32F: metres above sea level, dampness of the climate, metres to the sea and below 0 in it, how well things grow
 layout(binding = 1) uniform sampler2DArray groundColour;   // RGBA8: r = kind of ground, g = stone, b = which way the sea lies, a = rock
 
 layout(std140, binding = 1) uniform GroundRings {
@@ -30,15 +30,22 @@ layout(std140, binding = 1) uniform GroundRings {
 // The table of the kinds of ground, see GroundType.  A block and not constants: an array of constants that is indexed
 // by the kind is slow in places.
 const int GROUND_TYPES = 16;    // room for more than there are
+const int GRASSES      = 5;     // whose pictures lie on the ground: as many as GrassPictures has, 8 at most
 
 layout(std140, binding = 3) uniform GroundKinds {
     vec4 uColours[GROUND_TYPES];     // rgb, w: share of the second colour
     vec4 uSeconds[GROUND_TYPES];     // rgb, w: size of the pieces
-    vec4 uLooks[GROUND_TYPES];       // x: relief, y: style, z: 1 if loose
+    vec4 uLooks[GROUND_TYPES];       // x: relief, y: style, z: 1 if loose, w: how thick straw lies on it, or how far withers what grows on it
     vec4 uShingleDamp;               // rgb, w: which kind is shingle
-    vec4 uShingleDampSecond;         // rgb
+    vec4 uShingleDampSecond;         // rgb, w: how much sand is dusted over it
     vec4 uClimate;                   // x: dampness up to which stone is the dry kind, y: from which it is slate
-    ivec4 uSands[3];                 // layers of soilSands, see Sand: x: colour, y: slope
+    vec4 uWithered;                  // rgb, w: how lush it is where nothing has withered
+    vec4 uWitheredSecond;            // rgb, w: metres from the camera at which the last trees end
+    ivec4 uSoils[5];                 // layers of soilTextures, see Soil: x: colour, y: slope
+    vec4 uGrass[2 * GROUND_TYPES];   // two rows a kind: how dense there grow the grasses whose pictures lie on the ground
+    vec4 uBeds[GROUND_TYPES];        // what a stream lays bare of it: rgb of the silt, w: share with stones on it, below 0 if it stays as it is
+    vec4 uBedSeconds[GROUND_TYPES];  // rgb of the other silt, w: share with dead leaves on it
+    vec4 uLitter[GROUND_TYPES];      // floors of dead leaves: rgb of the forest from where no trees are drawn, w: share that is rotted, below 0 for other ground
 };
 
 struct Ground {
@@ -47,6 +54,7 @@ struct Ground {
     vec4  colour;   // rgb = mean colour of the soil, a = rock
     float damp;
     float loose;    // 0 to 1: how much of it is loose sand or shingle
+    float lush;     // 0 to 1: how well things grow
 };
 
 // Camera-relative xz of a ring's vertex.
@@ -67,7 +75,10 @@ vec3 slopeNormal(float hL, float hR, float hB, float hF, float spacing) {
     return normalize(cross(tz, tx));
 }
 
-// The two colours of a kind of ground; those of shingle are of the stone of the climate.
+// How well things grow where groundColours is asked: to be set before, also for all of common/soil.glsl.
+float lushHere = 1.0;
+
+// The two colours of a kind of ground; those of shingle are of the stone of the climate, and what grows withers.
 void groundColours(int type, float damp, out vec3 first, out vec3 second) {
     first  = uColours[type].rgb;
     second = uSeconds[type].rgb;
@@ -75,6 +86,10 @@ void groundColours(int type, float damp, out vec3 first, out vec3 second) {
         float slate = smoothstep(uClimate.x, uClimate.y, damp);
         first  = mix(first, uShingleDamp.rgb, slate);
         second = mix(second, uShingleDampSecond.rgb, slate);
+    } else if (uLooks[type].y < 0.5) {
+        float dry = uLooks[type].w * (1.0 - smoothstep(0.0, uWithered.w, lushHere));
+        first  = mix(first, uWithered.rgb, dry);
+        second = mix(second, uWitheredSecond.rgb, dry);
     }
 }
 
@@ -84,7 +99,9 @@ vec4 meanColour(ivec3 texel, out float loose) {
     int  type   = int(stored.r * 255.0 + 0.5);
     loose = uLooks[type].z;
     vec3 first, second;
-    groundColours(type, texelFetch(groundHeight, texel, 0).g, first, second);
+    vec4 here = texelFetch(groundHeight, texel, 0);
+    lushHere  = here.a;
+    groundColours(type, here.g, first, second);
     return vec4(mix(first, second, uColours[type].w), stored.a);
 }
 
@@ -100,13 +117,14 @@ float fetchHeight(int ring, ivec2 cell) {
 Ground ownGround(int ring, ivec2 cell) {
     Ground g;
     ivec3 texel = ringTexel(ring, cell);
-    vec2  here  = texelFetch(groundHeight, texel, 0).rg;
+    vec4  here  = texelFetch(groundHeight, texel, 0);
     g.height = here.r;
     g.normal = slopeNormal(fetchHeight(ring, cell - ivec2(1, 0)), fetchHeight(ring, cell + ivec2(1, 0)),
                            fetchHeight(ring, cell - ivec2(0, 1)), fetchHeight(ring, cell + ivec2(0, 1)),
                            uRings[ring].z);
     g.colour = meanColour(texel, g.loose);
     g.damp   = here.g;
+    g.lush   = here.a;
     return g;
 }
 
@@ -118,13 +136,14 @@ float fetchCoarseHeight(int ring, ivec2 p) {
 
 Ground coarsePoint(int ring, ivec2 p) {
     Ground g;
-    vec2 here = texelFetch(groundHeight, ivec3(p & (NV - 1), ring), 0).rg;
+    vec4 here = texelFetch(groundHeight, ivec3(p & (NV - 1), ring), 0);
     g.height = here.r;
     g.normal = slopeNormal(fetchCoarseHeight(ring, p - ivec2(1, 0)), fetchCoarseHeight(ring, p + ivec2(1, 0)),
                            fetchCoarseHeight(ring, p - ivec2(0, 1)), fetchCoarseHeight(ring, p + ivec2(0, 1)),
                            uRings[ring].z);
     g.colour = meanColour(ivec3(p & (NV - 1), ring), g.loose);
     g.damp   = here.g;
+    g.lush   = here.a;
     return g;
 }
 
@@ -133,7 +152,8 @@ Ground mixGround(Ground a, Ground b, float t) {
                   normalize(mix(a.normal, b.normal, t)),
                   mix(a.colour, b.colour, t),
                   mix(a.damp, b.damp, t),
-                  mix(a.loose, b.loose, t));
+                  mix(a.loose, b.loose, t),
+                  mix(a.lush, b.lush, t));
 }
 
 // The coarser mesh at a finer ring's world step.  A finer vertex is on a coarser vertex, halfway along a coarser edge,
@@ -254,7 +274,8 @@ Ground patchGround(Patch p, out vec3 facet) {
                   normalize(w.x * a.normal + w.y * b.normal + w.z * c.normal),
                   w.x * a.colour + w.y * b.colour + w.z * c.colour,
                   w.x * a.damp + w.y * b.damp + w.z * c.damp,
-                  w.x * a.loose + w.y * b.loose + w.z * c.loose);
+                  w.x * a.loose + w.y * b.loose + w.z * c.loose,
+                  w.x * a.lush + w.y * b.lush + w.z * c.lush);
 }
 
 // ---- Against rock -----------------------------------------------------

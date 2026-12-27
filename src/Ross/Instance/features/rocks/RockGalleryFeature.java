@@ -3,6 +3,7 @@ package Ross.Instance.features.rocks;
 import Ross.Modules.made.MadeStore;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.rock.RockKind;
+import Ross.Modules.scatter.ScatterModel;
 import Ross.Modules.scene.FeatureLoader;
 import Ross.Modules.scene.SceneFeature;
 
@@ -36,7 +37,7 @@ public final class RockGalleryFeature implements SceneFeature {
     }
 
     /** The rock as this gallery takes it, or null if there is none. */
-    private static RockGalleryRenderer.Rock shown(RockRenderer.Rock rock) {
+    private static RockGalleryRenderer.Rock shown(ScatterModel rock) {
         if (rock == null) return null;
         List<RockGalleryRenderer.Level> levels = rock.levels().stream()
                 .map(level -> new RockGalleryRenderer.Level(level.vertices(), level.indices(), level.cell()))

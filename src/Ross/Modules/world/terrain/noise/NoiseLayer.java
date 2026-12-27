@@ -17,7 +17,7 @@ public enum NoiseLayer {
     // Inland
     WETNESS(1100), MOUNTAIN(4200), MOUNTAIN_EDGE(500), HILLS(3300), BASIN_EDGE(800), JUNGLE(1700), CLEARING(700),
     // Water depth and coral
-    SHELF(1100), DROP(1500), DEEP(2200), CORAL(1700), CORAL_PATCH(110);
+    SHELF(1100), DROP(1500), DEEP(2200), CORAL(1700), CORAL_PATCH(110), SHELF_DEPTH(900), SEA_BED(260);
 
     /** Features are about this many metres across. */
     public final double size;

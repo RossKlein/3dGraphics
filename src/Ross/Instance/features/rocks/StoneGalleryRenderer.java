@@ -7,6 +7,7 @@ import Ross.Modules.render.RenderFeature;
 import Ross.Modules.render.RenderFrame;
 import Ross.Modules.render.RenderStage;
 import Ross.Modules.render.ShadowFrame;
+import Ross.Modules.render.Sight;
 import Ross.Modules.render.TexturePool;
 import Ross.Modules.rock.RockCharacter;
 import Ross.Modules.rock.RockMesh;
@@ -143,22 +144,22 @@ public final class StoneGalleryRenderer implements RenderFeature {
 
         floorShader.startShader();
         floorShader.loadRock(-camera.x(), -camera.y(), -camera.z(), 1f, NO_TURN, RockShader.SAND_TINT);
-        pool.draw(floor);
+        pool.draw(floor, frame.sight(), -camera.x(), -camera.y(), -camera.z(), 1f);
         floorShader.stopShader();
 
         textures.bind(StoneShader.TEXTURES);
-        drawStones(shader, camera, frame.height(), frame.view().projection().m11());
+        drawStones(shader, frame.sight(), camera, frame.height(), frame.view().projection().m11());
         glBindVertexArray(0);
     }
 
     @Override
     public void renderShadow(ShadowFrame shadow) {
         pool.bind();
-        drawStones(shadowShader, shadow.view().cameraPos(), shadow.height(), shadow.view().projection().m11());
+        drawStones(shadowShader, shadow.sight(), shadow.view().cameraPos(), shadow.height(), shadow.view().projection().m11());
         glBindVertexArray(0);
     }
 
-    private void drawStones(StoneShader with, Vec3f camera, int frameHeight, float projectionY) {
+    private void drawStones(StoneShader with, Sight sight, Vec3f camera, int frameHeight, float projectionY) {
         with.startShader();
         for (int i = 0; i < stones.size(); i++) {
             StoneRecipe stone  = stones.get(i);
@@ -169,16 +170,16 @@ public final class StoneGalleryRenderer implements RenderFeature {
             float       x      = at[0] - camera.x(), y = -camera.y(), z = at[1] - camera.z();
 
             // The same seed for every stone's copy of a piece, so that all lie alike on their textures.
-            drawRock(with, stone, detail, across, large, WALL, 11, x, y, z, frameHeight, projectionY);
-            drawRock(with, stone, detail, across, large, BOULDER, 23, x - 4.5f, y, z + FRONT,
+            drawRock(with, sight, stone, detail, across, large, WALL, 11, x, y, z, frameHeight, projectionY);
+            drawRock(with, sight, stone, detail, across, large, BOULDER, 23, x - 4.5f, y, z + FRONT,
                     frameHeight, projectionY);
 
             loadStone(with, stone, detail, across, large, 37);
             with.loadMesh(x + 3f, y, z + FRONT, 1f, NO_TURN, NO_TURN);
-            pool.draw(pane);
+            pool.draw(pane, sight, x + 3f, y, z + FRONT, 1f);
             loadStone(with, stone, detail, across, large, 41);
             with.loadMesh(x + 6.5f, y, z + FRONT + 3f, 1f, NO_TURN, NO_TURN);
-            pool.draw(smallPane);
+            pool.draw(smallPane, sight, x + 6.5f, y, z + FRONT + 3f, 1f);
         }
         with.stopShader();
     }
@@ -188,8 +189,8 @@ public final class StoneGalleryRenderer implements RenderFeature {
         if (with == shader) with.loadStone(detail, across, large, stone.dark(), !stone.directed(), seed);
     }
 
-    private void drawRock(StoneShader with, StoneRecipe stone, int detail, int across, int large, int which, int seed,
-                          float x, float y, float z, int frameHeight, float projectionY) {
+    private void drawRock(StoneShader with, Sight sight, StoneRecipe stone, int detail, int across, int large, int which,
+                          int seed, float x, float y, float z, int frameHeight, float projectionY) {
         Shown rock = rocks[which];
         if (rock == null) return;
         // to the box round the rock, as it is large beside the distances it is seen from
@@ -200,8 +201,9 @@ public final class StoneGalleryRenderer implements RenderFeature {
                 frameHeight, projectionY);
         float sunk = SUNK * (rock.max()[1] - rock.min()[1]);
         loadStone(with, stone, detail, across, large, seed);
-        with.loadMesh(x, y - (rock.min()[1] + sunk) * rock.scale(), z, rock.scale(), NO_TURN, rock.beds());
-        pool.draw(rock.levels()[level]);
+        float foot = y - (rock.min()[1] + sunk) * rock.scale();
+        with.loadMesh(x, foot, z, rock.scale(), NO_TURN, rock.beds());
+        pool.draw(rock.levels()[level], sight, x, foot, z, rock.scale());
     }
 
     private static double outside(double p, double min, double max) {

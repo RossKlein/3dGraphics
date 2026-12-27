@@ -1,0 +1,43 @@
+package Ross.Modules.shaders;
+
+/**
+ * One step of getting the eye used to the light. All is tuned in {@code res/shaders/exposure/tuning.glsl}. The sun comes
+ * from the {@code FrameData} uniform block.
+ */
+public class ExposureShader extends Shader {
+
+    public enum Step {
+        /** The picture on texture unit 0, as brightness on a few pixels. */
+        SHRINK("/shaders/smoothing/vertex.glsl", "/shaders/exposure/shrink.glsl"),
+        /** Of that on unit 0 and how far the eye was open on unit 1, how far it is open now, on a single pixel. */
+        MEASURE("/shaders/smoothing/vertex.glsl", "/shaders/exposure/measure.glsl"),
+        /** The picture on unit 0 as the eye sees it that is open as far as unit 1 has it. */
+        SHOW("/shaders/exposure/vertex.glsl", "/shaders/exposure/fragment.glsl");
+
+        private final String vertex, fragment;
+
+        Step(String vertex, String fragment) {
+            this.vertex   = vertex;
+            this.fragment = fragment;
+        }
+    }
+
+    public ExposureShader(Step step) {
+        super(step.vertex, step.fragment);
+    }
+
+    /** For {@link Step#MEASURE}: since the eye was last measured, negative if never. The shader has to be started. */
+    public void setSeconds(float seconds) {
+        uniform1f("uSeconds", seconds);
+    }
+
+    /** For {@link Step#SHOW}: whether AgX maps the picture to the screen, or what is brighter than white is cut off. */
+    public void setToneMapped(boolean toneMapped) {
+        uniform1i("uToneMapped", toneMapped ? 1 : 0);
+    }
+
+    @Override
+    protected void bindAttributes() {
+        bindAttributeLocation(0, "aPos");
+    }
+}

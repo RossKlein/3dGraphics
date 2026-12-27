@@ -1,27 +1,23 @@
 package Ross.Modules.shaders;
 
-/**
- * Shader for the god-rays composite pass.
- *
- * Expects two texture inputs:
- *   unit 0 — {@code uScene}:     the rendered scene colour buffer
- *   unit 1 — {@code uOcclusion}: the sun mask (white disc on black), produced
- *                                 by {@link SunMaskShader} each frame
- *
- * The radial blur operates on the occlusion mask, not the scene buffer,
- * so only the actual sun disc produces rays — no ghost copies, no scene haze.
- */
+/** One step of drawing the sun's rays. The sun comes from the {@code FrameData} uniform block. */
 public class GodRaysShader extends Shader {
 
-    private static final String VERT = "/shaders/godrays/vertex.glsl";
-    private static final String FRAG = "/shaders/godrays/fragment.glsl";
+    public enum Step {
+        /** Of the picture on texture unit 0, how much light comes from where. */
+        LIGHT("light"),
+        /** Of that on unit 0, the rays. */
+        RAYS("fragment"),
+        /** The picture on unit 0 with the rays on unit 1. */
+        ADD("add");
 
-    public GodRaysShader() {
-        super(VERT, FRAG);
-        startShader();
-        uniform1i("uScene",     0);
-        uniform1i("uOcclusion", 1);
-        stopShader();
+        private final String file;
+
+        Step(String file) { this.file = file; }
+    }
+
+    public GodRaysShader(Step step) {
+        super("/shaders/godrays/vertex.glsl", "/shaders/godrays/" + step.file + ".glsl");
     }
 
     @Override

@@ -28,7 +28,7 @@ public final class LandRules {
         return noise.at(NoiseLayer.CONTINENT, x, z) + 0.1;
     }
 
-    boolean isLand(double x, double z) {
+    public boolean isLand(double x, double z) {
         double c = continent(x, z);
         // Finer detail can only flip cells near the coast, so it is not read further out
         if (Math.abs(c) <= 0.48) {
@@ -41,13 +41,13 @@ public final class LandRules {
         return c > 0;
     }
 
-    double humidity(double x, double z) {
+    public double humidity(double x, double z) {
         double inland = smoothstep(0.05, 0.6, continent(x, z));
         return 0.5 + 0.45 * noise.at(NoiseLayer.HUMIDITY, x, z) + 0.3 * (inland - 0.5);
     }
 
     /** Humidity including the effect of being inland. */
-    double wetness(double x, double z, double humidity, double shoreIn) {
+    public double wetness(double x, double z, double humidity, double shoreIn) {
         double wetness = humidity + 0.05;
         double away = smoothstep(150, 700, shoreIn);
         if (away > 0) wetness += away * (0.25 + 0.3 * noise.at(NoiseLayer.WETNESS, x, z));
@@ -65,13 +65,13 @@ public final class LandRules {
     }
 
     /** Rough height above sea level in metres. {@code cliff} is the coastal cliff strength, without mountains. */
-    double roughHeight(double x, double z, double shoreIn, double mountain, double cliff) {
+    public double roughHeight(double x, double z, double shoreIn, double mountain, double cliff) {
         double rise = 1 - Math.exp(-shoreIn / 900);
         return rise * (90 + 75 * noise.at(NoiseLayer.HILLS, x, z)) + 460 * mountain + 45 * cliff;
     }
 
     /** Biome of land that is not coastal. */
-    Biome inlandBiome(double x, double z, double shoreIn, double wetness, double mountain) {
+    public Biome inlandBiome(double x, double z, double shoreIn, double wetness, double mountain) {
         if (wetness < 0.29) return Biome.DRY_SCRUB;
         if (wetness < 0.6) return Biome.GRASSLAND;
         if (mountain > 0.33) return Biome.CLOUD_FOREST;

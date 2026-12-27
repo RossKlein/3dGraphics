@@ -13,10 +13,17 @@ public final class Painting {
     public final float   metres;
     public final float[] height, red, green, blue;
     public final SplittableRandom random;
-    private final int seed;
+    private final int     seed;
+    private final boolean repeats;
     private int uses;
 
     public Painting(int texels, float metres, int seed) {
+        this(texels, metres, seed, true);
+    }
+
+    /** @param repeats whether what reaches over an edge goes on at the other side; otherwise it is cut off */
+    public Painting(int texels, float metres, int seed, boolean repeats) {
+        this.repeats = repeats;
         this.texels = texels;
         this.metres = metres;
         this.seed   = seed;
@@ -136,8 +143,10 @@ public final class Painting {
         int   x0 = Noise.floor((x - radius) / texel), x1 = Noise.floor((x + radius) / texel);
         int   y0 = Noise.floor((y - radius) / texel), y1 = Noise.floor((y + radius) / texel);
         for (int ty = y0; ty <= y1; ty++) {
+            if (!repeats && (ty < 0 || ty >= texels)) continue;
             float dy = (ty + .5f) * texel - y;
             for (int tx = x0; tx <= x1; tx++) {
+                if (!repeats && (tx < 0 || tx >= texels)) continue;
                 float dx = (tx + .5f) * texel - x;
                 if (dx * dx + dy * dy <= radius * radius) spot.at(index(tx, ty), dx, dy);
             }

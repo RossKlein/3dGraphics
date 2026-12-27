@@ -6,6 +6,7 @@ import Ross.Modules.render.MeshPool;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.render.RenderFrame;
 import Ross.Modules.render.RenderStage;
+import Ross.Modules.render.Sight;
 import Ross.Modules.rock.RockMesh;
 import Ross.Modules.rock.RockSize;
 import Ross.Modules.shaders.RockShader;
@@ -183,28 +184,28 @@ public final class RockGalleryRenderer implements RenderFeature {
         pool.bind();
 
         float centreZ = rocks.length > 0 ? z[rocks.length - 1] / 2f : 0f;
-        drawMesh(floor, camera, 0f, 0f, centreZ, RockShader.SAND_TINT);
+        drawMesh(floor, frame.sight(), camera, 0f, 0f, centreZ, RockShader.SAND_TINT);
 
         for (Placed rock : rocks) {
             if (rock == null) continue;
             int level = level(distance(camera, rock), rock.cellSizes(), frame.height(), projectionY);
             float sunk = SUNK * (rock.max()[1] - rock.min()[1]);
-            drawMesh(rock.levels()[level], camera, rock.x(), -sunk, rock.z(), RockShader.NO_TINT);
+            drawMesh(rock.levels()[level], frame.sight(), camera, rock.x(), -sunk, rock.z(), RockShader.NO_TINT);
         }
 
         // Among the small rocks, between the two in the middle of the first row.
         int middle = Math.min(rocks.length, perRow(RockSize.SMALL)) / 2;
         if (middle > 0) {
-            drawMesh(figure, camera, (x[middle - 1] + x[middle]) / 2f, 0f, FIGURE_GAP, RockShader.TEAL_TINT);
+            drawMesh(figure, frame.sight(), camera, (x[middle - 1] + x[middle]) / 2f, 0f, FIGURE_GAP, RockShader.TEAL_TINT);
         }
 
         glBindVertexArray(0);
         shader.stopShader();
     }
 
-    private void drawMesh(MeshPool.Range mesh, Vec3f camera, float x, float y, float z, float tint) {
+    private void drawMesh(MeshPool.Range mesh, Sight sight, Vec3f camera, float x, float y, float z, float tint) {
         shader.loadRock(x - camera.x(), y - camera.y(), z - camera.z(), 1f, NO_TURN, tint);
-        pool.draw(mesh);
+        pool.draw(mesh, sight, x - camera.x(), y - camera.y(), z - camera.z(), 1f);
     }
 
     // ---- Floor and figure -------------------------------------------------

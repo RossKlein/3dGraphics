@@ -15,8 +15,8 @@ import java.util.List;
  *   upload the {@link FrameSnapshot} for the shaders
  *   features prepare, then write what they draw by instances, for every picture, into the {@link FrameList}
  *   features cast their shadows into the {@link ShadowMap}
- *   BACKGROUND, OPAQUE, TRANSPARENT features → world buffer → post-process passes → screen
- *   UI features → screen (drawn on top of the post-processed world)
+ *   BACKGROUND, OPAQUE, TRANSPARENT features → world buffer → smoothing → post-process passes → eye adaptation → screen
+ *   UI features → screen (drawn on top of the finished world, and so as bright as they are made)
  * </pre>
  *
  * All methods, the constructor included, run on the GL thread.
@@ -26,12 +26,18 @@ public final class Renderer {
     private final boolean          wireframe;
     private final ScreenTarget     screen;
     private final PostProcessChain postProcessChain;
+    private final Smoothing        smoothing;
+    private final AmbientOcclusion occlusion;
+    private final EyeAdaptation    eye;
     private final FrameUniforms    frameUniforms;
     private final ShadowMap        shadows;
     private final FrameList        list  = new FrameList();
     private final GpuTimer         timer = new GpuTimer();
     private boolean                shadowsOn = true;
-    private Framebuffer            world;
+    private float                  pictureScale = 1;
+    private boolean                toneMapped = true;
+    private boolean                occluded   = true;
+    private Framebuffer            world;    // made and replaced by fitWorld
 
     /**
      * @param width            of the window's framebuffer in pixels
@@ -42,9 +48,11 @@ public final class Renderer {
      */
     public Renderer(int width, int height, boolean wireframe, int shadowResolution, float shadowDistance) {
         this.wireframe   = wireframe;
-        world            = new Framebuffer(width, height);
         screen           = new ScreenTarget(width, height);
         postProcessChain = new PostProcessChain();
+        smoothing        = new Smoothing();
+        occlusion        = new AmbientOcclusion();
+        eye              = new EyeAdaptation();
         frameUniforms    = new FrameUniforms();
         shadows          = new ShadowMap(shadowResolution, shadowDistance);
     }
@@ -55,6 +63,28 @@ public final class Renderer {
     /** Turns shadows off, or on again. */
     public void toggleShadows() {
         shadowsOn = !shadowsOn;
+    }
+
+    /** Draws the world with this share of the screen's pixels, across and up, from the next frame on. The UI has them all. */
+    public void setPictureScale(float share) {
+        pictureScale = share;
+    }
+
+    /** Whether AgX maps bright light to the screen, from the next frame on, or it is cut off at white. */
+    public void setToneMapped(boolean on) {
+        toneMapped = on;
+    }
+
+    /** Whether things that stand close together keep the light of the sky off each other, from the next frame on. */
+    public void setAmbientOcclusion(boolean on) {
+        occluded = on;
+    }
+
+    public Smoothing.Mode smoothing() { return smoothing.mode(); }
+
+    /** Goes on to the next way of smoothing the picture; after the last comes the first. */
+    public void nextSmoothing() {
+        smoothing.nextMode();
     }
 
     // ---- Per-frame ---------------------------------------------------------
@@ -68,7 +98,13 @@ public final class Renderer {
      * @param seconds  since the previous frame
      */
     public void draw(FrameSnapshot view, List<RenderFeature> features, List<PostProcessPass> passes, double seconds) {
-        RenderFrame worldFrame = new RenderFrame(view, world.getWidth(), world.getHeight(), seconds, 0);
+        fitWorld();
+        Sight       sight      = Sight.of(view);
+        RenderFrame worldFrame = new RenderFrame(view, sight, world.getWidth(), world.getHeight(), seconds, 0);
+        SunShade shade = SunShade.NONE;
+        for (int i = 0; i < features.size(); i++) if (features.get(i).shade() != null) shade = features.get(i).shade();
+        frameUniforms.setClouded(shade != SunShade.NONE);
+        frameUniforms.upload(view);
         try (Profiler.Scope s = timer.scope("prepare")) {
             for (int i = 0; i < features.size(); i++) {
                 try (Profiler.Scope f = timer.scope(name(features.get(i)))) {
@@ -76,7 +112,7 @@ public final class Renderer {
                 }
             }
         }
-        shadows.place(view, world.getHeight(), shadowsOn);
+        shadows.place(view, world.getHeight(), shadowsOn, shade);
         try (Profiler.Scope s = Profiler.scope("instances")) {
             list.begin();
             fill(features, worldFrame);
@@ -85,7 +121,7 @@ public final class Renderer {
             shadows.draw(view, features, frameUniforms, timer);
         }
 
-        frameUniforms.upload(view);
+        smoothing.upload(view, frameUniforms, world.getWidth(), world.getHeight());
         world.bind();
         glViewport(0, 0, world.getWidth(), world.getHeight());
         // The UI stage of the previous frame left depth writes off, which would also stop the depth clear.
@@ -96,20 +132,43 @@ public final class Renderer {
         if (wireframe) glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
         drawStage(RenderStage.OPAQUE, features, worldFrame);
         if (wireframe) glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-        // The copy costs bandwidth, so a world without such a feature does not pay for it.
-        if (uses(RenderStage.TRANSPARENT, features)) {
+        // The copy costs bandwidth, so it is made only if something reads it.
+        boolean seenThrough = uses(RenderStage.TRANSPARENT, features);
+        int     depth       = seenThrough || occluded || smoothing.mode() != Smoothing.Mode.OFF ? world.copyDepth() : 0;
+        if (occluded) {
+            try (Profiler.Scope s = timer.scope("ambient occlusion")) {
+                occlusion.run(world, depth);
+            }
+        }
+        if (seenThrough) {
             drawStage(RenderStage.TRANSPARENT, features,
-                      new RenderFrame(view, world.getWidth(), world.getHeight(), seconds, world.copyDepth()));
+                      new RenderFrame(view, sight, world.getWidth(), world.getHeight(), seconds, depth));
+            // The sea has written its own, or its waves would be taken for the ground under them and smear as the camera moves.
+            if (smoothing.mode() != Smoothing.Mode.OFF) depth = world.copyDepth();
         }
 
+        Framebuffer picture;
+        try (Profiler.Scope s = timer.scope("smoothing")) {
+            picture = smoothing.run(view, world, depth);
+        }
+        // The passes and the UI are not to be shifted.
+        frameUniforms.upload(view);
+
+        // Before the passes, so that the glare of the sun does not close the eye. The list of features is a world's own.
+        try (Profiler.Scope s = timer.scope("eye adaptation")) {
+            eye.measure(picture, features, view, seconds);
+        }
         try (Profiler.Scope s = timer.scope("post-processing")) {
-            postProcessChain.run(world, passes, screen);
+            picture = postProcessChain.run(picture, passes);
+        }
+        try (Profiler.Scope s = timer.scope("exposure")) {
+            eye.show(picture, screen, toneMapped);
         }
 
         screen.bind();
         glViewport(0, 0, screen.getWidth(), screen.getHeight());
         drawStage(RenderStage.UI, features,
-                  new RenderFrame(view, screen.getWidth(), screen.getHeight(), seconds, 0));
+                  new RenderFrame(view, sight, screen.getWidth(), screen.getHeight(), seconds, 0));
         list.end();
     }
 
@@ -131,10 +190,19 @@ public final class Renderer {
 
     /** Call when the window's framebuffer changes size. */
     public void resize(int width, int height) {
-        world.dispose();
-        world = new Framebuffer(width, height);
         screen.resize(width, height);
+    }
+
+    /** Only between frames, as a frame is drawn with one size from start to end. */
+    private void fitWorld() {
+        int width  = Math.max(1, Math.round(screen.getWidth()  * pictureScale));
+        int height = Math.max(1, Math.round(screen.getHeight() * pictureScale));
+        if (world != null && world.getWidth() == width && world.getHeight() == height) return;
+        if (world != null) world.dispose();
+        world = new Framebuffer(width, height);
         postProcessChain.resize();
+        smoothing.resize();
+        occlusion.resize();
     }
 
     // ---- Helpers -----------------------------------------------------------

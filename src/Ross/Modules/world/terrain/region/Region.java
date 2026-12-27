@@ -14,8 +14,10 @@ public final class Region {
     public static final int BEACH_CLIFF = 2;
     /** Cliff strength here shapes mountains and inland cliffs. */
     public static final int INLAND_CLIFF = 4;
-    /** Coral grows here and has built the sea floor up to at most 2 m below the surface, as {@link #depth} shows. */
+    /** Coral grows here, and has built the sea floor up, as {@link #depth} shows. */
     public static final int CORAL = 8;
+    /** The beach is of gravel, or the sea floor before one; and the foot of some coastal cliffs. */
+    public static final int SHINGLE = 16;
 
     /** Steps per metre of the stored heights and depths. */
     private static final float HEIGHT_STEPS = 64f;
@@ -36,6 +38,11 @@ public final class Region {
     private final short[] height   = new short[N * N];
     private final short[] depth    = new short[N * N];
     private final short[] shore    = new short[N * N];
+    private final short[] swell    = new short[N * N];
+    private final byte[]  open     = new byte[N * N];
+    private final byte[]  rough    = new byte[N * N];
+
+    private Waters waters = Waters.NONE, rivers = Waters.NONE;
 
     /** Copies the middle of a finished work area. */
     Region(RegionWork work) {
@@ -54,13 +61,32 @@ public final class Region {
                 height[to]   = (short) Math.round(work.height[from] * HEIGHT_STEPS);
                 depth[to]    = (short) Math.round(work.depth[from] * HEIGHT_STEPS);
                 shore[to]    = (short) Math.round((work.land[from] ? work.shore[from] : -work.shore[from]) * SHORE_STEPS);
+                swell[to]    = (short) Math.round(work.swell[from] * SHORE_STEPS);
+                open[to]     = toByte(work.open[from]);
+                rough[to]    = toByte(work.rough[from]);
             }
         }
     }
 
+    /** Gives it its streams and ponds, which follow from the rest. Only for whoever makes it, before anyone else has it. */
+    public Region with(Waters found) {
+        waters = found;
+        return this;
+    }
+
+    public Waters waters() { return waters; }
+
+    /** As {@link #with}, its rivers, lakes and deltas, which have to be there before its streams are looked for. */
+    public Region withRivers(Waters found) {
+        rivers = found;
+        return this;
+    }
+
+    public Waters rivers() { return rivers; }
+
     public Biome biome(int x, int z) { return Biome.of(biome[index(x, z)]); }
 
-    /** Any of {@link #SEA_CLIFF}, {@link #BEACH_CLIFF}, {@link #INLAND_CLIFF} and {@link #CORAL}. */
+    /** Any of {@link #SEA_CLIFF}, {@link #BEACH_CLIFF}, {@link #INLAND_CLIFF}, {@link #CORAL} and {@link #SHINGLE}. */
     public int flags(int x, int z) { return flags[index(x, z)]; }
 
     /** 0 to 1. */
@@ -86,6 +112,15 @@ public final class Region {
 
     /** Metres to the coastline: positive on land, negative in water, at most {@link RegionWork#MAX_SHORE} either way. */
     public float shoreDistance(int x, int z) { return shore[index(x, z)] / SHORE_STEPS; }
+
+    /** As {@link #shoreDistance}, to the land that waves run towards, which small islands near larger land are not. */
+    public float swellDistance(int x, int z) { return swell[index(x, z)] / SHORE_STEPS; }
+
+    /** 0 to 1: how much open water the waves come over that arrive here. */
+    public float open(int x, int z) { return fromByte(open[index(x, z)]); }
+
+    /** 0 to 1: how much rougher the high land around makes the sea here. */
+    public float rough(int x, int z) { return fromByte(rough[index(x, z)]); }
 
     private static int index(int x, int z) { return z * N + x; }
 

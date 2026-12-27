@@ -40,7 +40,8 @@ public class Engine {
     protected void renderLoop(JobModule jobModule) {
         Profiler.join(Lane.FRAME);
 
-        final long TIME_PER_TICK = (long) (1e9 / jobModule.settings.maxFps());
+        double maxFps = 0;
+        long timePerFrame = 0;
         long lastTime, thisTime, elapsedTime, sleepTime = 0;
         double deltaTime;
         lastTime = System.nanoTime();
@@ -50,7 +51,12 @@ public class Engine {
             thisTime = System.nanoTime();
             elapsedTime = thisTime-lastTime;
             deltaTime = elapsedTime / 1e9;
-            sleepTime += TIME_PER_TICK - elapsedTime;
+            if (jobModule.settings.now().maxFps() != maxFps) {
+                maxFps       = jobModule.settings.now().maxFps();
+                timePerFrame = maxFps > 0 ? (long) (1e9 / maxFps) : 0;
+                sleepTime    = 0;    // the time that is owed was counted with the old limit
+            }
+            sleepTime += timePerFrame - elapsedTime;
             lastTime = thisTime;
 
             try (Profiler.Scope frame = Profiler.scope(Lane.FRAME.run)) {

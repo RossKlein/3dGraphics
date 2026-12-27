@@ -25,6 +25,19 @@ public final class SurfaceProbe {
     /** Metres to the coastline: positive on land, negative in water. */
     public double shore() { return point.shore; }
 
+    /** Metres to the edge of a stream or pond, negative in it, infinite if none is near. */
+    public double water() { return point.water.edge; }
+
+    /** By such water, -1 at the slow inside of a bend to 1 at its fast outside, and half its width in metres; 0 if none is near. */
+    public double turn()  { return point.water.edge == Double.POSITIVE_INFINITY ? 0 : point.water.turn; }
+    public double broad() { return point.water.edge == Double.POSITIVE_INFINITY ? 0 : point.water.half; }
+
+    /** The same as far as {@code most} metres, which it is if there is none, and without its small bends. */
+    public double water(double most) { return point.region.waterWithin(point.x, point.z, most); }
+
+    /** The kind of ground, which follows what grows there. */
+    public GroundType ground() { return point.type; }
+
     /** Soil colour as 0xRRGGBB. */
     public int soil() { return point.soil; }
 
@@ -39,6 +52,12 @@ public final class SurfaceProbe {
 
     /** 0 to 1: how damp the climate is, which decides what stone the rock is. */
     public double damp() { return point.damp; }
+
+    /** 0 to 1: how much of the sea floor around is a reef. */
+    public double coral() { return point.region.coral(); }
+
+    /** 0 to 1: how much of what is around is a beach of gravel or the sea floor before one. */
+    public double shingle() { return point.region.shingle(); }
 
     /** Which of the world's stones the rock is, a slot of {@code WorldStones}. */
     public int stone() { return stones.at(point); }

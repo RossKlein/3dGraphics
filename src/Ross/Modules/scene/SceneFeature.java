@@ -1,6 +1,7 @@
 package Ross.Modules.scene;
 
 import Ross.Modules.Job;
+import Ross.Modules.math.Vec3f;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.view.Tick;
 
@@ -31,4 +32,7 @@ public interface SceneFeature {
      * @return work of more than about a millisecond, which the tick waits for; do less than that inline
      */
     default List<Job> update(Tick tick) { return List.of(); }
+
+    /** What the land at a place is called, or null if this feature does not know. Called from any thread. */
+    default String landAt(Vec3f place) { return null; }
 }

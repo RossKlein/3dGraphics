@@ -3,7 +3,7 @@ package Ross.Modules.scene;
 import Ross.Modules.Job;
 import Ross.Modules.JobScheduler;
 import Ross.Modules.config.SceneConfig;
-import Ross.Modules.config.UserSettings;
+import Ross.Modules.config.LiveSettings;
 import Ross.Modules.input.InputState;
 import Ross.Modules.profile.Profiler;
 import Ross.Modules.render.GpuScope;
@@ -42,7 +42,7 @@ public final class SceneManager {
             List::of);
 
     private final JobScheduler scheduler;
-    private final UserSettings settings;
+    private final LiveSettings settings;
 
     private final List<SceneFeature>  overlays         = new ArrayList<>();
     private final List<RenderFeature> overlayRenderers = new ArrayList<>();
@@ -65,7 +65,7 @@ public final class SceneManager {
     /** Scenes that are no longer wanted, waiting for the GL thread to free them. */
     private final Queue<Scene> retired = new ConcurrentLinkedQueue<>();
 
-    public SceneManager(JobScheduler scheduler, UserSettings settings) {
+    public SceneManager(JobScheduler scheduler, LiveSettings settings) {
         this.scheduler = scheduler;
         this.settings  = settings;
     }

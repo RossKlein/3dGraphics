@@ -1,6 +1,7 @@
 package Ross.Modules;
 
 import Ross.Modules.config.SceneConfig;
+import Ross.Modules.config.LiveSettings;
 import Ross.Modules.config.UserSettings;
 import Ross.Modules.input.InputState;
 import Ross.Modules.render.GpuScope;
@@ -30,7 +31,7 @@ public final class SceneManagerTest {
 
     private static void swap() throws Exception {
         JobScheduler scheduler = new JobScheduler(3, 2);
-        SceneManager scenes = new SceneManager(scheduler, UserSettings.DEFAULT);
+        SceneManager scenes = new SceneManager(scheduler, LiveSettings.of(UserSettings.DEFAULT));
         Fake old = new Fake();
         Fake next = new Fake();
 
@@ -73,7 +74,7 @@ public final class SceneManagerTest {
 
     private static void secondRequest() throws Exception {
         JobScheduler scheduler = new JobScheduler(3, 2);
-        SceneManager scenes = new SceneManager(scheduler, UserSettings.DEFAULT);
+        SceneManager scenes = new SceneManager(scheduler, LiveSettings.of(UserSettings.DEFAULT));
         Fake first = new Fake();
         Fake second = new Fake();
         CountDownLatch started = new CountDownLatch(1);

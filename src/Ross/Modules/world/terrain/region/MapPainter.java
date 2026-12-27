@@ -7,7 +7,7 @@ package Ross.Modules.world.terrain.region;
 public final class MapPainter {
 
     /** Water colours at these depths in metres, blended in between. */
-    private static final double[] WATER_DEPTHS  = {1, 7, 45, 200};
+    private static final double[] WATER_DEPTHS  = {1, 24, 130, 440};
     private static final int[]    WATER_COLOURS = {0x7FE0D8, 0x2FA8C0, 0x1B4A80, 0x0C1C40};
 
     /** Cells between the centres of the cliff strength dots, and the radius of a dot at full strength. */
@@ -15,6 +15,10 @@ public final class MapPainter {
     private static final int DOT_RADIUS  = 3;
 
     private static final int SEA_CLIFF_COLOUR = 0xA8101C;
+
+    /** Streams and ponds, and metres from the edge of one at which a cell still shows it. */
+    private static final int    STREAM_COLOUR = 0x3C9CCB;
+    private static final double STREAM_WITHIN = 9, RIVER_WITHIN = 4;
 
     private final Regions regions;
 
@@ -47,6 +51,9 @@ public final class MapPainter {
                 || isSeaCliffEdge(x, z + 1)) {
             return SEA_CLIFF_COLOUR;
         }
+        double worldX = x * (double) RegionCoord.CELL_SIZE, worldZ = z * (double) RegionCoord.CELL_SIZE;
+        if (region(x, z).waters().distance(worldX, worldZ, STREAM_WITHIN) < STREAM_WITHIN
+                || region(x, z).rivers().distance(worldX, worldZ, RIVER_WITHIN) < RIVER_WITHIN) return STREAM_COLOUR;
         return switch (b) {
             case CLOUD_FOREST -> 0x4A8080;
             case DENSE_JUNGLE -> 0x12502E;
@@ -55,7 +62,7 @@ public final class MapPainter {
             case CLEARING     -> 0xC6DC78;
             case GRASSLAND    -> 0x82AE56;
             case DRY_SCRUB    -> 0xC49656;
-            case COAST_GRASS  -> 0x96C85F;
+            case COAST_GRASS  -> (flags(x, z) & Region.SEA_CLIFF) != 0 ? 0x96C85F : 0xD9D08E;    // dunes, but on cliffs
             case SAND         -> 0xEED898;
             case ROCKY_BEACH  -> 0xB0A48C;
             case WATER        -> throw new AssertionError("water is coloured by depth");

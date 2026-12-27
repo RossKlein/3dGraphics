@@ -21,6 +21,7 @@ flat out int vRing;
 flat out int vStone;    // which of the world's stones the rock is
 out float vRock;
 out float vDamp;
+out float vLush;
 out vec2  vWorldXZ;     // metres
 out float vHeight;      // metres above sea level
 out float vDepth;
@@ -46,6 +47,7 @@ void main() {
     vStone   = stoneOf(ring, cell);
     vRock    = ground.colour.a;
     vDamp    = ground.damp;
+    vLush    = ground.lush;
     // From whole steps, so that a point has the same value however the ring has scrolled.
     vWorldXZ = vec2(step) * uRings[ring].z;
     vHeight  = ground.height;

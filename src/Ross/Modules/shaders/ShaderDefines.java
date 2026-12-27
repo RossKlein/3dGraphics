@@ -41,6 +41,18 @@ public final class ShaderDefines {
         return this;
     }
 
+    /** Defines an array of {@code vec4}, one to a row of four numbers. */
+    public ShaderDefines putRows(String name, double[][] rows) {
+        StringBuilder all = new StringBuilder("vec4[](");
+        for (int i = 0; i < rows.length; i++) {
+            all.append(i == 0 ? "vec4(" : ", vec4(");
+            for (int j = 0; j < 4; j++) all.append(j == 0 ? "" : ", ").append(literal((float) rows[i][j]));
+            all.append(')');
+        }
+        values.put(name, all.append(')').toString());
+        return this;
+    }
+
     /** One {@code #define NAME value} line per entry, in insertion order. */
     String toGlsl() {
         StringBuilder glsl = new StringBuilder();

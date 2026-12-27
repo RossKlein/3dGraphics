@@ -1,7 +1,13 @@
 package Ross.Instance.overlay;
 
 import Ross.Instance.Worlds;
+import Ross.Instance.features.accents.AccentGalleryFeature;
+import Ross.Instance.features.grass.GrassGalleryFeature;
 import Ross.Instance.features.rocks.StoneGalleryFeature;
+import Ross.Instance.features.trees.ForestFeature;
+import Ross.Instance.features.trees.TreeGalleryFeature;
+import Ross.Instance.features.trees.Versions;
+import Ross.Modules.weather.Weather;
 import Ross.Modules.JobModule;
 import Ross.Modules.math.Vec3f;
 import Ross.Modules.profile.Profiler;
@@ -27,7 +33,7 @@ import java.util.Locale;
  *   -   decrease by 15 minutes
  *   =   increase by 15 minutes
  *
- * F6 turns the sun's shadows off and on.
+ * F6 turns the sun's shadows off and on. F9 goes through the ways of smoothing the picture, K through the kinds of weather.
  *
  * Enter shows the {@link ProfilerPanel}, holds it still with the game paused, and hides it again; Tab and Backspace
  * are its keys too.
@@ -50,6 +56,8 @@ public class ControlsHud implements RenderFeature {
     private boolean minusWasDown = false;
     private boolean equalWasDown = false;
     private boolean f6WasDown    = false;
+    private boolean f9WasDown    = false;
+    private boolean kWasDown     = false;
     private boolean enterWasDown = false;
     private boolean tabWasDown   = false;
     private boolean backWasDown  = false;
@@ -105,6 +113,13 @@ public class ControlsHud implements RenderFeature {
         boolean f6Down = engine.inputHandler.isKeyDown(GLFW.GLFW_KEY_F6);
         if (f6Down && !f6WasDown) engine.toggleShadows();
         f6WasDown = f6Down;
+
+        boolean f9Down = engine.inputHandler.isKeyDown(GLFW.GLFW_KEY_F9);
+        if (f9Down && !f9WasDown) engine.nextSmoothing();
+        f9WasDown = f9Down;
+        boolean kDown = engine.inputHandler.isKeyDown(GLFW.GLFW_KEY_K);
+        if (kDown && !kWasDown) Weather.next();
+        kWasDown = kDown;
 
         if (shown.menu()) {
             pauseMenu.forwardMouse(frame.width(), frame.height());
@@ -166,6 +181,8 @@ public class ControlsHud implements RenderFeature {
         boolean seeded = world.equals(Worlds.OVERWORLD.name());
         rmlUi.setModelFloat("hud", "seeded", seeded ? 1f : 0f);
         rmlUi.setModelString("hud", "seed", seeded ? Long.toHexString(scene.view().config().seed()) : "");
+        String land = scene.landAt(frame.view().cameraPos());
+        rmlUi.setModelString("hud", "biome", land == null ? "" : land);
         rmlUi.setModelString("hud", "worldId", world);
         rmlUi.setModelString("hud", "world", WorldKeys.title(world));
         rmlUi.setModelFloat("hud", "orbits", entry != null && entry.orbits() ? 1f : 0f);
@@ -173,6 +190,25 @@ public class ControlsHud implements RenderFeature {
         boolean stoned = world.equals(Worlds.STONES.name());
         rmlUi.setModelFloat("hud", "stoned", stoned ? 1f : 0f);
         rmlUi.setModelString("hud", "stone", stoned ? StoneGalleryFeature.nearest(frame.view().cameraPos()) : "");
+
+        boolean grassy = world.equals(Worlds.GRASSES.name());
+        rmlUi.setModelFloat("hud", "grassy", grassy ? 1f : 0f);
+        rmlUi.setModelString("hud", "grass", grassy ? GrassGalleryFeature.nearest(frame.view().cameraPos()) : "");
+
+        boolean shrubby = world.equals(Worlds.ACCENTS.name());
+        rmlUi.setModelFloat("hud", "shrubby", shrubby ? 1f : 0f);
+        rmlUi.setModelString("hud", "shrub", shrubby ? AccentGalleryFeature.nearest(frame.view().cameraPos()) : "");
+        rmlUi.setModelString("hud", "bed", shrubby ? AccentGalleryFeature.place(frame.view().cameraPos()) : "");
+
+        boolean forest = world.equals(Worlds.FOREST.name());
+        boolean treed  = forest || world.equals(Worlds.TREES.name());
+        rmlUi.setModelFloat("hud", "treed", treed ? 1f : 0f);
+        rmlUi.setModelString("hud", "tree", !treed ? ""
+                : forest ? ForestFeature.nearest(frame.view().cameraPos()) : TreeGalleryFeature.nearest(frame.view().cameraPos()));
+        rmlUi.setModelString("hud", "treeDetail", Versions.title());
+
+        rmlUi.setModelString("hud", "weather", Weather.chosen().title);
+        rmlUi.setModelString("hud", "smoothing", engine.smoothing().title());
 
         // Time display
         rmlUi.setModelString("hud", "timeOfDay", formatTime(clock.timeOfDay()));
@@ -280,8 +316,8 @@ public class ControlsHud implements RenderFeature {
         }
 
         rmlUi.createDataModel("hud",
-            new String[]{"orbits", "ready", "seeded", "stoned"},
-            new String[]{"worldId", "world", "seed", "stone", "timeOfDay", "fps", "mem", "fov", "speed", "posX", "posY", "posZ"});
+            new String[]{"orbits", "ready", "seeded", "stoned", "treed", "grassy", "shrubby"},
+            new String[]{"worldId", "world", "seed", "biome", "stone", "tree", "treeDetail", "grass", "shrub", "bed", "smoothing", "weather", "timeOfDay", "fps", "mem", "fov", "speed", "posX", "posY", "posZ"});
         rmlUi.createDataModel("loading",
             new String[]{"active", "first"},
             new String[]{"label", "percent"});

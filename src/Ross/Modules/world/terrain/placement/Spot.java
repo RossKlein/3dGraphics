@@ -33,10 +33,15 @@ public final class Spot {
     /** Soil colour as 0xRRGGBB, and whether it is loose sand or shingle. */
     int soil;
     boolean sandy;
+    /** 0 to 1: how much of a beach of gravel, or of the sea floor before one, this is. */
+    double shingle;
     /** 0 to 1: how damp the climate is. */
     double damp;
     /** Which of the world's stones the rock here is. */
     int stone;
+
+    /** Metres to the edge of a stream or river, and of its bend, as {@link Ross.Modules.world.terrain.surface.SurfaceProbe} has them. */
+    double water, turn, broad;
 
     /** Degrees from level. */
     double slope;
@@ -87,8 +92,12 @@ public final class Spot {
         mountain = ground.probe.mountain();
         soil = ground.probe.soil();
         sandy = ground.probe.sandy();
+        shingle = ground.probe.shingle();
         damp = ground.probe.damp();
         stone = ground.probe.stone();
+        water = ground.probe.water();
+        turn = ground.probe.turn();
+        broad = ground.probe.broad();
     }
 
     /** Whether the ground is gentle enough for small rocks to lie on it. */

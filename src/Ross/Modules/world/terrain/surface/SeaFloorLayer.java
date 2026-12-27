@@ -1,18 +1,17 @@
 package Ross.Modules.world.terrain.surface;
 
-import Ross.Modules.world.terrain.noise.Detail;
 import Ross.Modules.world.terrain.noise.RockNoise;
 
 import static Ross.Modules.world.terrain.noise.Curves.smoothstep;
 import static Ross.Modules.world.terrain.noise.RockNoise.*;
 
-/** The bed of the sea, with a bumpy top to the reefs. */
+/** The bed of the sea: gentle swells of sand, and the humps that reefs have built. The corals themselves are placed on it. */
 public final class SeaFloorLayer implements SurfaceLayer {
 
-    /** The measured average of a reef's hollows, as a share of their full depth. */
-    private static final double HOLLOW_AVERAGE = 0.554;
-    /** For noise that is not to fade: what is made of it fades instead. */
-    private static final Detail EXACT = new Detail(0);
+    /** Metres from one swell to the next, how high they are at most, and as a share of the depth. */
+    private static final double SWELLS = 75, SWELL = 1.8, SWELL_SHARE = .12;
+    /** The same of the humps of a reef. */
+    private static final double HUMPS = 24, HUMP = 1.6;
 
     private final RockNoise noise;
 
@@ -25,20 +24,10 @@ public final class SeaFloorLayer implements SurfaceLayer {
         double shore = point.shore;
         if (shore >= 0) return;
 
-        double floor = -point.region.depth() * smoothstep(-2, 18, -shore) - 0.02;
-        double coral = point.region.coral();
-        if (coral > 0) {
-            // The region has reefs up to 2 m below the surface; this cuts hollows into them, down to 5 m
-            double reef = -2 - 3 * hollow(point);
-            floor += coral * Math.min(0, reef - floor);
-        }
-        point.height = floor;
-    }
-
-    /** 0 to 1: how deep the reef is cut here. Faded here, as the faded noise would not give the average depth. */
-    private double hollow(SurfacePoint point) {
-        if (point.detail.shown(14) == 0) return HOLLOW_AVERAGE;
-        double hollow = 1 - smoothstep(-0.3, 0.5, noise.smooth(REEF, 14, point.x, point.z, EXACT));
-        return point.detail.fade(hollow, HOLLOW_AVERAGE, 14);
+        double depth  = point.region.depth() * smoothstep(-2, 18, -shore);
+        double uneven = Math.min(SWELL, SWELL_SHARE * depth) * noise.smooth(SEA_SWELLS, SWELLS, point.x, point.z, point.detail);
+        double coral  = point.region.coral();
+        if (coral > 0) uneven += coral * Math.min(HUMP, SWELL_SHARE * depth) * noise.smooth(REEF, HUMPS, point.x, point.z, point.detail);
+        point.height = uneven - depth - 0.02;
     }
 }

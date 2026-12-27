@@ -3,6 +3,7 @@ package Ross.Modules.render;
 import Ross.Modules.math.Mat4f;
 import Ross.Modules.math.Vec3f;
 import Ross.Modules.view.FrameSnapshot;
+import Ross.Modules.weather.Air;
 import org.lwjgl.system.MemoryStack;
 
 import java.nio.FloatBuffer;
@@ -16,9 +17,10 @@ import static org.lwjgl.opengl.GL33.*;
 final class FrameUniforms {
 
     private static final int BINDING = 0;
-    private static final int FLOATS  = 48;   // 192 bytes of std140
+    private static final int FLOATS  = 60;   // 240 bytes of std140
 
     private final int buffer;
+    private boolean clouded;
 
     FrameUniforms() {
         buffer = glGenBuffers();
@@ -27,13 +29,20 @@ final class FrameUniforms {
         glBindBuffer(GL_UNIFORM_BUFFER, 0);
     }
 
+    /** Whether the shade of clouds is there to be looked up, see {@code common/cloudshade.glsl}. */
+    void setClouded(boolean clouded) { this.clouded = clouded; }
+
     /** Replaces the block's contents and binds it for the draws that follow. */
     void upload(FrameSnapshot f) {
-        upload(f, f.view(), f.projection());
+        upload(f, f.view(), f.projection(), 0);
     }
 
-    /** As {@link #upload(FrameSnapshot)}, seen through another view: positions stay relative to the same camera. */
-    void upload(FrameSnapshot f, Mat4f view, Mat4f projection) {
+    /**
+     * As {@link #upload(FrameSnapshot)}, seen through another view: positions stay relative to the same camera.
+     *
+     * @param ditherTurn of 64, how far the thresholds of {@code common/dither.glsl} are turned on
+     */
+    void upload(FrameSnapshot f, Mat4f view, Mat4f projection, int ditherTurn) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             FloatBuffer data = stack.mallocFloat(FLOATS);
             view.get(data.slice(0, 16));
@@ -45,7 +54,12 @@ final class FrameUniforms {
             data.put(44, f.sunScreenX())
                 .put(45, f.sunScreenY())
                 .put(46, f.hazeDensity())
-                .put(47, f.aspect());
+                .put(47, f.aspect())
+                .put(48, Float.intBitsToFloat(ditherTurn));
+            Air air = f.air();
+            data.put(49, air.seconds()).put(50, air.driftX()).put(51, air.driftZ())
+                .put(52, air.windX()).put(53, air.windZ()).put(54, air.wind()).put(55, clouded ? 1 : 0)
+                .put(56, air.cover()).put(57, air.tall()).put(58, air.wisps()).put(59, air.waves());
 
             glBindBuffer(GL_UNIFORM_BUFFER, buffer);
             glBufferSubData(GL_UNIFORM_BUFFER, 0, data);

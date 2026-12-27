@@ -8,5 +8,8 @@ package Ross.Modules.world.terrain.tile;
  * @param colours as {@link Ross.Modules.world.terrain.surface.Surface#fill} writes them
  * @param damp    likewise
  * @param shore   likewise
+ * @param lush    likewise
+ * @param water   likewise, or null if there is no stream or pond
+ * @param swell   likewise, or null if no coast is near
  */
-public record TerrainTile(TileKey key, float[] heights, int[] colours, byte[] damp, byte[] shore) { }
+public record TerrainTile(TileKey key, float[] heights, int[] colours, byte[] damp, short[] shore, byte[] lush, float[] water, float[] swell) { }

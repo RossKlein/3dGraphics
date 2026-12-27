@@ -1,6 +1,6 @@
 package Ross.Modules.shaders;
 
-import Ross.Modules.soil.SandRecipe;
+import Ross.Modules.soil.SoilRecipe;
 import Ross.Modules.rock.RockCharacter;
 import Ross.Modules.world.World;
 
@@ -41,10 +41,10 @@ public class TerrainShader extends RockColouredShader {
     }
 
     private static ShaderDefines defines() {
-        return StoneShader.sizes(new ShaderDefines())
+        return GrassKinds.pictures(StoneShader.sizes(new ShaderDefines()))
                 .put("RING_VERTS",       World.RING_VERTS)
-                .put("SAND_METRES", SandRecipe.METRES)
-                .put("SAND_SLOPE", SandRecipe.MAX_SLOPE)
+                .put("SOIL_METRES", SoilRecipe.METRES)
+                .put("SOIL_SLOPE", SoilRecipe.MAX_SLOPE)
                 .put("LOD_COUNT",        World.LOD_COUNT);
     }
 

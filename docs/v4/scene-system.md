@@ -9,12 +9,12 @@ A **world** is a recipe that can be loaded, swapped and unloaded while the engin
 public static final SceneDefinition OVERWORLD = new SceneDefinition(
         "overworld",
         SceneConfig.OVERWORLD,                                       // seed, haze, start position, biomes
-        settings -> new FreeFly(..., settings.mouseSensitivity()),   // how the camera moves
+        settings -> new FreeFly(..., settings),                      // how the camera moves
         () -> List.of(sky, terrain, rocks, sea),                     // what is in it
         () -> List.of(new GodRaysPass()));                           // effects on the finished picture
 ```
 
-F1 loads the overworld, F2 the teapot world, F3 the rock gallery, F4 an overworld made from a new random seed, F5 the stone gallery.
+F1 loads the overworld, F2 the teapot world, F3 the rock gallery, F4 an overworld made from a new random seed, F5 the stone gallery, F10 the [shrub gallery](accents.md), F11 the grass gallery.
 `WorldKeys.WORLDS` lists these choices for the keys, the HUD and the pause menu.
 
 `Worlds.overworld(seed)` is the overworld of any seed. The seed is shown on screen in hex and printed when a new one is
@@ -79,7 +79,7 @@ Then add `new GrassFeature()` to a recipe. `SceneFeature.drawing(renderer)` wrap
 ## One frame
 
 ```
-BACKGROUND, OPAQUE, TRANSPARENT  -> world buffer -> post passes -> screen
+BACKGROUND, OPAQUE, TRANSPARENT  -> world buffer -> smoothing -> post passes -> eye adaptation -> screen
 UI                                                 -> screen, on top
 ```
 
@@ -114,7 +114,7 @@ all, and a few hundred meshes of a couple of hundred kB fit into the budget with
 
 ## Overlays
 
-The HUD (with the pause menu and loading bar), the flamegraph and the world keys are `SceneFeature`s that belong to the engine and stay when worlds change.
+The HUD (with the pause menu, loading bar and profiler) and the world keys are `SceneFeature`s that belong to the engine and stay when worlds change.
 They are added in `Main` with `SceneManager.addOverlay`. The HUD can move into the recipes once a world needs its own;
 until then this avoids restarting the UI library on every swap.
 

@@ -36,6 +36,12 @@ public final class RegionWork {
     /** {@link #canBeGreen} and further from the water than the beach is wide. */
     final boolean[] green    = new boolean[SIZE * SIZE];
 
+    // ---- SwellPass --------------------------------------------------------
+    /** Metres to the land that waves run towards: positive on it, negative everywhere else. */
+    final float[]   swell    = new float[SIZE * SIZE];
+    /** 0 to 1: how much open water they come over. */
+    final float[]   open     = new float[SIZE * SIZE];
+
     // ---- CliffPass --------------------------------------------------------
     /** Cliff strength, 0 to 1. Until BiomePass this is without the mountains. */
     final float[]   cliff    = new float[SIZE * SIZE];
@@ -46,6 +52,10 @@ public final class RegionWork {
     final float[]   coastCliff = new float[SIZE * SIZE];
     /** The {@link Region} flags. */
     final byte[]    flags    = new byte[SIZE * SIZE];
+
+    // ---- RoughPass --------------------------------------------------------
+    /** 0 to 1: how much rougher high land makes the sea around here. Inside the region only. */
+    final float[]   rough    = new float[SIZE * SIZE];
 
     // ---- BiomePass --------------------------------------------------------
     /** {@link Biome} ordinals. In the padding only coastal cells have one, which the shelf width depends on. */

@@ -2,6 +2,7 @@ package Ross.Modules.world.terrain.placement;
 
 import Ross.Modules.Check;
 import Ross.Modules.rock.RockSize;
+import Ross.Modules.scatter.SquareKey;
 import Ross.Modules.world.terrain.TerrainPipeline;
 import Ross.Modules.world.terrain.region.Region;
 import Ross.Modules.world.terrain.region.RegionCoord;
@@ -35,20 +36,20 @@ public final class RockPlacerTest {
         Map<RegionCoord, Region> made = new ConcurrentHashMap<>();
         Regions regions = coord -> made.computeIfAbsent(coord, c -> pipeline.region(c, () -> false));
 
-        List<RockKey> keys = new ArrayList<>();
+        List<SquareKey> keys = new ArrayList<>();
         for (RockSize size : RockSize.values()) {
             int x = (int) Math.floor(X / size.tile), z = (int) Math.floor(Z / size.tile);
-            for (int i = 0; i < 4; i++) keys.add(new RockKey(size, x - i % 2, z - i / 2));
+            for (int i = 0; i < 4; i++) keys.add(new SquareKey(size, x - i % 2, z - i / 2));
         }
 
         List<RockTile> first = new ArrayList<>();
         int rocks = 0;
-        for (RockKey key : keys) {
-            RockTile tile = pipeline.rocks(key, regions, () -> false);
+        for (SquareKey key : keys) {
+            RockTile tile = rocks(pipeline, key, regions);
             first.add(tile);
             rocks += tile.count();
             checkMiddles(pipeline, tile);
-            if (key.size() == RockSize.MEDIUM || key.size() == RockSize.SMALL) checkSlopes(pipeline, regions, tile);
+            if (key.layer() == RockSize.MEDIUM || key.layer() == RockSize.SMALL) checkSlopes(pipeline, regions, tile);
         }
         that(rocks > 250, "a cliff coast has only " + rocks + " rocks");
 
@@ -59,7 +60,7 @@ public final class RockPlacerTest {
         Map<Integer, RockTile> second = new ConcurrentHashMap<>();
         List<Thread> threads = new ArrayList<>();
         for (int i : order) {
-            Thread thread = new Thread(() -> second.put(i, other.rocks(keys.get(i), regions, () -> false)));
+            Thread thread = new Thread(() -> second.put(i, rocks(other, keys.get(i), regions)));
             thread.start();
             threads.add(thread);
         }
@@ -73,14 +74,18 @@ public final class RockPlacerTest {
         }
     }
 
+    private static RockTile rocks(TerrainPipeline pipeline, SquareKey key, Regions regions) {
+        return (RockTile) pipeline.scatters.get(0).place(key, regions, () -> false);
+    }
+
     private static void that(boolean condition, String message) {
         if (!condition) throw new AssertionError(message);
     }
 
     /** Measured on the surface itself and not on the coarser grid that rocks are placed by, hence the leeway. */
     private static void checkSlopes(TerrainPipeline pipeline, Regions regions, RockTile tile) {
-        RockKey key = tile.key();
-        double minX = key.minX(), minZ = key.minZ(), side = key.size().tile;
+        SquareKey key = tile.key();
+        double minX = key.minX(), minZ = key.minZ(), side = key.layer().tile();
         SurfaceProbe probe = pipeline.surface.probe(regions, minX - 20, minZ - 20, minX + side + 20, minZ + side + 20);
         for (int i = 0; i < tile.count(); i++) {
             double x = minX + tile.place()[i * RockTile.PLACE], z = minZ + tile.place()[i * RockTile.PLACE + 2];
@@ -98,7 +103,7 @@ public final class RockPlacerTest {
 
     /** The middle of a rock is half its height up its own upright axis from the origin of its mesh; a plate's is its origin. */
     private static void checkMiddles(TerrainPipeline pipeline, RockTile tile) {
-        int side = tile.key().size().tile;
+        int side = tile.key().layer().tile();
         for (int i = 0; i < tile.count(); i++) {
             int at = i * RockTile.PLACE, to = i * RockTile.LOOK;
             int xy = tile.look()[to], zw = tile.look()[to + 1];

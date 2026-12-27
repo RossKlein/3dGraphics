@@ -1,12 +1,16 @@
 package Ross.Instance.features.terrain;
 
+import Ross.Instance.features.grass.GrassViews;
+import Ross.Modules.grass.Grass;
+import Ross.Modules.grass.GrassPictures;
 import Ross.Modules.render.TexturePool;
-import Ross.Modules.soil.Sand;
-import Ross.Modules.soil.SandRecipe;
-import Ross.Modules.soil.SandTextures;
+import Ross.Modules.soil.Soil;
+import Ross.Modules.soil.SoilRecipe;
+import Ross.Modules.soil.SoilTextures;
 import Ross.Modules.stone.StoneMaker;
 import Ross.Modules.stone.StoneRecipe;
 import Ross.Modules.texture.Texture;
+import Ross.Modules.tree.TreeSquare;
 import Ross.Modules.world.World;
 import Ross.Modules.world.terrain.surface.GroundType;
 import org.lwjgl.system.MemoryUtil;
@@ -19,7 +23,7 @@ import static org.lwjgl.opengl.GL45.glBindTextureUnit;
 
 /**
  * What {@code common/ground.glsl} reads: two array textures with a layer for each ring, heights with the climate's
- * dampness and the distance to the water ({@code RGB32F}) and kinds of ground with rock ({@code RGBA8}: red the kind,
+ * dampness, the distance to the water and how well things grow ({@code RGBA32F}) and kinds of ground with rock ({@code RGBA8}: red the kind,
  * green the stone, blue the direction of the water, alpha the rock), and a uniform block that says where each ring lies relative to the camera. With them go the table of the kinds of ground and a small
  * texture of random numbers for the noise of the soil, and what {@code common/stone.glsl} reads: the textures of the
  * world's stones and a table of which are whose.
@@ -34,7 +38,10 @@ final class GroundTextures {
     private static final int LATTICE_UNIT = 2;
     private static final int STONES_UNIT  = 3;
     private static final int STONES_BLOCK = 4;
-    private static final int SANDS_UNIT   = 4;
+    private static final int SOILS_UNIT   = 4;
+    private static final int WATER_UNIT   = 8;
+    private static final int GRASS_UNIT   = 9;
+    private static final int SWELL_UNIT   = 11;
 
     /** As many stones as {@code common/stone.glsl} has room for, four numbers each. */
     private static final int STONES = 8;
@@ -42,8 +49,17 @@ final class GroundTextures {
     /** As many kinds of ground as {@code common/ground.glsl} has room for. */
     private static final int KINDS = 16;
 
-    /** Where the layers of the sands begin in the block of the kinds: after three tables and three single rows. */
-    private static final int SANDS_AT = (3 * KINDS + 3) * 16;
+    /** Where the layers of the soils begin in the block of the kinds: after three tables and five single rows. */
+    private static final int SOILS_AT = (3 * KINDS + 5) * 16;
+
+    /** Where the densities of grass begin in it, two rows to each kind of ground. */
+    private static final int GRASS_AT = SOILS_AT + Soil.values().length * 16;
+
+    /** Where the beds of streams begin in it: two tables. */
+    private static final int BEDS_AT = GRASS_AT + 2 * KINDS * 16;
+
+    /** Where the floors of dead leaves begin in it: after those, one more table. */
+    private static final int LITTER_AT = BEDS_AT + 2 * KINDS * 16;
 
     /** Texels along each side of the random numbers that {@code common/soil.glsl} makes its noise from. */
     private static final int LATTICE = 256;
@@ -53,21 +69,27 @@ final class GroundTextures {
 
     private int        heightTex;
     private int        colourTex;
+    private int        waterTex;
+    private int        swellTex;
     private int        latticeTex;
     private int        kindBuffer;
     private int        ringBuffer;
     private ByteBuffer rings;
     private int        stoneBuffer;
-    private TexturePool sands;
+    private final GrassViews grass = new GrassViews();
+    private TexturePool soils;
     private TexturePool stones;     // null until there are any
     private final int[] stoneTable = new int[4 * STONES];
 
     void init() {
-        heightTex  = createTexture(GL_RGB32F, GL_RGB, GL_FLOAT);
+        heightTex  = createTexture(GL_RGBA32F, GL_RGBA, GL_FLOAT);
         colourTex  = createTexture(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
+        waterTex   = createTexture(GL_RGB16F, GL_RGB, GL_FLOAT);
+        swellTex   = createTexture(GL_RGB32F, GL_RGB, GL_FLOAT);
         latticeTex = createLattice();
         kindBuffer = createKinds();
-        sands      = new TexturePool(SandRecipe.TEXELS, 2 * Sand.values().length);
+        soils      = new TexturePool(SoilRecipe.TEXELS, 2 * Soil.values().length);
+        grass.init();
         stoneBuffer = glGenBuffers();
         for (int i = 0; i < stoneTable.length; i++) stoneTable[i] = i % 4 == 3 ? 0 : -1;
         writeStones();
@@ -94,7 +116,7 @@ final class GroundTextures {
 
     /** The table of {@link GroundType}s, which never changes. */
     private static int createKinds() {
-        ByteBuffer table = MemoryUtil.memCalloc(SANDS_AT + Sand.values().length * 16);
+        ByteBuffer table = MemoryUtil.memCalloc(LITTER_AT + KINDS * 16);
         for (GroundType type : GroundType.values()) {
             int at = type.ordinal() * 16;
             putColour(table, at, type.colour, type.share);
@@ -102,13 +124,26 @@ final class GroundTextures {
             table.putFloat(2 * KINDS * 16 + at, type.relief);
             table.putFloat(2 * KINDS * 16 + at + 4, type.style.ordinal());
             table.putFloat(2 * KINDS * 16 + at + 8, type.loose ? 1 : 0);
+            table.putFloat(2 * KINDS * 16 + at + 12, type == GroundType.DUNES ? GroundType.STRAW : type.withers());
         }
         int rest = 3 * KINDS * 16;
         putColour(table, rest, GroundType.SHINGLE_DAMP, GroundType.ROCKY_BEACH.ordinal());
-        putColour(table, rest + 16, GroundType.SHINGLE_DAMP_SECOND, 0);
+        putColour(table, rest + 16, GroundType.SHINGLE_DAMP_SECOND, GroundType.SANDY);
         table.putFloat(rest + 32, GroundType.DRY_UP_TO);
         table.putFloat(rest + 36, GroundType.DAMP_FROM);
-        for (int at = SANDS_AT; at < table.capacity(); at += Integer.BYTES) table.putInt(at, -1);
+        putColour(table, rest + 48, GroundType.WITHERED, GroundType.GREEN_FROM);
+        putColour(table, rest + 64, GroundType.WITHERED_SECOND, TreeSquare.Trees.TREES.reach());
+        for (int at = SOILS_AT; at < GRASS_AT; at += Integer.BYTES) table.putInt(at, -1);
+        for (GroundType type : GroundType.values()) {
+            Grass[] laid = GrassPictures.KINDS;
+            for (int i = 0; i < laid.length; i++) table.putFloat(GRASS_AT + type.ordinal() * 32 + 4 * i, type.grows(laid[i]));
+            GroundType.Litter litter = type.litter();
+            putColour(table, LITTER_AT + type.ordinal() * 16, litter == null ? 0 : litter.canopy(), litter == null ? -1 : (float) litter.rotted());
+            GroundType.Bed bed = type.bed();
+            int at = BEDS_AT + type.ordinal() * 16;
+            putColour(table, at, bed == null ? 0 : bed.colour(), bed == null ? -1 : (float) bed.stones());
+            putColour(table, at + KINDS * 16, bed == null ? 0 : bed.second(), bed == null ? 0 : (float) bed.litter());
+        }
 
         int id = glGenBuffers();
         glBindBuffer(GL_UNIFORM_BUFFER, id);
@@ -150,12 +185,12 @@ final class GroundTextures {
         return w >>> 22 ^ w;
     }
 
-    // ---- Sands ------------------------------------------------------------
+    // ---- Soils ------------------------------------------------------------
 
-    void upload(Sand sand, SandTextures textures) {
-        int[] layers = {sands.add(textures.colour().levels()), sands.add(textures.slope().levels())};
+    void upload(Soil soil, SoilTextures textures) {
+        int[] layers = {soils.add(textures.colour().levels()), soils.add(textures.slope().levels())};
         glBindBuffer(GL_UNIFORM_BUFFER, kindBuffer);
-        glBufferSubData(GL_UNIFORM_BUFFER, SANDS_AT + sand.ordinal() * 16L, layers);
+        glBufferSubData(GL_UNIFORM_BUFFER, SOILS_AT + soil.ordinal() * 16L, layers);
         glBindBuffer(GL_UNIFORM_BUFFER, 0);
     }
 
@@ -195,6 +230,12 @@ final class GroundTextures {
 
     int colourTex() { return colourTex; }
 
+    /** Water of streams and ponds: metres above the ground, and metres a second that it flows in x and z. */
+    int waterTex() { return waterTex; }
+
+    /** Metres to the land that waves run towards, negative before it, how much open water they come over, and how much rougher high land makes the sea. */
+    int swellTex() { return swellTex; }
+
     /** Says where the rings are now, seen from the camera. */
     void place(TerrainRing[] placed, float camX, float camZ) {
         for (int lod = 0; lod < placed.length; lod++) {
@@ -215,11 +256,14 @@ final class GroundTextures {
     /** Binds what the shader reads. */
     void bind() {
         textures(heightTex, colourTex, latticeTex);
+        glBindTextureUnit(WATER_UNIT, waterTex);
+        glBindTextureUnit(SWELL_UNIT, swellTex);
         glBindBufferBase(GL_UNIFORM_BUFFER, RINGS_BLOCK, ringBuffer);
         glBindBufferBase(GL_UNIFORM_BUFFER, KINDS_BLOCK, kindBuffer);
         glBindBufferBase(GL_UNIFORM_BUFFER, STONES_BLOCK, stoneBuffer);
         if (stones != null) stones.bind(STONES_UNIT);
-        sands.bind(SANDS_UNIT);
+        soils.bind(SOILS_UNIT);
+        grass.bind(GRASS_UNIT);
     }
 
     void unbind() {
@@ -228,7 +272,10 @@ final class GroundTextures {
         glBindBufferBase(GL_UNIFORM_BUFFER, KINDS_BLOCK, 0);
         glBindBufferBase(GL_UNIFORM_BUFFER, STONES_BLOCK, 0);
         glBindTextureUnit(STONES_UNIT, 0);
-        glBindTextureUnit(SANDS_UNIT, 0);
+        glBindTextureUnit(SOILS_UNIT, 0);
+        glBindTextureUnit(GRASS_UNIT, 0);
+        glBindTextureUnit(WATER_UNIT, 0);
+        glBindTextureUnit(SWELL_UNIT, 0);
     }
 
     /** Leaves unit 0 active. */
@@ -245,12 +292,15 @@ final class GroundTextures {
     void dispose() {
         glDeleteTextures(heightTex);
         glDeleteTextures(colourTex);
+        glDeleteTextures(waterTex);
+        glDeleteTextures(swellTex);
         glDeleteTextures(latticeTex);
         glDeleteBuffers(ringBuffer);
         glDeleteBuffers(kindBuffer);
         glDeleteBuffers(stoneBuffer);
         if (stones != null) stones.dispose();
-        sands.dispose();
+        soils.dispose();
+        grass.dispose();
         MemoryUtil.memFree(rings);
     }
 }

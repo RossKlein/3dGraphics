@@ -5,7 +5,7 @@ import static org.lwjgl.opengl.GL33.*;
 import java.util.List;
 
 /**
- * Drives the post-processing pipeline between the world FBO and the screen.
+ * Drives a world's post-processing passes, between the smoothed picture and {@link EyeAdaptation}.
  *
  * Pipeline (called from {@link Renderer#draw}):
  *
@@ -17,36 +17,24 @@ import java.util.List;
  *         ↓
  *      ...
  *         ↓
- *   pass[n-1] → screen
+ *   pass[n-1] → whichever of the two is its turn
  *
- * With zero passes: world FBO is blitted directly to screen via a passthrough
- * fullscreen quad (no glBlitFramebuffer — stays consistent with the shader path
- * and avoids format/size constraints).
+ * With zero passes nothing is drawn: the result is the world FBO itself.
  *
  * Must be created on the GL thread.
  */
 final class PostProcessChain {
 
-    // Ping-pong FBOs for multi-pass chains — lazily created when the first
-    // multi-pass chain runs, recreated after a resize.
-    private Framebuffer[] pingPong = null;
-
-    // Passthrough blit shader + the quad it is drawn on
-    private final int            blitShader;
-    private final FullscreenQuad quad;
-
-    PostProcessChain() {
-        blitShader = buildBlitShader();
-        quad       = new FullscreenQuad();
-    }
+    // Written in turn; each null until needed, and again after a resize.
+    private final Framebuffer[] pingPong = new Framebuffer[2];
 
     // ---- Resize ------------------------------------------------------------
 
-    /** Drops the ping-pong buffers, so that the next run that needs them makes them at the screen's new size. */
+    /** Drops the ping-pong buffers, so that the next run that needs them makes them at the new size. */
     void resize() {
-        if (pingPong != null) {
-            for (Framebuffer fb : pingPong) fb.dispose();
-            pingPong = null;
+        for (int i = 0; i < pingPong.length; i++) {
+            if (pingPong[i] != null) pingPong[i].dispose();
+            pingPong[i] = null;
         }
     }
 
@@ -54,104 +42,23 @@ final class PostProcessChain {
 
     /**
      * Run the chain. Called from the GL thread after the world has been
-     * rendered into {@code world} and before the UI is drawn.
+     * rendered into {@code world} and smoothed.
      *
-     * Leaves the screen bound, with depth test and blending off.
+     * @return where the result is: {@code world} itself if there are no passes
      */
-    void run(Framebuffer world, List<PostProcessPass> passes, ScreenTarget screen) {
+    Framebuffer run(Framebuffer world, List<PostProcessPass> passes) {
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_BLEND);
 
-        if (passes.isEmpty()) {
-            // Fast path: blit world FBO straight to screen
-            bind(screen);
-            blit(world.getColorTexture());
-            return;
-        }
-
-        if (passes.size() > 1) ensurePingPong(screen.getWidth(), screen.getHeight());
-
-        int inputTex = world.getColorTexture();
+        Framebuffer picture = world;
         for (int i = 0; i < passes.size(); i++) {
-            boolean lastPass = (i == passes.size() - 1);
-            if (lastPass) {
-                bind(screen);
-                passes.get(i).run(inputTex, screen);
-            } else {
-                Framebuffer out = pingPong[i % 2];
-                bind(out);
-                glClear(GL_COLOR_BUFFER_BIT);
-                passes.get(i).run(inputTex, out);
-                inputTex = out.getColorTexture();
-            }
+            Framebuffer out = pingPong[i % 2];
+            if (out == null) out = pingPong[i % 2] = new Framebuffer(world.getWidth(), world.getHeight());
+            out.bind();
+            glViewport(0, 0, out.getWidth(), out.getHeight());
+            passes.get(i).run(picture.getColorTexture(), out);
+            picture = out;
         }
-    }
-
-    // ---- Helpers -----------------------------------------------------------
-
-    private static void bind(RenderTarget target) {
-        target.bind();
-        glViewport(0, 0, target.getWidth(), target.getHeight());
-    }
-
-    /** Draw a fullscreen quad textured with the given GL texture ID. */
-    private void blit(int texture) {
-        glUseProgram(blitShader);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, texture);
-        quad.draw();
-        glUseProgram(0);
-    }
-
-    private void ensurePingPong(int width, int height) {
-        if (pingPong == null) {
-            pingPong = new Framebuffer[]{
-                new Framebuffer(width, height),
-                new Framebuffer(width, height)
-            };
-        }
-    }
-
-    // ---- GL resource creation ----------------------------------------------
-
-    private static int buildBlitShader() {
-        String vert = """
-                #version 330 core
-                layout(location = 0) in vec2 aPos;
-                out vec2 uv;
-                void main() {
-                    uv = aPos * 0.5 + 0.5;
-                    gl_Position = vec4(aPos, 0.0, 1.0);
-                }
-                """;
-        String frag = """
-                #version 330 core
-                in vec2 uv;
-                out vec4 fragColor;
-                uniform sampler2D uInput;
-                void main() {
-                    fragColor = texture(uInput, uv);
-                }
-                """;
-
-        int vs = glCreateShader(GL_VERTEX_SHADER);
-        glShaderSource(vs, vert);
-        glCompileShader(vs);
-
-        int fs = glCreateShader(GL_FRAGMENT_SHADER);
-        glShaderSource(fs, frag);
-        glCompileShader(fs);
-
-        int program = glCreateProgram();
-        glAttachShader(program, vs);
-        glAttachShader(program, fs);
-        glLinkProgram(program);
-        glDeleteShader(vs);
-        glDeleteShader(fs);
-
-        glUseProgram(program);
-        glUniform1i(glGetUniformLocation(program, "uInput"), 0);
-        glUseProgram(0);
-        return program;
+        return picture;
     }
 }

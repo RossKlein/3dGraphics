@@ -43,7 +43,16 @@ public final class RockNoise {
 
     public static final int SHELVES = 54, SHELVES_STRAY = 55, SHELF_SOILS = 56, RAMPS = 57, RAMPS_STRAY = 58;
     public static final int CLEFTS = 59, CLEFT_LINES = 60, PERCHES = 61, PERCH_X = 62, PERCH_Z = 63, PERCH_SIZE = 64, PERCH_EDGE = 65;
-    private static final int LAYERS = 66;
+    // Streams and ponds
+    public static final int WATER_RUNS = 66, WATER_EDGE = 67, WATER_BENDS = 68, RIVER_SHORES = 69;
+    // Dunes
+    public static final int DUNES = 70, DUNE_BENDS = 71, DUNE_GAPS = 72, DUNE_HILLS = 73, DUNE_HUMMOCKS = 74;
+    // How well things grow
+    public static final int LUSH = 75;
+    // Sea floor
+    public static final int SEA_SWELLS = 76;
+    public static final int SHINGLE = 77, SHINGLE_EDGE = 78;
+    private static final int LAYERS = 79;
 
     /** The measured average of one octave of {@link #crease}. */
     private static final double CREASE_AVERAGE = 0.43;

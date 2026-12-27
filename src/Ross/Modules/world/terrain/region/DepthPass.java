@@ -2,10 +2,12 @@ package Ross.Modules.world.terrain.region;
 
 import Ross.Modules.world.terrain.noise.NoiseLayer;
 
+import java.util.Arrays;
+
 import static Ross.Modules.world.terrain.noise.Curves.clamp;
 import static Ross.Modules.world.terrain.noise.Curves.smoothstep;
 
-/** Fills in water depth and coral. */
+/** Fills in water depth, coral, and where gravel runs from the beach into the water. */
 public final class DepthPass implements RegionPass {
 
     /** Shelf widths are smoothed as whole numbers of this fraction of a metre, so the result stays exact. */
@@ -25,8 +27,30 @@ public final class DepthPass implements RegionPass {
     private static final double EASE = 3;
     /** Metres from the water within which land has a say in the smoothing: two wide boxes reach 362 m on the diagonal. */
     private static final float SMOOTH_BAND = 370f;
-    /** Metres of water left over coral. */
-    private static final double CORAL_DEPTH = 2;
+
+    /** Metres of water at the edge of the shallows, at least and at most, and by what share of it banks and hollows differ. */
+    private static final double SHELF_LEAST = 15, SHELF_MOST = 32, UNEVEN = .35;
+    /** Widths of the shallows from which on they are as deep as that, and the share of it where they are narrowest. */
+    private static final double SHELF_WIDE = 180, SHELF_NARROW = .4;
+    /** Metres that the bed falls off their edge, further out, and in some places on top of that. */
+    private static final double DROP = 100, FAR = 190, DEEPER = 140;
+    /** Metres over which it falls off the edge, at least and at most. */
+    private static final double DROP_LEAST = 110, DROP_MOST = 450;
+    /** What reefs have built the bed up by: a share of the depth, and at most so many metres. */
+    private static final double BUILT = .42, BUILT_MOST = 10;
+    /**
+     * Cells to each side that depths are averaged over, twice, and the fraction of a metre that they are counted in for that.
+     * The distance to a coast made of cells grows by flat facets, which would show as diamonds on the bed.
+     */
+    private static final int EVENED = 2, DEPTH_STEPS = 256;
+    /** Metres of water at the line of the shore, which land counts as. */
+    public static final float AT_SHORE = 1;
+    /** How much of a reef there has to be, 0 to 1, for corals to grow. */
+    private static final double GROWS = .3;
+    /** Metres from the shore within which the sea floor is that of the beach. */
+    private static final double BEFORE_BEACH = 150;
+    /** How strong a coastal cliff has to be for gravel at its foot, and from where on in the noise of rock there is some. */
+    private static final double CLIFF = .1, FALLEN = .42;
 
     @Override
     public void run(RegionWork work, LandRules rules) {
@@ -40,7 +64,10 @@ public final class DepthPass implements RegionPass {
         int[] means = GridDistance.smooth(coarse, RegionWork.SIZE, WIDE_RADIUS);
         int[] meanSquares = GridDistance.smooth(squares, RegionWork.SIZE, WIDE_RADIUS);
 
-        int first = RegionWork.PADDING, end = RegionWork.SIZE - RegionWork.PADDING;
+        // as far beyond the region as the averages reach
+        int first = RegionWork.PADDING - 2 * EVENED, end = RegionWork.SIZE - first;
+        int[] depths = new int[widths.length];
+        Arrays.fill(depths, Math.round(AT_SHORE * DEPTH_STEPS));
         for (int z = first; z < end; z++) {
             double wz = work.worldZ(z);
             for (int x = first; x < end; x++) {
@@ -60,13 +87,30 @@ public final class DepthPass implements RegionPass {
                 shelf += unlike * (WIDE_STEP * mean - shelf);
 
                 double depth = depth(rules, wx, wz, d, shelf, EASE * unlike * spread);
-                if (hasCoral(rules, wx, wz, d, shelf, work.humidity[i])) {
-                    work.flags[i] |= Region.CORAL;
-                    depth = Math.min(depth, CORAL_DEPTH);
-                }
-                work.depth[i] = (float) depth;
+                double reef  = reef(rules, wx, wz, d, shelf, work.humidity[i]);
+                if (reef > GROWS && RegionWork.inRegion(x, z)) work.flags[i] |= Region.CORAL;
+                depth -= reef * Math.min(BUILT_MOST, BUILT * depth);
+                depths[i] = (int) Math.round(depth * DEPTH_STEPS);
             }
         }
+        int[] even = GridDistance.smooth(depths, RegionWork.SIZE, EVENED);
+        for (int z = RegionWork.PADDING; z < RegionWork.SIZE - RegionWork.PADDING; z++) {
+            for (int x = RegionWork.PADDING; x < RegionWork.SIZE - RegionWork.PADDING; x++) {
+                int i = work.index(x, z);
+                if (!work.land[i]) work.depth[i] = even[i] / (float) DEPTH_STEPS;
+                if (shingle(work, rules, i)) work.flags[i] |= Region.SHINGLE;
+            }
+        }
+    }
+
+    /** Whether a cell is of gravel, which in the water is as the nearest land is. */
+    private static boolean shingle(RegionWork work, LandRules rules, int i) {
+        if (work.shore[i] > BEFORE_BEACH) return false;
+        int land = work.land[i] ? i : work.nearestLand[i];
+        if (land == GridDistance.NONE) return false;
+        if (work.biome[land] == Biome.ROCKY_BEACH.ordinal()) return true;
+        return work.coastCliff[land] > CLIFF && rules.noise.at(NoiseLayer.ROCK,
+                work.worldX(land % RegionWork.SIZE), work.worldZ(land / RegionWork.SIZE)) > FALLEN;
     }
 
     // ---- Shelf ------------------------------------------------------------
@@ -137,30 +181,36 @@ public final class DepthPass implements RegionPass {
      * @param eased metres the drop is spread over on top of its own width
      */
     private static double depth(LandRules rules, double x, double z, double d, double shelf, double eased) {
-        double depth = 1 + 6 * Math.pow(clamp(d / shelf, 0, 1), 1.3) + 85 * smoothstep(700, 2600, d);
+        double out     = Math.pow(clamp(d / shelf, 0, 1), .85);
+        double deepest = SHELF_LEAST + (SHELF_MOST - SHELF_LEAST) * smoothstep(-.6, .6, rules.noise.at(NoiseLayer.SHELF_DEPTH, x, z));
+        deepest *= clamp(shelf / SHELF_WIDE, SHELF_NARROW, 1) * (1 + UNEVEN * rules.noise.at(NoiseLayer.SEA_BED, x, z));
+        double depth = 1 + deepest * out + FAR * smoothstep(700, 2600, d);
         // The remaining terms are zero on the shelf, so their noise is not read there.
         if (d <= shelf) return depth;
 
-        double drop = (60 + 260 * smoothstep(-0.5, 0.6, rules.noise.at(NoiseLayer.DROP, x, z)))
-                * clamp(shelf / 150, 0.35, 1) + eased;
-        depth += 38 * smoothstep(0, 1, (d - shelf) / drop);
+        double drop = (DROP_LEAST + (DROP_MOST - DROP_LEAST) * smoothstep(-0.5, 0.6, rules.noise.at(NoiseLayer.DROP, x, z)))
+                * clamp(shelf / 150, 0.45, 1) + eased;
+        depth += DROP * smoothstep(0, 1, (d - shelf) / drop);
 
         double beyond = smoothstep(0, 1, (d - shelf - drop) / 500);
         if (beyond > 0) {
-            depth += 70 * smoothstep(0.15, 0.6, rules.noise.at(NoiseLayer.DEEP, x, z)) * beyond;
+            depth += DEEPER * smoothstep(0.15, 0.6, rules.noise.at(NoiseLayer.DEEP, x, z)) * beyond;
         }
         return depth;
     }
 
-    /** Coral lines the edge of wide shelves and grows in patches in the lagoon behind, more where it is dry. */
-    private static boolean hasCoral(LandRules rules, double x, double z, double d, double shelf, double humidity) {
-        if (shelf <= 140 || d <= 32) return false;
-
+    /**
+     * 0 to 1: how much of a reef there is. They line the edge of wide shelves and grow in patches in the lagoon behind,
+     * more where it is dry.
+     */
+    private static double reef(LandRules rules, double x, double z, double d, double shelf, double humidity) {
         double t = d / shelf;
-        if (t < 0.3 || t > 1.08) return false;
-        if (rules.noise.at(NoiseLayer.CORAL, x, z) + 1.2 * (0.5 - humidity) <= 0.05) return false;
+        double here = smoothstep(120, 170, shelf) * smoothstep(25, 45, d) * smoothstep(.2, .32, t) * (1 - smoothstep(1.04, 1.16, t));
+        if (here == 0) return 0;
+        here *= smoothstep(-.02, .2, rules.noise.at(NoiseLayer.CORAL, x, z) + 1.2 * (0.5 - humidity));
+        if (here == 0) return 0;
 
-        double patch = rules.noise.at(NoiseLayer.CORAL_PATCH, x, z);
-        return t >= 0.78 ? patch > -0.45 : patch > 0.5;
+        double patch = rules.noise.at(NoiseLayer.CORAL_PATCH, x, z), edge = smoothstep(.66, .84, t);
+        return here * (smoothstep(.28, .6, patch) * (1 - edge) + smoothstep(-.6, -.25, patch) * edge);
     }
 }

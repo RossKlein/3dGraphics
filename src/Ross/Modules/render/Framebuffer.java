@@ -5,7 +5,7 @@ import static org.lwjgl.opengl.GL33.*;
 import static org.lwjgl.opengl.GL43.glCopyImageSubData;
 
 /**
- * Offscreen OpenGL framebuffer with one RGBA8 color texture and a depth renderbuffer.
+ * Offscreen OpenGL framebuffer with one color texture and a depth renderbuffer.
  *
  * The color texture is sampled by {@link PostProcessChain} and its passes. A shader may not read the depth buffer it is
  * drawing with, so {@link #copyDepth} provides a copy of it.
@@ -21,7 +21,14 @@ final class Framebuffer implements RenderTarget {
     private final int height;
     private int depthCopy;   // 0 until first asked for, since most framebuffers never are
 
-    Framebuffer(int width, int height) {
+    /**
+     * With floating point numbers, which hold light brighter than white for {@link EyeAdaptation} to map to the screen, and
+     * have fine steps in the dark. Twice the size of ten bits to a colour.
+     */
+    Framebuffer(int width, int height) { this(width, height, GL_RGBA16F); }
+
+    /** @param format GL's name for how the color texture is stored */
+    Framebuffer(int width, int height, int format) {
         this.width  = width;
         this.height = height;
 
@@ -31,7 +38,7 @@ final class Framebuffer implements RenderTarget {
         // Color attachment — sampled by post-process passes
         colorTexture = glGenTextures();
         glBindTexture(GL_TEXTURE_2D, colorTexture);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0,
+        glTexImage2D(GL_TEXTURE_2D, 0, format, width, height, 0,
                      GL_RGBA, GL_UNSIGNED_BYTE, (ByteBuffer) null);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);

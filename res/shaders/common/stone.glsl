@@ -13,6 +13,7 @@ layout(std140, binding = 4) uniform Stones {
 };
 
 const float STONE_SHADE  = 0.16;    // the tone channel over its whole range is this much of the colour, so +-8 %
+const float STONE_RELIEF = 1.45;    // times steeper than the large texture has it, or its shape is lost some way off
 const float STONE_BEND   = 0.018;   // metres that the grain moves where the large texture is read, which tears its edges
 const vec2  STONE_CLOSE  = vec2(2.0, 3.0);   // metres from the camera over which the large slopes give way
 const float STONE_KEPT   = 0.5;
@@ -60,7 +61,7 @@ vec4 stoneSurface(int slot, uint seed, bool free, vec3 fine, vec3 large, vec3 n,
     ivec4 stone = uStones[slot];
     if (stone.z < 0) return vec4(0.0);      // not there yet
     bool  turned  = free && stone.w == 0;
-    float strong  = mix(STONE_KEPT, 1.0, smoothstep(STONE_CLOSE.x, STONE_CLOSE.y, away));
+    float strong  = mix(STONE_KEPT, STONE_RELIEF, smoothstep(STONE_CLOSE.x, STONE_CLOSE.y, away));
     vec3  facing  = abs(n);
     float least   = max(facing.x, max(facing.y, facing.z)) - STONE_HEIGHT - STONE_SEAM;
     uint  key     = seed * 1597334677u;

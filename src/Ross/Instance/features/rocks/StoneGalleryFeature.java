@@ -7,6 +7,7 @@ import Ross.Modules.render.RenderFeature;
 import Ross.Modules.rock.RockCatalog;
 import Ross.Modules.rock.RockKind;
 import Ross.Modules.rock.RockSize;
+import Ross.Modules.scatter.ScatterModel;
 import Ross.Modules.scene.FeatureLoader;
 import Ross.Modules.scene.SceneFeature;
 import Ross.Modules.stone.StoneFiles;
@@ -99,7 +100,7 @@ public final class StoneGalleryFeature implements SceneFeature {
     }
 
     /** The rock as this gallery takes it, or null if there is none. */
-    private static StoneGalleryRenderer.Mesh mesh(RockRenderer.Rock rock, float[] bed) {
+    private static StoneGalleryRenderer.Mesh mesh(ScatterModel rock, float[] bed) {
         if (rock == null) return null;
         List<StoneGalleryRenderer.Level> levels = rock.levels().stream()
                 .map(level -> new StoneGalleryRenderer.Level(level.vertices(), level.indices(), level.cell()))

@@ -2,12 +2,12 @@ package Ross.Modules.world.terrain.stream;
 
 import Ross.Modules.CancelToken;
 import Ross.Modules.Job;
-import Ross.Modules.rock.RockSize;
+import Ross.Modules.scatter.Layer;
+import Ross.Modules.scatter.Square;
+import Ross.Modules.scatter.SquareKey;
 import Ross.Modules.world.World;
 import Ross.Modules.world.terrain.TerrainPipeline;
-import Ross.Modules.world.terrain.placement.RockKey;
-import Ross.Modules.world.terrain.placement.RockPlacer;
-import Ross.Modules.world.terrain.placement.RockTile;
+import Ross.Modules.world.terrain.placement.Scatter;
 import Ross.Modules.world.terrain.region.Region;
 import Ross.Modules.world.terrain.region.RegionCoord;
 import Ross.Modules.world.terrain.region.Regions;
@@ -25,14 +25,17 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
- * Keeps the ground around the camera in a {@link TerrainStore}: decides which regions, tiles and squares of rocks are
- * needed, creates the background jobs that make the missing ones, cancels those no longer wanted, and forgets old
- * ground. Used by one
- * thread at a time; its jobs run on workers.
+ * Keeps the ground around the camera in a {@link TerrainStore}: decides which regions, tiles and squares of what is
+ * strewn over the ground are needed, creates the background jobs that make the missing ones, cancels those no longer
+ * wanted, and forgets old ground. Used by one thread at a time; its jobs run on workers.
+ *
+ * <p>A job that fails is made again after each of the {@link #RETRY_AFTER}, and then no more. The ground follows from the
+ * seed, so that helps only if something passing was to blame, such as a lack of memory.
  */
 public final class TerrainStreamer {
 
@@ -45,14 +48,27 @@ public final class TerrainStreamer {
     /** How many tiles outside the wanted rectangle a job survives, and a finished tile. Stops churn at its edge. */
     private static final int JOB_SLACK = 1, TILE_SLACK = 2;
 
-    /** Metres beyond the reach of its size that a square of rocks is wanted, so that it is there in time. */
-    private static final double ROCK_LEAD = 48;
+    /** Metres beyond the reach of its layer that a square is wanted, so that it is there in time. */
+    private static final double SQUARE_LEAD = 48;
 
-    /** Further metres that a job for rocks survives, and a finished square. */
-    private static final double ROCK_JOB_SLACK = 64, ROCK_SLACK = 192;
+    /** Further metres that a job for a square survives, and a finished square. */
+    private static final double SQUARE_JOB_SLACK = 64, SQUARE_SLACK = 192;
 
-    /** How far out the rocks are that a world is not shown without. The rest arrive in the first seconds. */
-    private static final double ROCKS_AT_START = 1000;
+    /** How far out the squares are that a world is not shown without. The rest arrive in the first seconds. */
+    private static final double SQUARES_AT_START = 1000;
+
+    /** Metres: layers seen from further than this make the outline of the land, and their squares go first. */
+    private static final int OUTLINE_REACH = 2000;
+
+    /** Nanoseconds after a first failure, and after a second, until the same is tried again. */
+    private static final long[] RETRY_AFTER = { 1_000_000_000L, 5_000_000_000L };
+
+    /** How often something has failed. */
+    private static final class Failure {
+        Job  job;       // the last that did
+        int  count;
+        long retryAt;
+    }
 
     /** The tiles one level wants; all bounds are inclusive. */
     private record Window(int level, int minX, int minZ, int maxX, int maxZ) {
@@ -76,16 +92,25 @@ public final class TerrainStreamer {
 
     private final TerrainPipeline pipeline;
     private final TerrainStore    store;
+    private final LongSupplier    clock;    // nanoseconds
 
     private final Map<RegionCoord, Job> regionJobs = new HashMap<>();
     private final Map<TileKey, Job>     tileJobs   = new HashMap<>();
-    private final Map<RockKey, Job>     rockJobs   = new HashMap<>();
+    private final Map<SquareKey, Job>   squareJobs = new HashMap<>();
+
+    /** By the key of the region, tile or square, until it is made after all. */
+    private final Map<Object, Failure> failures = new HashMap<>();
 
     private double squareX = Double.NaN, squareZ = Double.NaN;
 
     public TerrainStreamer(TerrainPipeline pipeline, TerrainStore store) {
+        this(pipeline, store, System::nanoTime);
+    }
+
+    TerrainStreamer(TerrainPipeline pipeline, TerrainStore store, LongSupplier clock) {
         this.pipeline = pipeline;
         this.store    = store;
+        this.clock    = clock;
     }
 
     /**
@@ -100,27 +125,26 @@ public final class TerrainStreamer {
     }
 
     /**
-     * Like {@link #update}, but with only the nearer rocks, for the jobs a world waits for before it is shown. The next
+     * Like {@link #update}, but with only the nearer squares, for the jobs a world waits for before it is shown. The next
      * update asks for the rest.
      */
     public List<Job> start(double x, double z) {
-        List<Job> jobs = update(x, z, ROCKS_AT_START);
+        List<Job> jobs = update(x, z, SQUARES_AT_START);
         squareX = Double.NaN;
         return jobs;
     }
 
-    private List<Job> update(double x, double z, double rockHorizon) {
+    private List<Job> update(double x, double z, double horizon) {
         double sx = Math.floor(x / SQUARE);
         double sz = Math.floor(z / SQUARE);
-        if (sx == squareX && sz == squareZ && !anyCancelled()) return List.of();
+        long   now = clock.getAsLong();
+        if (sx == squareX && sz == squareZ && !anyToAskAgain(now)) return List.of();
         squareX = sx;
         squareZ = sz;
 
-        // FAILED jobs stay, so that they are not made again.
-        Predicate<Job> over = job -> job.getStatus() == Job.Status.DONE || job.getStatus() == Job.Status.CANCELLED;
-        regionJobs.values().removeIf(over);
-        tileJobs.values().removeIf(over);
-        rockJobs.values().removeIf(over);
+        dropFinished(regionJobs, now);
+        dropFinished(tileJobs, now);
+        dropFinished(squareJobs, now);
 
         Window[]         windows = new Window[World.LOD_COUNT];
         Set<RegionCoord> needed  = new HashSet<>();
@@ -141,26 +165,27 @@ public final class TerrainStreamer {
             }
         }
 
-        // Huge ones first, as they make the outline of the land.
-        for (RockSize size : RockSize.values()) {
-            for (RockKey key : squares(size, x, z, Math.min(size.reach + ROCK_LEAD, rockHorizon))) {
-                List<RegionCoord> coords = touching(key);
-                needed.addAll(coords);
-                if (store.rocks(key) != null || rockJobs.containsKey(key)) continue;
-                Job job = rockJob(key, coords, regions);
-                if (job != null) {
-                    rockJobs.put(key, job);
-                    tiles.add(job);
+        for (Scatter scatter : pipeline.scatters) {
+            for (Layer layer : scatter.layers()) {
+                for (SquareKey key : squares(layer, x, z, Math.min(layer.reach() + SQUARE_LEAD, horizon))) {
+                    List<RegionCoord> coords = touching(key, scatter.margin());
+                    needed.addAll(coords);
+                    if (store.square(key) != null || squareJobs.containsKey(key)) continue;
+                    Job job = squareJob(scatter, key, coords, regions);
+                    if (job != null) {
+                        squareJobs.put(key, job);
+                        tiles.add(job);
+                    }
                 }
             }
         }
 
-        // Cancelling comes before forgetting: the jobs for tiles and rocks rely on that order.
+        // Cancelling comes before forgetting: the jobs for tiles and squares rely on that order.
         cancel(tileJobs, key -> !windows[key.level()].contains(key, JOB_SLACK));
-        cancel(rockJobs, key -> distance(key, x, z) > key.size().reach + ROCK_LEAD + ROCK_JOB_SLACK);
+        cancel(squareJobs, key -> distance(key, x, z) > key.layer().reach() + SQUARE_LEAD + SQUARE_JOB_SLACK);
         cancel(regionJobs, coord -> !needed.contains(coord));
         store.tiles.keySet().removeIf(key -> !windows[key.level()].contains(key, TILE_SLACK));
-        store.rocks.keySet().removeIf(key -> distance(key, x, z) > key.size().reach + ROCK_LEAD + ROCK_SLACK);
+        store.squares.keySet().removeIf(key -> distance(key, x, z) > key.layer().reach() + SQUARE_LEAD + SQUARE_SLACK);
         store.regions.keySet().removeIf(coord -> needed.stream().noneMatch(
                 n -> Math.abs(n.x() - coord.x()) <= 1 && Math.abs(n.z() - coord.z()) <= 1));
 
@@ -168,10 +193,37 @@ public final class TerrainStreamer {
         return regions;
     }
 
-    /** Whether a tracked job was cancelled from outside, so that its ground may have to be asked for again. */
-    private boolean anyCancelled() {
-        return Stream.of(regionJobs, tileJobs, rockJobs).flatMap(jobs -> jobs.values().stream())
-                .anyMatch(job -> job.getStatus() == Job.Status.CANCELLED);
+    /** Whether a tracked job was cancelled from outside, or failed a while ago, so that its ground may be missing. */
+    private boolean anyToAskAgain(long now) {
+        return Stream.of(regionJobs, tileJobs, squareJobs).flatMap(jobs -> jobs.entrySet().stream())
+                .anyMatch(entry -> entry.getValue().getStatus() == Job.Status.CANCELLED
+                        || isRetryDue(entry.getKey(), entry.getValue(), now));
+    }
+
+    /** Failed jobs stay until it is time to try again, so that they are not made again before. */
+    private void dropFinished(Map<?, Job> jobs, long now) {
+        jobs.entrySet().removeIf(entry -> {
+            Job.Status status = entry.getValue().getStatus();
+            if (status == Job.Status.DONE) failures.remove(entry.getKey());
+            return status == Job.Status.DONE || status == Job.Status.CANCELLED
+                    || isRetryDue(entry.getKey(), entry.getValue(), now);
+        });
+    }
+
+    /** Whether the job has failed and it is time for another. Counts the failure when it first sees it. */
+    private boolean isRetryDue(Object key, Job job, long now) {
+        if (job.getStatus() != Job.Status.FAILED) return false;
+        Failure failure = failures.computeIfAbsent(key, k -> new Failure());
+        if (failure.job != job) {
+            failure.job = job;
+            failure.count++;
+            if (failure.count <= RETRY_AFTER.length) {
+                failure.retryAt = now + RETRY_AFTER[failure.count - 1];
+            } else {
+                System.err.println("[Terrain] Gave up on '" + job.name + "' after " + failure.count + " tries");
+            }
+        }
+        return failure.count <= RETRY_AFTER.length && now - failure.retryAt >= 0;
     }
 
     /** The window's tiles that are neither stored nor being made, nearest the camera first. */
@@ -192,34 +244,33 @@ public final class TerrainStreamer {
         return keys;
     }
 
-    /** The squares of one size that have any point within {@code radius} metres, nearest first. */
-    private static List<RockKey> squares(RockSize size, double x, double z, double radius) {
-        List<RockKey> keys = new ArrayList<>();
-        int fromZ = (int) Math.floor((z - radius) / size.tile), toZ = (int) Math.floor((z + radius) / size.tile);
-        int fromX = (int) Math.floor((x - radius) / size.tile), toX = (int) Math.floor((x + radius) / size.tile);
+    /** The squares of one layer that have any point within {@code radius} metres, nearest first. */
+    private static List<SquareKey> squares(Layer layer, double x, double z, double radius) {
+        List<SquareKey> keys = new ArrayList<>();
+        double side = layer.tile();
+        int fromZ = (int) Math.floor((z - radius) / side), toZ = (int) Math.floor((z + radius) / side);
+        int fromX = (int) Math.floor((x - radius) / side), toX = (int) Math.floor((x + radius) / side);
         for (int tz = fromZ; tz <= toZ; tz++) {
             for (int tx = fromX; tx <= toX; tx++) {
-                RockKey key = new RockKey(size, tx, tz);
+                SquareKey key = new SquareKey(layer, tx, tz);
                 if (distance(key, x, z) <= radius) keys.add(key);
             }
         }
-        keys.sort(Comparator.comparingDouble(key -> Math.hypot(key.minX() + size.tile / 2.0 - x,
-                                                               key.minZ() + size.tile / 2.0 - z)));
+        keys.sort(Comparator.comparingDouble(key -> Math.hypot(key.minX() + side / 2 - x, key.minZ() + side / 2 - z)));
         return keys;
     }
 
     /** Metres from a position to the nearest point of a square. */
-    private static double distance(RockKey key, double x, double z) {
-        double side = key.size().tile;
+    private static double distance(SquareKey key, double x, double z) {
+        double side = key.layer().tile();
         return Math.hypot(Math.max(0, Math.max(key.minX() - x, x - key.minX() - side)),
                           Math.max(0, Math.max(key.minZ() - z, z - key.minZ() - side)));
     }
 
-    /** The regions that placing the rocks of a square may ask for. */
-    private static List<RegionCoord> touching(RockKey key) {
-        double side = key.size().tile;
-        return regions(key.minX() - RockPlacer.MARGIN, key.minZ() - RockPlacer.MARGIN,
-                       key.minX() + side + RockPlacer.MARGIN, key.minZ() + side + RockPlacer.MARGIN);
+    /** The regions that filling a square may ask for. */
+    private static List<RegionCoord> touching(SquareKey key, double margin) {
+        double side = key.layer().tile();
+        return regions(key.minX() - margin, key.minZ() - margin, key.minX() + side + margin, key.minZ() + side + margin);
     }
 
     /** The regions the surface may ask for while filling the tiles of the rectangle between two of one level. */
@@ -260,13 +311,13 @@ public final class TerrainStreamer {
                 });
     }
 
-    /** As {@link #tileJob}, for a square of rocks. Huge rocks show from furthest away, so they come first. */
-    private Job rockJob(RockKey key, List<RegionCoord> coords, List<Job> newRegions) {
-        Job.Priority priority = key.size() == RockSize.HUGE ? Job.Priority.NORMAL : Job.Priority.LOW;
-        return onRegions("terrain:rocks " + key.size() + " " + key.x() + "," + key.z(), priority, coords, newRegions,
-                (self, near) -> {
-                    RockTile rocks = pipeline.rocks(key, near, self::isCancelled);
-                    if (rocks != null && !self.isCancelled()) store.rocks.put(key, rocks);
+    /** As {@link #tileJob}, for a square of what is strewn over the ground. */
+    private Job squareJob(Scatter scatter, SquareKey key, List<RegionCoord> coords, List<Job> newRegions) {
+        Job.Priority priority = key.layer().reach() > OUTLINE_REACH ? Job.Priority.NORMAL : Job.Priority.LOW;
+        return onRegions("terrain:" + scatter.name() + " " + key.layer() + " " + key.x() + "," + key.z(), priority, coords,
+                newRegions, (self, near) -> {
+                    Square square = scatter.place(key, near, self::isCancelled);
+                    if (square != null && !self.isCancelled()) store.squares.put(key, square);
                 });
     }
 

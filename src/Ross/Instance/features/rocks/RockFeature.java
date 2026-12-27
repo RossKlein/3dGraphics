@@ -6,11 +6,11 @@ import Ross.Modules.render.DrawnGround;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.rock.RockCatalog;
 import Ross.Modules.rock.RockKind;
+import Ross.Modules.scatter.Squares;
 import Ross.Modules.scene.FeatureLoader;
 import Ross.Modules.scene.SceneFeature;
 import Ross.Modules.stone.StoneFiles;
 import Ross.Modules.stone.StoneRecipe;
-import Ross.Modules.world.terrain.placement.RockTiles;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -23,9 +23,9 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * The rocks that lie about a world, and the textures of its stones. The meshes of its library are made on workers while the world loads, or read back
- * from the world's {@link MadeStore} if it has been visited before; where the copies go is looked up every frame in
- * whatever {@link RockTiles} has finished.
+ * The rocks that lie about a world, and the textures of its stones. The meshes of its library are made on workers while
+ * the world loads, or read back from the world's {@link MadeStore} if it has been visited before; where the copies go is
+ * looked up every frame in the {@link Squares} that are finished.
  */
 public final class RockFeature implements SceneFeature {
 
@@ -40,11 +40,11 @@ public final class RockFeature implements SceneFeature {
      * @param store  of the world, which keeps its rocks
      * @param shared by all worlds, which keeps the textures of the stones: each is the same wherever it is used
      */
-    public RockFeature(MadeStore store, MadeStore shared, RockCatalog catalog, RockTiles tiles, DrawnGround ground) {
+    public RockFeature(MadeStore store, MadeStore shared, RockCatalog catalog, Squares squares, DrawnGround ground) {
         this.store    = store;
         this.shared   = shared;
         this.catalog  = catalog;
-        this.renderer = new RockRenderer(catalog, tiles, ground);
+        this.renderer = new RockRenderer(catalog, squares, ground);
     }
 
     @Override public RenderFeature renderer() { return renderer; }

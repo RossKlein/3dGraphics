@@ -1,7 +1,7 @@
 package Ross.Modules.scene;
 
 import Ross.Modules.config.SceneConfig;
-import Ross.Modules.config.UserSettings;
+import Ross.Modules.config.LiveSettings;
 import Ross.Modules.render.PostProcessPass;
 import Ross.Modules.view.MovementController;
 
@@ -27,13 +27,13 @@ import java.util.function.Supplier;
 public record SceneDefinition(
         String name,
         SceneConfig config,
-        Function<UserSettings, MovementController> movement,
+        Function<LiveSettings, MovementController> movement,
         Supplier<List<SceneFeature>> features,
         Supplier<List<PostProcessPass>> postPasses,
         Function<BooleanSupplier, SceneDefinition> prepare) {
 
     /** A recipe that is complete as it is. */
-    public SceneDefinition(String name, SceneConfig config, Function<UserSettings, MovementController> movement,
+    public SceneDefinition(String name, SceneConfig config, Function<LiveSettings, MovementController> movement,
                            Supplier<List<SceneFeature>> features, Supplier<List<PostProcessPass>> postPasses) {
         this(name, config, movement, features, postPasses, null);
     }

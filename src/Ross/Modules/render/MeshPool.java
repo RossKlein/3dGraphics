@@ -1,6 +1,7 @@
 package Ross.Modules.render;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.List;
 
 import static org.lwjgl.opengl.GL45.*;
@@ -24,8 +25,11 @@ public final class MeshPool {
      */
     public record Attribute(int location, int components, int type, boolean normalised, int offset) { }
 
-    /** Where one mesh is in the buffers. What an indirect draw command needs, too. */
-    public record Range(int baseVertex, int firstIndex, int indexCount) { }
+    /** Where one mesh is in the buffers. What an indirect draw command needs, too. {@code box} is round all of it. */
+    public record Range(int baseVertex, int firstIndex, int indexCount, Box box) { }
+
+    /** From the mesh's own origin, metres. */
+    public record Box(float x0, float y0, float z0, float x1, float y1, float z1) { }
 
     /** Unsigned shorts tell no more vertices of one mesh apart. */
     private static final int MAX_MESH_VERTICES = 1 << 16;
@@ -38,6 +42,8 @@ public final class MeshPool {
     private static final int BINDING = 0;
 
     private final int stride;
+    /** Bytes from the start of a vertex to its position. */
+    private final int position;
     private final int vao;
 
     private int  vertexBuffer;
@@ -47,9 +53,13 @@ public final class MeshPool {
     private long vertexBytes;
     private long indexBytes;
 
-    /** @param stride bytes per vertex */
+    /**
+     * @param stride bytes per vertex
+     * @param layout with the position at location 0, as three floats
+     */
     public MeshPool(int stride, List<Attribute> layout) {
-        this.stride  = stride;
+        this.stride   = stride;
+        this.position = position(layout);
         vao          = glCreateVertexArrays();
         vertexBuffer = createBuffer(vertexCapacity);
         indexBuffer  = createBuffer(indexCapacity);
@@ -60,6 +70,13 @@ public final class MeshPool {
             glVertexArrayAttribFormat(vao, a.location(), a.components(), a.type(), a.normalised(), a.offset());
             glVertexArrayAttribBinding(vao, a.location(), BINDING);
         }
+    }
+
+    private static int position(List<Attribute> layout) {
+        for (Attribute a : layout) {
+            if (a.location() == 0 && a.components() == 3 && a.type() == GL_FLOAT) return a.offset();
+        }
+        throw new IllegalArgumentException("No position of three floats at location 0");
     }
 
     // ---- Adding -----------------------------------------------------------
@@ -81,16 +98,32 @@ public final class MeshPool {
                     + "16-bit indices reach " + MAX_MESH_VERTICES);
         }
 
+        Box box = boxOf(vertices);
         reserveVertices(vertexBytes + newVertexBytes);
         reserveIndices(indexBytes + newIndexBytes);
         send(vertices, vertexBuffer, vertexBytes);
         send(indices, indexBuffer, indexBytes);
 
         Range range = new Range((int) (vertexBytes / stride), (int) (indexBytes / Short.BYTES),
-                newIndexBytes / Short.BYTES);
+                newIndexBytes / Short.BYTES, box);
         vertexBytes += newVertexBytes;
         indexBytes  += newIndexBytes;
         return range;
+    }
+
+    private Box boxOf(ByteBuffer vertices) {
+        float x0 = Float.POSITIVE_INFINITY, y0 = x0, z0 = x0, x1 = -x0, y1 = -x0, z1 = -x0;
+        ByteBuffer from = vertices.duplicate().order(ByteOrder.nativeOrder());
+        for (int at = from.position() + position; at < from.limit(); at += stride) {
+            float x = from.getFloat(at), y = from.getFloat(at + 4), z = from.getFloat(at + 8);
+            x0 = Math.min(x0, x);
+            y0 = Math.min(y0, y);
+            z0 = Math.min(z0, z);
+            x1 = Math.max(x1, x);
+            y1 = Math.max(y1, y);
+            z1 = Math.max(z1, z);
+        }
+        return new Box(x0, y0, z0, x1, y1, z1);
     }
 
     private void reserveVertices(long bytes) {
@@ -144,14 +177,24 @@ public final class MeshPool {
         glBindVertexArray(vao);
     }
 
-    /** Draws one mesh. The pool must be bound. */
-    public void draw(Range mesh) {
+    /**
+     * Draws one mesh, unless none of it is in sight. The pool must be bound, and the shader has to put the mesh where
+     * it is said to be here, not turned.
+     *
+     * @param x     camera-relative place of its origin, as are {@code y} and {@code z}
+     * @param scale times its own size
+     */
+    public void draw(Range mesh, Sight sight, float x, float y, float z, float scale) {
+        Box b = mesh.box();
+        if (!sight.box(x + scale * b.x0, y + scale * b.y0, z + scale * b.z0,
+                       x + scale * b.x1, y + scale * b.y1, z + scale * b.z1)) return;
         glDrawElementsBaseVertex(GL_TRIANGLES, mesh.indexCount(), GL_UNSIGNED_SHORT,
                 (long) mesh.firstIndex() * Short.BYTES, mesh.baseVertex());
     }
 
     /**
-     * Draws many meshes, each any number of times, in one call. The pool must be bound, and a buffer of draw commands
+     * Draws many meshes, each any number of times, in one call. What is in sight is for the caller to pick, as
+     * {@link ScatterRenderer} does. The pool must be bound, and a buffer of draw commands
      * too, as {@link FrameList.Section#bind} does.
      *
      * @param offset   bytes from the start of that buffer to the first command

@@ -111,5 +111,5 @@ void main() {
 
     vec3  lit  = sunAndSky(normal, 1.0) * colour;
     float haze = 1.0 - exp(-max(0.0, length(vRelPos) - uHazeStart) * uHazeDensity);
-    outColor = vec4(mix(lit, horizonColor(uTimeOfDay), clamp(haze, 0.0, 1.0)), 1.0);
+    outColor = vec4(mix(lit, horizonColor(uTimeOfDay, vRelPos), clamp(haze, 0.0, 1.0)), hideableLight(haze));
 }

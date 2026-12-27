@@ -1,5 +1,6 @@
 package Ross.Modules.world.terrain.surface;
 
+import Ross.Modules.world.terrain.noise.Detail;
 import Ross.Modules.world.terrain.noise.HashNoise;
 import Ross.Modules.world.terrain.noise.NoiseLayer;
 import Ross.Modules.world.terrain.noise.RockNoise;
@@ -20,18 +21,20 @@ public final class HillLayer implements SurfaceLayer {
 
     @Override
     public void apply(SurfacePoint point) {
-        double x = point.x, z = point.z, shore = point.shore;
-        if (shore < 0) return;
+        if (point.shore >= 0) point.height = height(point.x, point.z, point.shore, point.detail);
+    }
 
+    /** Metres above the sea, on land so many metres from the shore. */
+    double height(double x, double z, double shore, Detail detail) {
         double base = (1 - Math.exp(-shore / 900)) * (90 + 75 * land.at(NoiseLayer.HILLS, x, z));
         // Flatter near the sea
         base *= 1 - 0.55 * smoothstep(200, 40, shore);
 
         double roll = smoothstep(60, 260, shore);
         if (roll > 0) {
-            base += roll * (5 * noise.smooth(ROLL, 170, x, z, point.detail)
-                    + 2 * noise.smooth(ROLL_DETAIL, 60, x, z, point.detail));
+            base += roll * (5 * noise.smooth(ROLL, 170, x, z, detail)
+                    + 2 * noise.smooth(ROLL_DETAIL, 60, x, z, detail));
         }
-        point.height = base;
+        return base;
     }
 }

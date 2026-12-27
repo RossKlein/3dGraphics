@@ -4,6 +4,7 @@ import Ross.Modules.math.Mat4f;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL41;
+import org.lwjgl.opengl.GL43;
 import org.lwjgl.system.MemoryStack;
 
 import java.nio.FloatBuffer;
@@ -15,7 +16,7 @@ import java.util.Map;
 public abstract class Shader {
 
     private int programId;
-    private int vertexShaderId, fragmentShaderId;
+    private final int[] stages;
     // Cached uniform locations — avoids a glGetUniformLocation call every frame.
     private final Map<String, Integer> uniformCache = new HashMap<>();
 
@@ -25,18 +26,24 @@ public abstract class Shader {
 
     /** {@code defines} are visible to both stages. */
     protected Shader(String vertexShaderFile, String fragmentShaderFile, ShaderDefines defines) {
+        stages = new int[] {loadShader(vertexShaderFile, GL20.GL_VERTEX_SHADER, defines),
+                            loadShader(fragmentShaderFile, GL20.GL_FRAGMENT_SHADER, defines)};
+        link(vertexShaderFile + " and " + fragmentShaderFile);
+    }
+
+    /** A compute shader, which has no other stage. */
+    protected Shader(String computeShaderFile, ShaderDefines defines) {
+        stages = new int[] {loadShader(computeShaderFile, GL43.GL_COMPUTE_SHADER, defines)};
+        link(computeShaderFile);
+    }
+
+    private void link(String files) {
         programId = GL20.glCreateProgram();
-        vertexShaderId = loadShader(vertexShaderFile, GL20.GL_VERTEX_SHADER, defines);
-        fragmentShaderId = loadShader(fragmentShaderFile, GL20.GL_FRAGMENT_SHADER, defines);
-
-        GL20.glAttachShader(programId, vertexShaderId);
-        GL20.glAttachShader(programId, fragmentShaderId);
-
+        for (int stage : stages) GL20.glAttachShader(programId, stage);
         bindAttributes();
         GL20.glLinkProgram(programId);
         if (GL20.glGetProgrami(programId, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
-            throw new IllegalStateException("Failed to link shaders " + vertexShaderFile
-                    + " and " + fragmentShaderFile + "\n" + GL20.glGetProgramInfoLog(programId));
+            throw new IllegalStateException("Failed to link shaders " + files + "\n" + GL20.glGetProgramInfoLog(programId));
         }
     }
 
@@ -67,6 +74,10 @@ public abstract class Shader {
 
     protected void uniform2f(String name, float x, float y) {
         GL20.glUniform2f(uniformLocation(name), x, y);
+    }
+
+    protected void uniform3f(String name, float x, float y, float z) {
+        GL20.glUniform3f(uniformLocation(name), x, y, z);
     }
 
     protected void uniform1i(String name, int v) {
@@ -109,10 +120,10 @@ public abstract class Shader {
 
     public void exit() {
         stopShader();
-        GL20.glDetachShader(programId, vertexShaderId);
-        GL20.glDetachShader(programId, fragmentShaderId);
-        GL20.glDeleteShader(vertexShaderId);
-        GL20.glDeleteShader(fragmentShaderId);
+        for (int stage : stages) {
+            GL20.glDetachShader(programId, stage);
+            GL20.glDeleteShader(stage);
+        }
         GL20.glDeleteProgram(programId);
     }
 }

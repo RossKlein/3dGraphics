@@ -4,7 +4,8 @@ import Ross.Modules.Job;
 import Ross.Modules.JobGroup;
 import Ross.Modules.JobScheduler;
 import Ross.Modules.LoadRecipe;
-import Ross.Modules.config.UserSettings;
+import Ross.Modules.config.LiveSettings;
+import Ross.Modules.math.Vec3f;
 import Ross.Modules.profile.Profiler;
 import Ross.Modules.render.GpuScope;
 import Ross.Modules.render.PostProcessPass;
@@ -46,11 +47,11 @@ public final class Scene {
     private LoadRecipe.Handle<SceneDefinition> preparing;
 
     /** @param overlayRenderers already initialised; drawn after the world's own, and not freed with it */
-    Scene(SceneDefinition definition, UserSettings settings, JobScheduler scheduler,
+    Scene(SceneDefinition definition, LiveSettings settings, JobScheduler scheduler,
           List<RenderFeature> overlayRenderers) {
         this.name       = definition.name();
         this.scheduler  = scheduler;
-        this.view       = new WorldView(definition.config(), settings, definition.movement().apply(settings));
+        this.view       = new WorldView(definition.config(), settings.now(), definition.movement().apply(settings));
         this.group      = new JobGroup(name);
         this.definition = definition;
         // A recipe that is still to be prepared is never drawn, so nothing of it is built.
@@ -75,6 +76,15 @@ public final class Scene {
     public List<RenderFeature> renderers() { return renderers; }
 
     public List<PostProcessPass> postPasses() { return postPasses; }
+
+    /** What the land at a place is called, or null if no feature knows. */
+    public String landAt(Vec3f place) {
+        for (SceneFeature feature : features) {
+            String land = feature.landAt(place);
+            if (land != null) return land;
+        }
+        return null;
+    }
 
     // ---- Loading ----------------------------------------------------------
 

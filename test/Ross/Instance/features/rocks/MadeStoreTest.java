@@ -6,6 +6,7 @@ import Ross.Modules.made.TextureRecipe;
 import Ross.Modules.rock.RockCatalog;
 import Ross.Modules.rock.RockKind;
 import Ross.Modules.rock.RockSize;
+import Ross.Modules.scatter.ScatterModel;
 import Ross.Modules.texture.Texture;
 
 import java.io.IOException;
@@ -28,7 +29,7 @@ public final class MadeStoreTest {
     private static void kept() throws IOException {
         RockRecipe recipe = new RockRecipe(new RockCatalog(26710).kinds().stream()
                 .filter(k -> k.size() == RockSize.SMALL).findFirst().orElseThrow());
-        RockRenderer.Rock made = recipe.make(() -> false);
+        ScatterModel made = recipe.make(() -> false);
 
         Path folder = Files.createTempDirectory("made");
         try {
@@ -60,13 +61,13 @@ public final class MadeStoreTest {
         }
     }
 
-    private static void same(RockRenderer.Rock made, RockRenderer.Rock read) {
+    private static void same(ScatterModel made, ScatterModel read) {
         must(read != null, "a written rock was not read");
         must(made.radius() == read.radius() && Arrays.equals(made.centre(), read.centre()), "another sphere");
         must(Arrays.equals(made.min(), read.min()) && Arrays.equals(made.max(), read.max()), "another box");
         must(made.levels().size() == read.levels().size(), "another number of levels");
         for (int i = 0; i < made.levels().size(); i++) {
-            RockRenderer.Rock.Level a = made.levels().get(i), b = read.levels().get(i);
+            ScatterModel.Level a = made.levels().get(i), b = read.levels().get(i);
             must(a.cell() == b.cell() && a.vertices().equals(b.vertices()) && a.indices().equals(b.indices()),
                     "level " + i + " differs");
             must(b.vertices().isDirect() && b.indices().isDirect(), "not buffers that can be uploaded");

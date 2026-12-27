@@ -4,10 +4,12 @@ import Ross.Instance.overlay.ControlsHud;
 import Ross.Instance.overlay.WorldKeys;
 import Ross.Modules.JobModule;
 import Ross.Modules.config.EngineConfig;
-import Ross.Modules.config.UserSettings;
+import Ross.Modules.config.LiveSettings;
 import Ross.Modules.scene.SceneDefinition;
 import Ross.Modules.scene.SceneFeature;
 import Ross.Modules.scene.SceneManager;
+
+import java.nio.file.Path;
 
 public class Main {
 
@@ -15,7 +17,8 @@ public class Main {
         // Before anything is created, so that a mistyped argument ends the program at once.
         SceneDefinition first = firstWorld(args);
 
-        UserSettings settings   = UserSettings.DEFAULT;
+        // Kept in the working directory, like worlds/ and profiles/.
+        LiveSettings settings   = LiveSettings.open(Path.of("settings.properties"));
         JobModule    taskmaster = new JobModule(EngineConfig.DEFAULT, settings);
         SceneManager scenes     = new SceneManager(taskmaster.scheduler, settings);
 
@@ -27,10 +30,11 @@ public class Main {
         //   F1 / F2 / F3   overworld / teapot world / rock gallery, also buttons in the pause menu
         //   F4             a new world from a random seed, also in the pause menu
         //   F5             the stone gallery, also in the pause menu
+        //   F11            the grass gallery, also in the pause menu
         //   - / =          time of day, 15 minutes a press
         //   F6             shadows off and on
         //   M              the map: small, large, none
-        //   Esc            toggle pause menu
+        //   Esc            toggle pause menu, which has the settings
         //   Enter          the profiler: show, then hold still to click on it, then hide
         //   Tab            in the profiler, between an average frame and the slowest
         //   Backspace      in the profiler, start over

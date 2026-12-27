@@ -1,5 +1,12 @@
 package Ross.Instance;
 
+import Ross.Instance.features.clouds.CloudFeature;
+import Ross.Instance.features.corals.CoralFeature;
+import Ross.Instance.features.accents.AccentFeature;
+import Ross.Instance.features.accents.AccentGalleryFeature;
+import Ross.Instance.features.grass.GrassGalleryFeature;
+import Ross.Instance.features.grass.GrassGalleryRenderer;
+import Ross.Instance.features.grass.GrassRenderer;
 import Ross.Instance.features.minimap.MinimapFeature;
 import Ross.Instance.features.rocks.RockFeature;
 import Ross.Instance.features.rocks.RockGalleryFeature;
@@ -8,6 +15,9 @@ import Ross.Instance.features.sea.SeaRenderer;
 import Ross.Instance.features.sky.SkyRenderer;
 import Ross.Instance.features.teapot.TeapotFeature;
 import Ross.Instance.features.terrain.TerrainFeature;
+import Ross.Instance.features.trees.ForestFeature;
+import Ross.Instance.features.trees.TreeGalleryFeature;
+import Ross.Modules.accent.AccentGallery;
 import Ross.Modules.Job;
 import Ross.Modules.config.SceneConfig;
 import Ross.Modules.made.MadeStore;
@@ -55,7 +65,7 @@ public final class Worlds {
         return new SceneDefinition(
                 "overworld",
                 config,
-                settings -> new FreeFly(config.flySpeed(), settings.mouseSensitivity()),
+                settings -> new FreeFly(config.flySpeed(), settings),
                 List::of,
                 List::of,
                 cancelled -> overworld(config.withStartPosition(startPlace(seed, cancelled))));
@@ -65,20 +75,27 @@ public final class Worlds {
         return new SceneDefinition(
                 "overworld",
                 config,
-                settings -> new FreeFly(config.flySpeed(), settings.mouseSensitivity()),
+                settings -> new FreeFly(config.flySpeed(), settings),
                 () -> overworldFeatures(config),
                 () -> List.of(new GodRaysPass()));
     }
 
-    /** New each time. The rocks lie where the ground's streaming has them placed, so they share its store. */
+    /** New each time. The rocks, trees, bushes and corals lie and stand where the ground's streaming has them placed, so they share its store. */
     private static List<SceneFeature> overworldFeatures(SceneConfig config) {
         MadeStore      made    = MadeStore.of(Long.toHexString(config.seed()));
         TerrainFeature terrain = new TerrainFeature(sharedStore(), config);
         return List.of(
                 SceneFeature.drawing(new SkyRenderer()),
+                // before the ground, much of which they hide, so that it is not lit there
+                new ForestFeature(sharedStore(), terrain.squares()),
+                new AccentFeature(sharedStore(), terrain.squares()),
+                SceneFeature.drawing(new GrassRenderer(terrain.drawnGround())),
                 terrain,
-                new RockFeature(made, sharedStore(), terrain.rocks(), terrain.rockTiles(), terrain.drawnGround()),
-                SceneFeature.drawing(new SeaRenderer()),
+                new RockFeature(made, sharedStore(), terrain.rocks(), terrain.squares(), terrain.drawnGround()),
+                new CoralFeature(sharedStore(), terrain.squares(), terrain.drawnGround()),
+                SceneFeature.drawing(new SeaRenderer(terrain.drawnGround())),
+                SceneFeature.drawing(terrain.water()),
+                new CloudFeature(),    // over all water
                 new MinimapFeature(terrain.regions()),
                 clearingOut(made));
     }
@@ -133,7 +150,7 @@ public final class Worlds {
         Vec3f overLand  = null;
         float bestScore = -1f;
         for (RegionCoord where : SEARCHED) {
-            Region region = pipeline.region(where, cancelled);
+            Region region = pipeline.regions.generate(where, cancelled);
             if (region == null) return null;
             for (int z = VIEW + 8; z < RegionCoord.CELLS; z += 12) {
                 for (int x = VIEW; x < RegionCoord.CELLS - VIEW; x += 12) {
@@ -179,7 +196,7 @@ public final class Worlds {
     public static final SceneDefinition TEAPOT = new SceneDefinition(
             "teapot",
             SceneConfig.TEAPOT,
-            settings -> new Orbit(new Vec3f(0f, 0f, 0f), settings.mouseSensitivity()),
+            settings -> new Orbit(new Vec3f(0f, 0f, 0f), settings),
             () -> List.of(
                     SceneFeature.drawing(new SkyRenderer()),
                     new TeapotFeature()),
@@ -188,7 +205,7 @@ public final class Worlds {
     public static final SceneDefinition GALLERY = new SceneDefinition(
             "gallery",
             SceneConfig.GALLERY,
-            settings -> new FreeFly(SceneConfig.GALLERY.flySpeed(), settings.mouseSensitivity()),
+            settings -> new FreeFly(SceneConfig.GALLERY.flySpeed(), settings),
             () -> List.of(
                     SceneFeature.drawing(new SkyRenderer()),
                     new RockGalleryFeature(galleryStore(), galleryRocks())),
@@ -198,10 +215,51 @@ public final class Worlds {
     public static final SceneDefinition STONES = new SceneDefinition(
             "stones",
             SceneConfig.STONES,
-            settings -> new FreeFly(SceneConfig.STONES.flySpeed(), settings.mouseSensitivity()),
+            settings -> new FreeFly(SceneConfig.STONES.flySpeed(), settings),
             () -> List.of(
                     SceneFeature.drawing(new SkyRenderer()),
                     new StoneGalleryFeature(galleryStore(), sharedStore())),
+            () -> List.of());
+
+    /** Every bark and its leaves, and the tree that is being worked on. */
+    public static final SceneDefinition TREES = new SceneDefinition(
+            "trees",
+            SceneConfig.TREES,
+            settings -> new FreeFly(SceneConfig.TREES.flySpeed(), settings),
+            () -> List.of(
+                    SceneFeature.drawing(new SkyRenderer()),
+                    new TreeGalleryFeature(sharedStore())),
+            () -> List.of());
+
+    /** Every kind of grass, and a meadow to see from afar. */
+    public static final SceneDefinition GRASSES = new SceneDefinition(
+            "grasses",
+            SceneConfig.GRASSES,
+            settings -> new FreeFly(SceneConfig.GRASSES.flySpeed(), settings),
+            () -> List.of(
+                    SceneFeature.drawing(new SkyRenderer()),
+                    new GrassGalleryFeature()),
+            () -> List.of());
+
+    /** Bushes, bramble, moss and dead wood, in a slot for every biome with a dry and a wet side. */
+    public static final SceneDefinition ACCENTS = new SceneDefinition(
+            "accents",
+            SceneConfig.ACCENTS,
+            settings -> new FreeFly(SceneConfig.ACCENTS.flySpeed(), settings),
+            () -> List.of(
+                    SceneFeature.drawing(new SkyRenderer()),
+                    new AccentGalleryFeature(sharedStore()),
+                    SceneFeature.drawing(new GrassGalleryRenderer(AccentGallery.BEDS))),
+            () -> List.of());
+
+    /** Old jungle on level ground, to see how it looks and what it costs. */
+    public static final SceneDefinition FOREST = new SceneDefinition(
+            "forest",
+            SceneConfig.FOREST,
+            settings -> new FreeFly(SceneConfig.FOREST.flySpeed(), settings),
+            () -> List.of(
+                    SceneFeature.drawing(new SkyRenderer()),
+                    ForestFeature.test(sharedStore())),
             () -> List.of());
 
     /** For what does not depend on a world's seed, so that it is made once for all of them. Nothing clears it out. */

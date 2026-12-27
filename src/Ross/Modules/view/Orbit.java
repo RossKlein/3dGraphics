@@ -1,5 +1,6 @@
 package Ross.Modules.view;
 
+import Ross.Modules.config.LiveSettings;
 import Ross.Modules.input.InputState;
 import Ross.Modules.math.Quaternion;
 import Ross.Modules.math.Vec3f;
@@ -17,16 +18,13 @@ public final class Orbit implements MovementController {
     // Direction in camera space, from what is looked at to the camera.
     private static final Vec3f BACK = new Vec3f(0, 0, 1);
 
-    private final Vec3f target;
-    private final float mouseSensitivity;
+    private final Vec3f        target;
+    private final LiveSettings settings;
 
-    /**
-     * @param target           world position to circle
-     * @param mouseSensitivity degrees turned per pixel of mouse movement
-     */
-    public Orbit(Vec3f target, float mouseSensitivity) {
-        this.target           = target;
-        this.mouseSensitivity = mouseSensitivity;
+    /** @param target world position to circle */
+    public Orbit(Vec3f target, LiveSettings settings) {
+        this.target   = target;
+        this.settings = settings;
     }
 
     @Override
@@ -34,7 +32,7 @@ public final class Orbit implements MovementController {
         // Rebuilding the position from the distance would let rounding make an idle camera creep.
         if (input.mouseX() == 0 && input.mouseY() == 0 && input.scroll() == 0) return camera;
 
-        Quaternion rotation = MouseLook.turn(camera.rotation(), input, mouseSensitivity);
+        Quaternion rotation = MouseLook.turn(camera.rotation(), input, settings.now().mouseSensitivity());
 
         Vec3f offset = camera.position().sub(camera.position(), target);
         float distance = (float) (Math.sqrt(offset.dot(offset, offset))

@@ -1,10 +1,12 @@
 package Ross.Modules.rock;
 
+import Ross.Modules.scatter.Layer;
+
 /**
  * The size classes of rock. Together they cover steep ground at every distance: huge ones give a cliff its outline from
  * far away, and each smaller class fills the gaps of the one above, only as far out as it can be made out.
  */
-public enum RockSize {
+public enum RockSize implements Layer {
 
     COLOSSAL(90, 96, 55,   4096, 1024),
     HUGE  (36,   64, 22,   4096, 1024),
@@ -30,4 +32,8 @@ public enum RockSize {
         this.reach      = reach;
         this.tile       = tile;
     }
+
+    @Override public int    reach()  { return reach; }
+    @Override public int    tile()   { return tile; }
+    @Override public double metres() { return metres; }
 }

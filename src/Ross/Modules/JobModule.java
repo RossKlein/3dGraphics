@@ -1,11 +1,13 @@
 package Ross.Modules;
 
 import Ross.Modules.config.EngineConfig;
+import Ross.Modules.config.LiveSettings;
 import Ross.Modules.config.UserSettings;
 import Ross.Modules.input.InputHandler;
 import Ross.Modules.profile.Profiler;
 import Ross.Modules.render.GpuTimer;
 import Ross.Modules.render.Renderer;
+import Ross.Modules.render.Smoothing;
 import Ross.Modules.scene.SceneManager;
 
 import java.util.function.BiConsumer;
@@ -16,7 +18,7 @@ public class JobModule {
     public Engine engine;
     public InputHandler inputHandler;
     public final EngineConfig config;
-    public final UserSettings settings;
+    public final LiveSettings settings;
     /** Runs every job of the engine. */
     public final JobScheduler scheduler;
 
@@ -46,10 +48,10 @@ public class JobModule {
         }
     }
 
-    public JobModule(EngineConfig config, UserSettings settings) {
+    public JobModule(EngineConfig config, LiveSettings settings) {
         this.config = config;
         this.settings = settings;
-        window = new Window(this, settings);
+        window = new Window(this, settings.now());
         engine = new Engine(this);
         inputHandler = new InputHandler();
         scheduler = new JobScheduler(config.workers(), config.maxStreamingJobs());
@@ -71,8 +73,12 @@ public class JobModule {
         window.create(0);
         inputHandler.registerInputHandler(window.getWindowId());
         inputHandler.setCursorPos(0, 0);
-        renderer = new Renderer(window.getW(), window.getH(), settings.wireframe(), settings.shadowResolution(),
-                settings.shadowDistance());
+        UserSettings chosen = settings.now();
+        renderer = new Renderer(window.getW(), window.getH(), chosen.wireframe(), chosen.shadowResolution(),
+                chosen.shadowDistance());
+        renderer.setPictureScale(chosen.pictureScale());
+        renderer.setToneMapped(chosen.toneMapped());
+        renderer.setAmbientOcclusion(chosen.ambientOcclusion());
 
         // Returns once the world can be drawn, so the first frame has something to show.
         scenes.start(aspect());
@@ -91,9 +97,33 @@ public class JobModule {
 
 
 
+    /**
+     * Saves other settings and applies them at once, but for the wireframe, the shadow map and the window's size, which
+     * are read when the program starts. GL thread only.
+     */
+    public void changeSettings(UserSettings wanted) {
+        UserSettings before = settings.now();
+        settings.change(wanted);
+        if (wanted.vsync() != before.vsync()) window.setvSync(wanted.vsync());
+        if (wanted.maximized() != before.maximized()) window.setMaximized(wanted.maximized());
+        renderer.setPictureScale(wanted.pictureScale());
+        renderer.setToneMapped(wanted.toneMapped());
+        renderer.setAmbientOcclusion(wanted.ambientOcclusion());
+    }
+
     /** Turns the sun's shadows off, or on again. GL thread only. */
     public void toggleShadows() {
         renderer.toggleShadows();
+    }
+
+    /** How the picture is smoothed. GL thread only. */
+    public Smoothing.Mode smoothing() {
+        return renderer.smoothing();
+    }
+
+    /** Goes on to the next way of smoothing the picture. GL thread only. */
+    public void nextSmoothing() {
+        renderer.nextSmoothing();
     }
 
     // ---- Frame phases ------------------------------------------------------

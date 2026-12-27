@@ -5,6 +5,9 @@ import Ross.Modules.world.terrain.noise.NoiseLayer;
 /** Fills in biomes, wetness and rough height, and mountains added to the cliff strength. */
 public final class BiomePass implements RegionPass {
 
+    /** Of the noise of rocky beaches: from where on they are. Raise for fewer. */
+    private static final double SHINGLY = .52;
+
     @Override
     public void run(RegionWork work, LandRules rules) {
         for (int z = 0; z < RegionWork.SIZE; z++) {
@@ -46,9 +49,10 @@ public final class BiomePass implements RegionPass {
         if (work.green[i] || (work.flags[i] & Region.SEA_CLIFF) != 0) {
             return work.humidity[i] < 0.27 ? Biome.DRY_SCRUB : Biome.COAST_GRASS;
         }
-        double rockiness = rules.noise.at(NoiseLayer.ROCK, x, z)
-                + 0.3 * rules.noise.at(NoiseLayer.ROCKY_BEACH, x, z)
+        // mostly by the smaller noise, for coves of gravel rather than whole coasts
+        double rockiness = 0.55 * rules.noise.at(NoiseLayer.ROCK, x, z)
+                + 0.75 * rules.noise.at(NoiseLayer.ROCKY_BEACH, x, z)
                 + 0.08 * rules.noise.at(NoiseLayer.FINE, x, z);
-        return rockiness > 0.42 ? Biome.ROCKY_BEACH : Biome.SAND;
+        return rockiness > SHINGLY ? Biome.ROCKY_BEACH : Biome.SAND;
     }
 }

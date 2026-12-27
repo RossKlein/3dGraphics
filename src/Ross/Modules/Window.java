@@ -32,6 +32,9 @@ public class Window {
     private int resizable;
     private long fullscreen;
     private int vSync;
+    private final boolean opensMaximized;
+    /** Asked for by {@link #setMaximized} and not done yet, or null. */
+    private Boolean wantedMaximized;
 
     public Window(JobModule taskModule, UserSettings settings) {
         this.jobModule = taskModule;
@@ -44,6 +47,7 @@ public class Window {
         resizable = GLFW_TRUE;
         fullscreen = 0;
         vSync = settings.vsync() ? GLFW_TRUE : GLFW.GLFW_FALSE;
+        opensMaximized = settings.maximized();
         taskModule.setWindow(this);
     }
 
@@ -149,7 +153,21 @@ public class Window {
         }
         if (windowId != 0) {
             GLFW.glfwSwapInterval(this.vSync);
+            tellProfiler();
         }
+    }
+
+    private void tellProfiler() {
+        GLFWVidMode screen = GLFW.glfwGetVideoMode(GLFW.glfwGetPrimaryMonitor());
+        Profiler.setScreen(getvSync() && screen != null ? 1000.0 / screen.refreshRate() : 0);
+    }
+
+    /**
+     * Maximizes the window, or gives it back the size it had. Done after the frame, because the frame's pictures are
+     * made anew in the new size. GL thread only.
+     */
+    public void setMaximized(boolean maximized) {
+        wantedMaximized = maximized;
     }
 
 
@@ -187,6 +205,9 @@ public class Window {
         glfwWindowHint(GLFW.GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
 
 
+        // The hint keeps w and h as the size to go back to.
+        glfwWindowHint(GLFW.GLFW_MAXIMIZED, opensMaximized ? GLFW_TRUE : GLFW.GLFW_FALSE);
+
         if( x == -1&&y == -1) {
             GLFWVidMode vidMode = GLFW.glfwGetVideoMode( GLFW.glfwGetPrimaryMonitor());
             this.x = (vidMode.width() - w) / 2;
@@ -195,17 +216,26 @@ public class Window {
 
 
 
+        glfwWindowHint(GLFW.GLFW_POSITION_X, x);
+        glfwWindowHint(GLFW.GLFW_POSITION_Y, y);
+
         windowId = GLFW.glfwCreateWindow(w, h, title, fullscreen, sharedWindow);
 
         if(windowId == 0){
             throw new IllegalStateException( "failed to create display");
         }
 
-        GLFW.glfwSetWindowPos(windowId, x, y);
+        // Not the size asked for if the window is maximized.
+        int[] width = new int[1], height = new int[1];
+        GLFW.glfwGetFramebufferSize(windowId, width, height);
+        if (width[0] > 0 && height[0] > 0) {
+            w = width[0];
+            h = height[0];
+        }
+
         GLFW.glfwMakeContextCurrent(windowId);
         GLFW.glfwSwapInterval(vSync);
-        GLFWVidMode screen = GLFW.glfwGetVideoMode(GLFW.glfwGetPrimaryMonitor());
-        Profiler.setScreen(getvSync() && screen != null ? 1000.0 / screen.refreshRate() : 0);
+        tellProfiler();
         GL.createCapabilities();
 
         Callback debugProc = GLUtil.setupDebugMessageCallback();
@@ -256,6 +286,10 @@ public class Window {
 
     public void update() {
         try (Profiler.Scope s = Profiler.scope("window events")) {
+            if (wantedMaximized != null) {
+                if (wantedMaximized) GLFW.glfwMaximizeWindow(windowId); else GLFW.glfwRestoreWindow(windowId);
+                wantedMaximized = null;
+            }
             GLFW.glfwPollEvents();
         }
         // Where the drawing thread is held when the card is behind, or until the screen takes the picture with v-sync.

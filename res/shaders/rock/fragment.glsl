@@ -9,9 +9,13 @@
 #endif
 #ifdef GROUND
 #include "common/stone.glsl"
+#include "common/bare.glsl"
 #include "common/landscape.glsl"
 #include "common/ground.glsl"
 #include "common/soil.glsl"
+#include "grass/noise.glsl"
+#include "grass/crest.glsl"
+#include "grass/cover.glsl"
 #endif
 
 // Defines supplied by RockShader:
@@ -167,7 +171,10 @@ void main() {
             place = soilPlace(under.ring,
                                         (vRelPos.xz - uRings[under.ring].xy) / uRings[under.ring].z + float(NV / 2),
                                         vRelPos.y + uCameraPos.y, dpdx.xz, dpdy.xz);
+            lushHere   = ground.lush;
+            awayHere   = length(vRelPos);
             soil       = soilAt(place, ground.normal, ground.damp, footprint);
+            grassOver(soil, place, ground.normal, vRelPos, footprint);
             soilColour = soil.colour;
             // Bare rock has no soil to leave on a ledge.
             amount *= 1.0 - smoothstep(0.5, 0.9, ground.colour.a);
@@ -216,11 +223,11 @@ void main() {
 #endif
     // ---- Atmospheric haze -----------------------------------------------
     float haze   = 1.0 - exp(-max(0.0, vDepth - uHazeStart) * uHazeDensity);
-    vec3  result = mix(lit, horizonColor(uTimeOfDay), clamp(haze, 0.0, 1.0));
+    vec3  result = mix(lit, horizonColor(uTimeOfDay, vRelPos), clamp(haze, 0.0, 1.0));
 
 #ifdef FADING
     // Only in the program of the rocks that need it: a discard keeps the GPU from skipping hidden pixels early.
     if (!ditheredIn(vShare, gl_FragCoord.xy)) discard;
 #endif
-    outColor = vec4(result, 1.0);
+    outColor = vec4(result, hideableLight(haze));
 }

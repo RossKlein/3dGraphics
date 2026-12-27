@@ -1,5 +1,7 @@
 package Ross.Modules.view;
 
+import Ross.Modules.config.LiveSettings;
+import Ross.Modules.config.UserSettings;
 import Ross.Modules.input.InputState;
 import Ross.Modules.math.Quaternion;
 import Ross.Modules.math.Vec3f;
@@ -7,7 +9,8 @@ import org.lwjgl.glfw.GLFW;
 
 /**
  * Flies freely in any direction. The mouse turns, W/S move forward and back, A/D left and right, Q/E up and down,
- * all relative to where the camera looks, and the wheel zooms. Holding [ slows down and ] speeds up.
+ * all relative to where the camera looks, and the wheel zooms. Holding [ slows down and ] speeds up. A speed or field of
+ * view chosen in the settings menu takes over from what the brackets and the wheel made of it.
  */
 public final class FreeFly implements MovementController {
 
@@ -25,26 +28,46 @@ public final class FreeFly implements MovementController {
     private static final Vec3f LEFT    = new Vec3f(-1, 0, 0);
     private static final Vec3f UP      = new Vec3f(0, 1, 0);
 
+    private final float        usualSpeed;
+    private final LiveSettings settings;
+
+    /** The settings that have been taken over. Used by the update thread only. */
+    private UserSettings followed;
+
     /** Written by the update thread only. */
     private volatile float speed;
-    private final float mouseSensitivity;
 
-    /**
-     * @param speed            at the start, in world units per second
-     * @param mouseSensitivity degrees turned per pixel of mouse movement
-     */
-    public FreeFly(float speed, float mouseSensitivity) {
-        this.speed            = speed;
-        this.mouseSensitivity = mouseSensitivity;
+    /** @param usualSpeed of this world in world units per second, for a player who has not changed the flying speed */
+    public FreeFly(float usualSpeed, LiveSettings settings) {
+        this.usualSpeed = usualSpeed;
+        this.settings   = settings;
+        this.followed   = settings.now();
+        this.speed      = chosenSpeed(followed);
     }
 
     @Override
     public Camera move(Camera camera, InputState input, double seconds) {
+        UserSettings now = settings.now();
+        float fov = camera.fov();
+        if (now != followed) {
+            if (now.flySpeed() != followed.flySpeed()) speed = chosenSpeed(now);
+            if (now.fov() != followed.fov()) fov = now.fov();
+            followed = now;
+        }
+
         changeSpeed(input, seconds);
-        Quaternion rotation = MouseLook.turn(camera.rotation(), input, mouseSensitivity);
+        Quaternion rotation = MouseLook.turn(camera.rotation(), input, now.mouseSensitivity());
         Vec3f position = fly(camera.position(), rotation, input, (float) (speed * seconds));
-        float fov = Math.max(MIN_FOV, Math.min(MAX_FOV, camera.fov() - FOV_PER_SCROLL_STEP * input.scroll()));
+        fov = Math.max(MIN_FOV, Math.min(MAX_FOV, fov - FOV_PER_SCROLL_STEP * input.scroll()));
         return new Camera(position, rotation, fov);
+    }
+
+    private float chosenSpeed(UserSettings chosen) {
+        return within(usualSpeed * chosen.flySpeed() / UserSettings.DEFAULT.flySpeed());
+    }
+
+    private static float within(float speed) {
+        return Math.max(MIN_SPEED, Math.min(MAX_SPEED, speed));
     }
 
     @Override public float speed() { return speed; }
@@ -53,8 +76,7 @@ public final class FreeFly implements MovementController {
         int change = (input.isKeyDown(GLFW.GLFW_KEY_RIGHT_BRACKET) ? 1 : 0)
                    - (input.isKeyDown(GLFW.GLFW_KEY_LEFT_BRACKET) ? 1 : 0);
         if (change == 0) return;
-        float wanted = (float) (speed * Math.pow(2, change * seconds / DOUBLING));
-        speed = Math.max(MIN_SPEED, Math.min(MAX_SPEED, wanted));
+        speed = within((float) (speed * Math.pow(2, change * seconds / DOUBLING)));
     }
 
     private static Vec3f fly(Vec3f position, Quaternion rotation, InputState input, float distance) {

@@ -18,7 +18,8 @@ public enum RenderStage {
 
     /**
      * What is seen through, such as water. No depth test or write: a feature compares with the depth of the solid world
-     * itself, from {@link RenderFrame#depthTexture}, because it needs to know how far behind that is.
+     * itself, from {@link RenderFrame#depthTexture}, because it needs to know how far behind that is. One whose own parts hide each
+     * other, such as waves, may turn both on for itself.
      *
      * <p>A fragment shader writes two colours: {@code layout(location = 0, index = 0)} is the light added, and
      * {@code layout(location = 0, index = 1)} is how much of what is behind still shows, per channel. One alpha could

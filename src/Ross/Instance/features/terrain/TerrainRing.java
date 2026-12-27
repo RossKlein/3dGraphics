@@ -2,6 +2,7 @@ package Ross.Instance.features.terrain;
 
 import Ross.Modules.world.World;
 import Ross.Modules.world.terrain.stream.TerrainStore;
+import Ross.Modules.world.terrain.surface.Surface;
 import Ross.Modules.world.terrain.tile.TerrainTile;
 import Ross.Modules.world.terrain.tile.TileKey;
 import org.lwjgl.opengl.*;
@@ -10,6 +11,7 @@ import org.lwjgl.system.MemoryUtil;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Set;
@@ -65,14 +67,35 @@ final class TerrainRing {
     private int centerStepX, centerStepZ;
     private boolean filled;
 
+    /** Texels along each side of the squares that water is drawn in, and how many of those there are along a side. */
+    static final int WATER_SQUARE = 16, WATER_SQUARES = NV / WATER_SQUARE;
+    /** Whether there is water at or near each texel, and in how many of each square's there is. */
+    private final boolean[] wet      = new boolean[NV * NV];
+    private final int[]     wetCount = new int[WATER_SQUARES * WATER_SQUARES];
+
+    /** Metres to either side of the shore, and above and below the sea, that waves may wash over; and how many such texels each of the same squares has. */
+    private static final float COAST_WIDE = 70, COAST_HIGH = 7, COAST_LOW = -5;
+    private final boolean[] coast      = new boolean[NV * NV];
+    private final int[]     coastCount = new int[WATER_SQUARES * WATER_SQUARES];
+
+    /** The kind of ground at each texel, or below zero; how many of each kind there are in each of the same squares; and a bit for each there is. */
+    private static final int KINDS = 32;
+    private final byte[] kind      = new byte[NV * NV];
+    private final int[]  kindCount = new int[KINDS * WATER_SQUARES * WATER_SQUARES];
+    private final int[]  kinds     = new int[WATER_SQUARES * WATER_SQUARES];
+
     /** Tiles the window shows a stand-in for. */
     private final Set<TileKey> waiting = new HashSet<>();
 
     // ---- Reusable upload buffers ------------------------------------------
 
+    private static final float[] DRY = {Surface.NO_WATER, 0, 0}, NO_SWELL = {-2600, 0, 0};
+
     /** Each holds one tile, the most that is uploaded at once. */
     private FloatBuffer heightBuf;
     private IntBuffer   colourBuf;
+    private FloatBuffer waterBuf;
+    private FloatBuffer swellBuf;
 
     // -----------------------------------------------------------------------
 
@@ -80,6 +103,7 @@ final class TerrainRing {
         this.lod    = lod;
         this.ground = ground;
         this.step   = World.LOD_STEP[lod];
+        Arrays.fill(kind, (byte) -1);
     }
 
     // ---- GL lifecycle -----------------------------------------------------
@@ -134,8 +158,10 @@ final class TerrainRing {
 
         GL30.glBindVertexArray(0);
 
-        heightBuf = MemoryUtil.memAllocFloat(3 * TileKey.SAMPLES * TileKey.SAMPLES);
+        heightBuf = MemoryUtil.memAllocFloat(4 * TileKey.SAMPLES * TileKey.SAMPLES);
         colourBuf = MemoryUtil.memAllocInt(TileKey.SAMPLES * TileKey.SAMPLES);
+        waterBuf  = MemoryUtil.memAllocFloat(3 * TileKey.SAMPLES * TileKey.SAMPLES);
+        swellBuf  = MemoryUtil.memAllocFloat(3 * TileKey.SAMPLES * TileKey.SAMPLES);
     }
 
     /** Free all GL resources. Must be on the GL thread. */
@@ -144,6 +170,8 @@ final class TerrainRing {
         GL15.glDeleteBuffers(eboId);
         MemoryUtil.memFree(heightBuf);
         MemoryUtil.memFree(colourBuf);
+        MemoryUtil.memFree(waterBuf);
+        MemoryUtil.memFree(swellBuf);
     }
 
     // ---- Texture fill -----------------------------------------------------
@@ -227,37 +255,127 @@ final class TerrainRing {
     private void write(TerrainTile source, int coarser, int x0, int z0, int x1, int z1) {
         heightBuf.clear();
         colourBuf.clear();
+        waterBuf.clear();
+        swellBuf.clear();
+        float[] water = source == null ? null : source.water(), swell = source == null ? null : source.swell();
         for (int sz = z0; sz < z1; sz++) {
             for (int sx = x0; sx < x1; sx++) {
                 float height = 0f;
                 int   colour = 0;
                 float damp   = 0f;
                 float shore  = 0f;
+                float lush   = 1f;
                 if (source != null) {
                     int i = ((sz >> coarser) - source.key().firstStepZ()) * TileKey.SAMPLES
                             + (sx >> coarser) - source.key().firstStepX();
                     height = source.heights()[i];
                     colour = source.colours()[i];
                     damp   = (source.damp()[i] & 0xFF) / 255f;
-                    shore  = source.shore()[i] & 0xFF;
+                    shore  = source.shore()[i] / Surface.SHORE_STEPS;
+                    lush   = (source.lush()[i] & 0xFF) / 255f;
+                    if (swell != null) swellBuf.put(swell[3 * i]).put(swell[3 * i + 1]).put(swell[3 * i + 2]);
+                    if (water != null) waterBuf.put(water[3 * i]).put(water[3 * i + 1]).put(water[3 * i + 2]);
                 }
-                heightBuf.put(height).put(damp).put(shore);
+                boolean near = water != null && waterBuf.get(waterBuf.position() - 3) > Surface.NO_WATER;
+                int     tx   = sx & (NV - 1), tz = sz & (NV - 1);
+                if (wet[tz * NV + tx] != near) {
+                    wet[tz * NV + tx] = near;
+                    wetCount[tz / WATER_SQUARE * WATER_SQUARES + tx / WATER_SQUARE] += near ? 1 : -1;
+                }
+                boolean washed = swell != null && Math.abs(shore) < COAST_WIDE && height < COAST_HIGH && height > COAST_LOW;
+                if (coast[tz * NV + tx] != washed) {
+                    coast[tz * NV + tx] = washed;
+                    coastCount[tz / WATER_SQUARE * WATER_SQUARES + tx / WATER_SQUARE] += washed ? 1 : -1;
+                }
+                count(tz * NV + tx, tz / WATER_SQUARE * WATER_SQUARES + tx / WATER_SQUARE, (byte) colour);
+                heightBuf.put(height).put(damp).put(shore).put(lush);
                 colourBuf.put(colour);
             }
         }
         heightBuf.flip();
         colourBuf.flip();
+        waterBuf.flip();
+        swellBuf.flip();
 
         int tx = x0 & (NV - 1);
         int tz = z0 & (NV - 1);
         GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, ground.heightTex());
         GL12.glTexSubImage3D(GL30.GL_TEXTURE_2D_ARRAY, 0, tx, tz, lod, x1 - x0, z1 - z0, 1,
-                GL11.GL_RGB, GL11.GL_FLOAT, heightBuf);
+                GL11.GL_RGBA, GL11.GL_FLOAT, heightBuf);
         GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, ground.colourTex());
         GL12.glTexSubImage3D(GL30.GL_TEXTURE_2D_ARRAY, 0, tx, tz, lod, x1 - x0, z1 - z0, 1,
                 GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, colourBuf);
+        if (water != null) {
+            GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, ground.waterTex());
+            GL12.glTexSubImage3D(GL30.GL_TEXTURE_2D_ARRAY, 0, tx, tz, lod, x1 - x0, z1 - z0, 1,
+                    GL11.GL_RGB, GL11.GL_FLOAT, waterBuf);
+        } else {
+            GL44.glClearTexSubImage(ground.waterTex(), 0, tx, tz, lod, x1 - x0, z1 - z0, 1, GL11.GL_RGB, GL11.GL_FLOAT, DRY);
+        }
+        if (swell != null) {
+            GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, ground.swellTex());
+            GL12.glTexSubImage3D(GL30.GL_TEXTURE_2D_ARRAY, 0, tx, tz, lod, x1 - x0, z1 - z0, 1,
+                    GL11.GL_RGB, GL11.GL_FLOAT, swellBuf);
+        } else {
+            GL44.glClearTexSubImage(ground.swellTex(), 0, tx, tz, lod, x1 - x0, z1 - z0, 1, GL11.GL_RGB, GL11.GL_FLOAT, NO_SWELL);
+        }
         GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, 0);
     }
+
+    /** Notes which kind of ground a texel has now. */
+    private void count(int texel, int square, byte now) {
+        byte before = kind[texel];
+        if (before == now) return;
+        kind[texel] = now;
+        if (before >= 0 && --kindCount[KINDS * square + before] == 0) kinds[square] &= ~(1 << before);
+        if (kindCount[KINDS * square + now]++ == 0) kinds[square] |= 1 << now;
+    }
+
+    /** Of every square that a rectangle touches, in metres of the world, all kinds of ground in it: a bit for each. */
+    int kinds(float minX, float minZ, float maxX, float maxZ) {
+        int found = 0;
+        for (int z = square(minZ); z <= square(maxZ); z++) {
+            for (int x = square(minX); x <= square(maxX); x++) {
+                found |= kinds[(z & WATER_SQUARES - 1) * WATER_SQUARES + (x & WATER_SQUARES - 1)];
+            }
+        }
+        return found;
+    }
+
+    /** Whether there is water in any square that a rectangle touches. */
+    boolean wet(float minX, float minZ, float maxX, float maxZ) {
+        for (int z = square(minZ); z <= square(maxZ); z++) {
+            for (int x = square(minX); x <= square(maxX); x++) if (wetIn(x, z) > 0) return true;
+        }
+        return false;
+    }
+
+    private int square(float metres) { return (int) Math.floor(metres / (step * WATER_SQUARE)); }
+
+    /** Adds, for each square of the window with water in it, the world step of its first corner and the level. */
+    int waterSquares(int[] into, int count) { return squares(wetCount, into, count); }
+
+    /** The same for each with ground that waves may wash over. */
+    int coastSquares(int[] into, int count) { return squares(coastCount, into, count); }
+
+    private int squares(int[] counts, int[] into, int count) {
+        int x0 = Math.floorDiv(originStepX(), WATER_SQUARE), z0 = Math.floorDiv(originStepZ(), WATER_SQUARE);
+        // one more than there are: the window seldom begins with a square
+        for (int z = z0; z <= z0 + WATER_SQUARES; z++) {
+            for (int x = x0; x <= x0 + WATER_SQUARES; x++) {
+                // the far corners belong to the next ones
+                if (in(counts, x, z) + in(counts, x + 1, z) + in(counts, x, z + 1) + in(counts, x + 1, z + 1) == 0) continue;
+                into[count++] = x * WATER_SQUARE;
+                into[count++] = z * WATER_SQUARE;
+                into[count++] = lod;
+            }
+        }
+        return count;
+    }
+
+    private int wetIn(int x, int z) { return in(wetCount, x, z); }
+
+    private static int in(int[] counts, int x, int z) { return counts[(z & WATER_SQUARES - 1) * WATER_SQUARES + (x & WATER_SQUARES - 1)]; }
 
     // ---- Render -----------------------------------------------------------
 

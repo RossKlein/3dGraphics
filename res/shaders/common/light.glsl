@@ -27,18 +27,33 @@ const float NIGHT_SKY    = 0.3;
 // Of the light the ground throws back, what still reaches a point that the sun does not: the ground round a shadow is
 // mostly in it too.
 const float GROUND_LIGHT_SHADED = 0.3;
+// Of the sky's light by day, what reaches a point that the sun does not, cast in shadow or turned from it: whatever is
+// in the way hides a part of the sky as well.  Less makes all shadows darker.
+const float SKY_SHADED = 0.62;
 
 // The share of the direct sunlight that the shadow map lets through to the pixel being shaded.  Set once by whoever
 // looks it up, before anything is lit, so that every kind of surface at that pixel is in the same shadow.
 float sunReach = 1.0;
 
+// Of the light that sunAndSky last gave, the share that came from the sky and the ground around, and not from the sun.
+float shareFromAround = 1.0;
+
+// What a surface writes as the alpha of the picture: the share of its light that things close by can keep off, see occlusion/lay.glsl.
+// That of the sun is left to the shadow map, and haze lies in front of them.
+float hideableLight(float haze) { return shareFromAround * (1.0 - clamp(haze, 0.0, 1.0)); }
+
+// How much of the sun there is, by its height: none once its shadows go, which ShadowMap fades out below SUN_GONE.  Were
+// there any left by then, it would shine through hills and forests.
+const float SUN_GONE = 0.02, SUN_WHOLE = 0.10;    // sines of its height
+float sunUp() { return smoothstep(SUN_GONE, SUN_WHOLE, uSunDir.y); }
+
 // The light on a surface, encoded, to be multiplied with its colour.  n is its unit normal and lit the share of the
 // direct sunlight that reaches it, 1 unless something stands in the way.
 vec3 sunAndSky(vec3 n, float lit) {
     lit *= sunReach;
-    // The sky goes dim at night, and a sun below the horizon lights nothing.
+    // The sky goes dim at night, later than the sun.
     float day = mix(NIGHT_SKY, 1.0, smoothstep(-0.2, 0.25, uSunDir.y));
-    float up  = smoothstep(-0.1, 0.05, uSunDir.y);
+    float up  = sunUp();
     // Warmer the lower the sun is, against the blue of the sky.
     vec3  warm = mix(SUN_HIGH, SUN_LOW, 1.0 - smoothstep(0.0, 0.5, uSunDir.y));
 
@@ -48,7 +63,11 @@ vec3 sunAndSky(vec3 n, float lit) {
     float direct  = facing > SUN_WRAP ? facing : pow(max(facing + SUN_WRAP, 0.0), 2.0) / (4.0 * SUN_WRAP);
 
     vec3 sky  = SKY_LIGHT * ((SKY_LEVEL + SKY_UP * n.y + SKY_SUNWARD * dot(n.xz, sunward)) * day);
+    // Smooth across the edge to the sun, where the shadow map is not to be trusted.
+    sky *= 1.0 - (1.0 - SKY_SHADED) * up * (1.0 - lit * smoothstep(-SUN_WRAP, SUN_WRAP, facing));
     vec3 sun  = warm * (SUN_STRENGTH * direct * up * lit);
     vec3 back = GROUND_LIGHT * ((1.0 - 0.5 * n.y) * up * day * mix(GROUND_LIGHT_SHADED, 1.0, lit));
+    const vec3 BRIGHT = vec3(0.30, 0.59, 0.11);
+    shareFromAround = dot(sky + back, BRIGHT) / max(dot(sky + sun + back, BRIGHT), 1e-5);
     return pow(sky + sun + back, vec3(LIGHT_ENCODE));
 }

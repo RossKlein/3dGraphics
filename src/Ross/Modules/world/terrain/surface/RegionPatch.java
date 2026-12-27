@@ -1,9 +1,11 @@
 package Ross.Modules.world.terrain.surface;
 
 import Ross.Modules.world.terrain.region.Biome;
+import Ross.Modules.world.terrain.region.DepthPass;
 import Ross.Modules.world.terrain.region.Region;
 import Ross.Modules.world.terrain.region.RegionCoord;
 import Ross.Modules.world.terrain.region.Regions;
+import Ross.Modules.world.terrain.region.Waters;
 
 /**
  * The region cells under one fill, copied out of the regions so that a point need not know which one it is in. Ask
@@ -24,11 +26,24 @@ final class RegionPatch {
     private final int width, depthCells;
 
     private final float[] shore;
+    private final float[] swell;
+    private final float[] open;
+    private final float[] rough;
     private final float[] coastCliff;
     private final float[] depth;
+    /** 1 for a cell where corals grow, else 0. */
+    private final float[] coral;
     private final float[] damp;
+    /** 1 for a cell of sand, or of coast grass that is on no sea cliff, else 0. */
+    private final float[] sandy;
+    /** 1 for a cell of gravel, else 0. */
+    private final float[] shingle;
     private final byte[] biome;
     private final byte[] flags;
+
+    /** The regions under the patch, which hold its water, and the first of those. */
+    private final Region[] here;
+    private final int waterX, waterZ, waterColumns;
 
     // ---- The point last moved to ------------------------------------------
     private int corner;
@@ -43,12 +58,52 @@ final class RegionPatch {
 
         int cells = Math.multiplyExact(width, depthCells);
         shore = new float[cells];
+        swell = new float[cells];
+        open = new float[cells];
+        rough = new float[cells];
         coastCliff = new float[cells];
         depth = new float[cells];
+        coral = new float[cells];
         damp = new float[cells];
+        sandy = new float[cells];
+        shingle = new float[cells];
         biome = new byte[cells];
         flags = new byte[cells];
         copy(regions);
+
+        RegionCoord from = RegionCoord.at(minX, minZ), to = RegionCoord.at(maxX, maxZ);
+        waterX = from.x();
+        waterZ = from.z();
+        waterColumns = to.x() - from.x() + 1;
+        here = new Region[waterColumns * (to.z() - from.z() + 1)];
+        for (int i = 0; i < here.length; i++) {
+            here[i] = regions.at(new RegionCoord(waterX + i % waterColumns, waterZ + i / waterColumns));
+        }
+    }
+
+    private Region region(double x, double z) {
+        RegionCoord in = RegionCoord.at(x, z);
+        return here[(in.z() - waterZ) * waterColumns + in.x() - waterX];
+    }
+
+    private Waters waters(double x, double z) { return region(x, z).waters(); }
+
+    private Waters rivers(double x, double z) { return region(x, z).rivers(); }
+    /** Metres from streams and ponds up to which {@link #water} knows of them. */
+    double streamReach() { return Waters.BANK; }
+
+    /** The stream or pond around a position. */
+    void water(double x, double z, Waters.At out) { waters(x, z).at(x, z, out); }
+
+    /** The river or lake around a position, and the delta. */
+    void river(double x, double z, Waters.At out) { rivers(x, z).at(x, z, out); }
+
+    void arm(double x, double z, double spacing, Waters.At out) { rivers(x, z).arm(x, z, spacing, out); }
+
+    void fan(double x, double z, double stray, Waters.Fan out) { rivers(x, z).fan(x, z, stray, out); }
+
+    double waterWithin(double x, double z, double most) {
+        return Math.min(waters(x, z).distance(x, z, most), rivers(x, z).distance(x, z, most));
     }
 
     private void copy(Regions regions) {
@@ -75,12 +130,20 @@ final class RegionPatch {
                 int i = z * width + x;
                 float signed = region.shoreDistance(cx, cz);
                 shore[i] = signed > 0 ? signed - SHORE_SHIFT : signed + SHORE_SHIFT;
+                float way = region.swellDistance(cx, cz);
+                swell[i] = way > 0 ? way - SHORE_SHIFT : way + SHORE_SHIFT;
+                open[i] = region.open(cx, cz);
+                rough[i] = region.rough(cx, cz);
                 coastCliff[i] = region.coastCliff(cx, cz);
-                depth[i] = region.depth(cx, cz);
+                depth[i] = signed > 0 ? DepthPass.AT_SHORE : region.depth(cx, cz);
+                coral[i] = (region.flags(cx, cz) & Region.CORAL) != 0 ? 1 : 0;
                 // At the shore the two are the same, so that the value has no step there
                 damp[i] = signed > 0 ? region.wetness(cx, cz) : region.humidity(cx, cz) + 0.05f;
+                shingle[i] = (region.flags(cx, cz) & Region.SHINGLE) != 0 ? 1 : 0;
                 biome[i] = (byte) region.biome(cx, cz).ordinal();
                 flags[i] = (byte) region.flags(cx, cz);
+                Biome what = region.biome(cx, cz);
+                sandy[i] = what == Biome.SAND || what == Biome.COAST_GRASS && (region.flags(cx, cz) & Region.SEA_CLIFF) == 0 ? 1 : 0;
             }
         }
     }
@@ -99,6 +162,15 @@ final class RegionPatch {
     double shore() {
         return smooth(shore);
     }
+
+    /** Metres to the land that waves run towards: positive on it, negative elsewhere. */
+    double swell() { return smooth(swell); }
+
+    /** 0 to 1: how much open water they come over. */
+    double open() { return smooth(open); }
+
+    /** 0 to 1: how much rougher the high land around makes the sea. */
+    double rough() { return smooth(rough); }
 
     /** The way from land to water, in 256ths of a turn from x to z. */
     int seaward() {
@@ -122,6 +194,16 @@ final class RegionPatch {
         return smooth(coastCliff);
     }
 
+    /** 0 to 1: how much of what is around is sand, or low coast behind it. */
+    double sandy() {
+        return smooth(sandy);
+    }
+
+    /** 0 to 1: how much of what is around is a beach of gravel or the sea floor before one. */
+    double shingle() {
+        return smooth(shingle);
+    }
+
     /** How damp the climate is: {@link Region#wetness} on land, {@link Region#humidity} carried on over water. */
     double damp() {
         return (damp[corner] * (1 - fx) + damp[corner + 1] * fx) * (1 - fz)
@@ -129,8 +211,8 @@ final class RegionPatch {
     }
 
     /**
-     * A cubic spline over the 4x4 cells around the point. Cliffs stand by these values, and blending only the nearest
-     * cells would leave a fold in their faces along every cell border.
+     * A cubic spline over the 4x4 cells around the point. Cliffs and the sea bed stand by these values, and blending only the
+     * nearest cells would leave a fold in them along every cell border.
      */
     private double smooth(float[] values) {
         double x0 = (1 - fx) * (1 - fx) * (1 - fx), x3 = fx * fx * fx;
@@ -146,31 +228,11 @@ final class RegionPatch {
         return sum / 36;
     }
 
-    /** Water depth in metres blended over the water cells only, since land cells have none. */
-    double depth() {
-        double a = share(corner, (1 - fx) * (1 - fz));
-        double b = share(corner + 1, fx * (1 - fz));
-        double c = share(corner + width, (1 - fx) * fz);
-        double d = share(corner + width + 1, fx * fz);
-        double total = a + b + c + d;
-        if (total <= 1e-6) return 0;
-        return (a * depth[corner] + b * depth[corner + 1]
-                + c * depth[corner + width] + d * depth[corner + width + 1]) / total;
-    }
+    /** Water depth in metres, on without a fold from cell to cell. */
+    double depth() { return smooth(depth); }
 
     /** 0 to 1: how much of what is around has coral. */
-    double coral() {
-        return weight(corner, (1 - fx) * (1 - fz)) + weight(corner + 1, fx * (1 - fz))
-                + weight(corner + width, (1 - fx) * fz) + weight(corner + width + 1, fx * fz);
-    }
-
-    private double weight(int i, double weight) {
-        return (flags[i] & Region.CORAL) != 0 ? weight : 0;
-    }
-
-    private double share(int i, double weight) {
-        return shore[i] > 0 ? 0 : weight;
-    }
+    double coral() { return smooth(coral); }
 
     // ---- Nearest cell -----------------------------------------------------
 

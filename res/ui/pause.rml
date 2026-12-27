@@ -2,47 +2,8 @@
 <head>
     <title>Paused</title>
     <link type="text/rcss" href="/res/ui/style.rcss"/>
+    <link type="text/rcss" href="/res/ui/menu.rcss"/>
     <style>
-        #overlay {
-            position: absolute;
-            top: 0; left: 0; right: 0; bottom: 0;
-            background-color: #000000a6;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-        }
-
-        h1 {
-            font-size: 32dp;
-            margin-bottom: 20dp;
-            color: #eeeeee;
-        }
-
-        #overlay .title {
-            margin-top: 20dp;
-        }
-
-        .button {
-            cursor: pointer;
-            width: 240dp;
-            box-sizing: border-box;
-            padding: 0 16dp;
-            height: 40dp;
-            line-height: 40dp;
-            margin-bottom: 8dp;
-            border: 1dp #ffffff1f;
-            border-radius: 6dp;
-            background-color: #0000008c;
-            font-size: 16dp;
-            text-align: center;
-        }
-
-        .button:hover {
-            border-color: #ffffff73;
-            background-color: #464646d9;
-        }
-
         #resume-btn {
             background-color: #3a7a3a;
         }
@@ -82,17 +43,13 @@
         #quit-btn:hover {
             background-color: #7a3a3a;
         }
-
-        .hint {
-            margin-top: 10dp;
-            color: #aaaaaa;
-        }
     </style>
 </head>
 <body data-model="hud">
     <div id="overlay">
         <h1>Paused</h1>
         <div id="resume-btn" class="button">Resume</div>
+        <div id="settings-btn" class="button">Settings</div>
 
         <p class="title">WORLDS</p>
         <!-- world-buttons -->

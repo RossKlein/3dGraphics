@@ -7,12 +7,14 @@ import Ross.Modules.ui.RmlUi;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * The document {@code res/ui/pause.rml}: resume, choose a world, or quit. {@link ControlsHud} decides when it is shown.
+ * The document {@code res/ui/pause.rml}: resume, change the {@link SettingsMenu settings}, choose a world, or quit.
+ * {@link ControlsHud} decides when it is shown.
  * Every method runs on the GL thread.
  */
 final class PauseMenu {
 
     private static final String RESUME_ID    = "resume-btn";
+    private static final String SETTINGS_ID  = "settings-btn";
     private static final String QUIT_ID      = "quit-btn";
     private static final String WORLD_PREFIX = "world-";
 
@@ -21,6 +23,11 @@ final class PauseMenu {
     private final RmlUi        rmlUi;
     private final Runnable     resume;
     private final long         document;
+    private final SettingsMenu settings;
+
+    /** Whether the settings are wanted instead of the first page, and whether they are up. */
+    private boolean inSettings;
+    private boolean settingsShown;
 
     private final boolean[] prevMouseButtons = new boolean[8];
 
@@ -36,11 +43,13 @@ final class PauseMenu {
         this.resume = resume;
 
         rmlUi.setEventCallback((elementId, eventType, value) -> clicked(elementId));
+        settings = new SettingsMenu(engine, rmlUi, () -> inSettings = false);
         document = rmlUi.loadDocumentFromMemory(
                 UiTemplate.fill("res/ui/pause.rml", "<!-- world-buttons -->", worldButtons()));
         if (document == 0) return;
 
         rmlUi.addEventListener(document, RESUME_ID, "click");
+        rmlUi.addEventListener(document, SETTINGS_ID, "click");
         rmlUi.addEventListener(document, QUIT_ID, "click");
         for (WorldKeys.Entry entry : WorldKeys.WORLDS) {
             rmlUi.addEventListener(document, WORLD_PREFIX + entry.id(), "click");
@@ -63,12 +72,16 @@ final class PauseMenu {
         return rml.toString();
     }
 
+    /** Always opens on the first page. */
     void show() {
+        inSettings    = false;
+        settingsShown = false;
         if (document != 0) rmlUi.showDocument(document);
         syncMouseButtons();
     }
 
     void hide() {
+        settings.hide();
         if (document != 0) rmlUi.hideDocument(document);
         syncMouseButtons();
     }
@@ -89,6 +102,19 @@ final class PauseMenu {
                 prevMouseButtons[b] = down;
             }
         }
+        // Not in the click itself, which RmlUi is still working through.
+        if (inSettings != settingsShown) turnPage();
+    }
+
+    private void turnPage() {
+        settingsShown = inSettings;
+        if (inSettings) {
+            if (document != 0) rmlUi.hideDocument(document);
+            settings.show();
+        } else {
+            settings.hide();
+            if (document != 0) rmlUi.showDocument(document);
+        }
     }
 
     /** So that a button already held when the menu opens or closes does not count as a press or release. */
@@ -101,6 +127,8 @@ final class PauseMenu {
     private void clicked(String elementId) {
         if (RESUME_ID.equals(elementId)) {
             resume.run();
+        } else if (SETTINGS_ID.equals(elementId)) {
+            inSettings = true;
         } else if (QUIT_ID.equals(elementId)) {
             // The same as the window's close button: the render loop sees the flag after this frame.
             GLFW.glfwSetWindowShouldClose(engine.window.getWindowId(), true);
@@ -109,6 +137,8 @@ final class PauseMenu {
             if (entry == null) return;
             scenes.request(entry.world().get());
             resume.run();
+        } else {
+            settings.clicked(elementId);
         }
     }
 }

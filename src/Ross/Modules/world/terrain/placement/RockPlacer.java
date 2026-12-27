@@ -3,13 +3,17 @@ package Ross.Modules.world.terrain.placement;
 import Ross.Modules.rock.RockCatalog;
 import Ross.Modules.rock.RockKind;
 import Ross.Modules.rock.RockSize;
+import Ross.Modules.scatter.Layer;
+import Ross.Modules.scatter.SquareKey;
 import Ross.Modules.world.terrain.region.Regions;
 import Ross.Modules.world.terrain.surface.Surface;
 import Ross.Modules.world.terrain.surface.SurfaceProbe;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
@@ -19,9 +23,10 @@ import java.util.function.Supplier;
  * the grid gets more spots, one above the other.
  *
  * <p>A rock belongs to the square its middle lies in and is decided from its own spot alone, so squares can be made in
- * any order. The two smallest sizes only lie on shallow slopes. Holds nothing that changes, so any number of threads may use one at once.
+ * any order. The two smallest sizes only lie on shallow slopes. Any number of threads may use one at once. It keeps the
+ * squares made last, as the trees ask about the same ones, see {@link RockCover}.
  */
-public final class RockPlacer {
+public final class RockPlacer implements Scatter {
 
     /** How far beyond a square the ground is looked at, in metres. Regions must be present that far out. */
     public static final double MARGIN = 288;
@@ -37,6 +42,17 @@ public final class RockPlacer {
     /** The most spots that one cell of the grid gets on steep ground. */
     private static final int MOST_SPOTS = 4;
 
+    /** Squares that are kept. */
+    private static final int KEPT = 256;
+
+    /** A square, or null inside while nobody has finished it. */
+    private static final class Kept { RockTile tile; }
+
+    /** Those asked for last. */
+    private final Map<SquareKey, Kept> kept = new LinkedHashMap<>(16, .75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<SquareKey, Kept> eldest) { return size() > KEPT; }
+    };
+
     private final long        seed;
     private final Surface     surface;
     private final RockCatalog catalog;
@@ -49,13 +65,24 @@ public final class RockPlacer {
         this.rules   = rules.toArray(RockRule[]::new);
     }
 
-    /**
-     * @param near      must have every region within {@link #MARGIN} of the square
-     * @param cancelled checked now and then
-     * @return the rocks, or null if cancelled
-     */
-    public RockTile place(RockKey which, Regions near, BooleanSupplier cancelled) {
-        RockSize size = which.size();
+    @Override public String      name()   { return "rocks"; }
+    @Override public List<Layer> layers() { return List.of(RockSize.values()); }
+    @Override public double      margin() { return MARGIN; }
+
+    /** Takes up to a few tens of milliseconds, unless it was asked for lately. */
+    @Override
+    public RockTile place(SquareKey which, Regions near, BooleanSupplier cancelled) {
+        Kept one;
+        synchronized (kept) { one = kept.computeIfAbsent(which, key -> new Kept()); }
+        // whoever else wants the same one meanwhile waits for it
+        synchronized (one) {
+            if (one.tile == null) one.tile = lay(which, near, cancelled);
+            return one.tile;
+        }
+    }
+
+    private RockTile lay(SquareKey which, Regions near, BooleanSupplier cancelled) {
+        RockSize size = (RockSize) which.layer();
         double minX = which.minX(), minZ = which.minZ(), maxX = minX + size.tile, maxZ = minZ + size.tile;
         double span = size.tile + 2 * SAMPLED;
         SurfaceProbe probe = surface.probe(near, minX - SAMPLED, minZ - SAMPLED, maxX + SAMPLED, maxZ + SAMPLED);
@@ -128,9 +155,9 @@ public final class RockPlacer {
     }
 
     /** What a rule lays by cells. False if cancelled. */
-    private static boolean cells(RockKey which, RockRule rule, Spot spot, Survey survey, Packer packer,
+    private static boolean cells(SquareKey which, RockRule rule, Spot spot, Survey survey, Packer packer,
                                  BooleanSupplier cancelled) {
-        RockSize size = which.size();
+        RockSize size = (RockSize) which.layer();
         double spacing = rule.cellSpan(size);
         double minX = which.minX(), minZ = which.minZ(), maxX = minX + size.tile, maxZ = minZ + size.tile;
         List<PlacedRock> found = new ArrayList<>(2);
@@ -168,7 +195,7 @@ public final class RockPlacer {
         /** Rise per metre between two points of the survey from which the ground counts as steep. */
         private static final double STEEP = 0.3;
         /** Metres from the coastline within which, and depth down to which, the coast counts. */
-        private static final double COAST = 60, DEPTH = -10;
+        private static final double COAST = 60, DEPTH = -24;
 
         static Survey of(SurfaceProbe probe, RockSize size, double minX, double minZ, double span,
                          BooleanSupplier cancelled) {
@@ -189,7 +216,10 @@ public final class RockPlacer {
                     }
                     probe.moveTo(x, z);
                     height[k] = (float) probe.height();
+                    if (Math.abs(probe.turn()) > RiverRule.BENDS && probe.water() < block) mark[k] = true;
                     if (Math.abs(probe.shore()) < COAST && height[k] > DEPTH) mark[k] = true;
+                    // what falls off into the deep has no rocks
+                    if (height[k] < DEPTH) continue;
                     if (i > 0 && Math.abs(height[k] - height[k - 1]) > STEEP * block) mark[k] = mark[k - 1] = true;
                     if (j > 0 && Math.abs(height[k] - height[k - width]) > STEEP * block) {
                         mark[k] = mark[k - width] = true;
@@ -221,7 +251,7 @@ public final class RockPlacer {
     /** Collects rocks into the arrays of a {@link RockTile}. */
     private static final class Packer {
 
-        private final RockKey key;
+        private final SquareKey key;
         private short[] kind   = new short[64];
         private float[] place  = new float[64 * RockTile.PLACE];
         private int[]   look   = new int[64 * RockTile.LOOK];
@@ -236,7 +266,7 @@ public final class RockPlacer {
         private int    plates;
 
         /** @param fine makes the ground that plates are laid by */
-        Packer(RockKey key, long seed, Supplier<Ground> fine) {
+        Packer(SquareKey key, long seed, Supplier<Ground> fine) {
             this.key  = key;
             this.seed = seed;
             this.fine = fine;
