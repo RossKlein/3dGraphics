@@ -9,7 +9,7 @@ public final class StoneRecipes {
 
     public static final List<StoneRecipe> ALL = List.of(
             SandstoneRecipes.LAMINAE, SandstoneRecipes.FLAGSTONE, SandstoneRecipes.WARPED,
-            SandstoneRecipes.CROSS, SandstoneRecipes.SPALLED,
+            SandstoneRecipes.CROSS, SandstoneRecipes.SPALLED, SandstoneRecipes.STREAKED,
             LimestoneRecipes.CHALK, LimestoneRecipes.GULLIED, LimestoneRecipes.FLAKED,
             LimestoneRecipes.PITTED, LimestoneRecipes.RAINWORN,
             MassiveRecipes.CRAG,

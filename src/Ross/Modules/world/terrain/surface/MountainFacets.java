@@ -52,6 +52,12 @@ final class MountainFacets {
     /** Slots of the sample cache: enough in a row for a row of points, and rows for the spline and some more. */
     private static final int ACROSS = 128, DOWN = 32;
 
+    /** Metres between the samples of the steepness of the ground around, which reaches about twice as far as that. */
+    private static final double WIDE = 14;
+    /** Rise per metre from which a face counts no steeper there, or one wall would outweigh all the level ground by it. */
+    private static final double WIDE_MOST = 1.2;
+    private static final int WIDE_ACROSS = 64, WIDE_DOWN = 16;
+
     private static final int SUMMITS_SIDE = 32;
 
     private final Corner[] summits = new Corner[SUMMITS_SIDE * SUMMITS_SIDE];
@@ -65,6 +71,8 @@ final class MountainFacets {
 
     private final long[] sampled = new long[ACROSS * DOWN];
     private final double[] heights = new double[ACROSS * DOWN], slopes = new double[ACROSS * DOWN];
+    private final long[] wideKeys = new long[WIDE_ACROSS * WIDE_DOWN];
+    private final double[] wideSlopes = new double[WIDE_ACROSS * WIDE_DOWN];
 
     /** What {@link #moveTo} found: metres above the foot, and the rise per metre of the faces there. */
     double height, steepness;
@@ -86,6 +94,7 @@ final class MountainFacets {
             }
         };
         Arrays.fill(sampled, Long.MIN_VALUE);
+        Arrays.fill(wideKeys, Long.MIN_VALUE);
     }
 
     void moveTo(double x, double z) {
@@ -108,6 +117,32 @@ final class MountainFacets {
         }
         height = sum;
         steepness = steep;
+    }
+
+    /** The mean rise per metre of the faces within some 25 m, the near ones counting most. Leaves what was found alone. */
+    double steepnessAround(double x, double z) {
+        double gx = x / WIDE, gz = z / WIDE;
+        long i = (long) Math.floor(gx), j = (long) Math.floor(gz);
+        double fx = gx - i, fz = gz - j, sum = 0;
+        for (int b = 0; b < 4; b++) {
+            double across = weight(b, fz);
+            for (int a = 0; a < 4; a++) sum += across * weight(a, fx) * wideSlope(i + a - 1, j + b - 1);
+        }
+        return sum;
+    }
+
+    private double wideSlope(long i, long j) {
+        int slot = (int) (i & WIDE_ACROSS - 1) + WIDE_ACROSS * (int) (j & WIDE_DOWN - 1);
+        long key = key(i, j);
+        if (wideKeys[slot] != key) {
+            double keptHeight = height, keptSteepness = steepness;
+            sample(i * WIDE, j * WIDE);
+            wideSlopes[slot] = Math.min(steepness, WIDE_MOST);
+            wideKeys[slot] = key;
+            height = keptHeight;
+            steepness = keptSteepness;
+        }
+        return wideSlopes[slot];
     }
 
     /** The share of sample {@code k} of a cubic spline, {@code t} of the way from sample 1 to sample 2. */

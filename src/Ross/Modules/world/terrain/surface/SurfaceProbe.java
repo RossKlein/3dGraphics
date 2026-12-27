@@ -32,6 +32,12 @@ public final class SurfaceProbe {
     public double turn()  { return point.water.edge == Double.POSITIVE_INFINITY ? 0 : point.water.turn; }
     public double broad() { return point.water.edge == Double.POSITIVE_INFINITY ? 0 : point.water.half; }
 
+    /** 0 to 1: how much such water is the pool of a spring. */
+    public double welling() { return point.water.edge == Double.POSITIVE_INFINITY ? 0 : point.water.welling; }
+
+    /** A spring in a square of the world, whose sides are to be a whole part of a region's, see {@code Waters.spring}. */
+    public boolean spring(double fromX, double fromZ, double side, double[] to) { return point.region.spring(fromX, fromZ, side, to); }
+
     /** The same as far as {@code most} metres, which it is if there is none, and without its small bends. */
     public double water(double most) { return point.region.waterWithin(point.x, point.z, most); }
 
@@ -59,7 +65,7 @@ public final class SurfaceProbe {
     /** 0 to 1: how much of what is around is a beach of gravel or the sea floor before one. */
     public double shingle() { return point.region.shingle(); }
 
-    /** Which of the world's stones the rock is, a slot of {@code WorldStones}. */
+    /** Which of the world's stones the rock is and how white, see {@link StoneMap}. */
     public int stone() { return stones.at(point); }
 
     /** 0 to 1: how much of a mountain this is. */

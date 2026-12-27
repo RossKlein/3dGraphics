@@ -65,7 +65,7 @@ void main() {
     vBand     = 0.0;
     vSoil     = vec4(0.0);
     vTint     = flatTint;
-    // Rocks on show left of the middle are of the dry stone, the others of the humid one.
+    // Rocks on show left of the middle are of the white stone, the others of the red one.
     vDamp     = step(0.0, uCameraPos.x + rockOffset.x);
     // From where it stands, off the round numbers that rows are laid out on.
     ivec2 stands = ivec2(floor((uCameraPos.xz + rockOffset.xz) * 0.5 + 0.317));

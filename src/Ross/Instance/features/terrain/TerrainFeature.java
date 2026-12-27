@@ -44,8 +44,7 @@ public final class TerrainFeature implements SceneFeature {
         this.shared   = shared;
         this.config   = config;
         this.streamer = new TerrainStreamer(pipeline, store);
-        // The ground between the rocks is the same stone as they are.
-        this.renderer = new TerrainRenderer(store, rocks.character().dry(), rocks.character().damp());
+        this.renderer = new TerrainRenderer(store);
     }
 
     /** The rocks this ground is strewn with. */

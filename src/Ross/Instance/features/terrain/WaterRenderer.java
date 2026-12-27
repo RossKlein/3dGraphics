@@ -101,9 +101,13 @@ final class WaterRenderer implements RenderFeature {
         glBindTextureUnit(CURRENT_UNIT, current);
         shader.startShader();
         shader.loadSeconds((float) seconds);
+        // the sea, drawn before, hides it where it stands higher
+        glEnable(GL_DEPTH_TEST);
+        glDepthMask(false);
         glBindVertexArray(vao);
         glDrawElementsInstanced(GL_TRIANGLES, SIDE * SIDE * 6, GL_UNSIGNED_SHORT, 0, count / 3);
         glBindVertexArray(0);
+        glDisable(GL_DEPTH_TEST);
         shader.stopShader();
         glBindTextureUnit(DEPTH_UNIT, 0);
         glBindTextureUnit(WATER_UNIT, 0);

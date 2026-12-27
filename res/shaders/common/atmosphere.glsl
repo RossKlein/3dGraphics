@@ -17,8 +17,61 @@ vec3 skyFactors(float tod) {
     return vec3(dayF, 1.0 - dayF - nightF, nightF);
 }
 
-// The sky at the horizon towards ray, which need not be a unit vector.
-vec3 horizonColor(float tod, vec3 ray) {
+// ---- Haze ----
+// 0 to 1: how much of something so many metres off is hidden.
+float hazeOver(float metres) {
+    return 1.0 - exp(-pow(max(metres - uHazeStart, 0.0) * uHazeDensity, uHazeBend));
+}
+
+// ---- How deep the horizon lies ----
+// It is where the haze has hidden the land and the sea.  From high up one looks down on that, so it lies below eye level.
+const float HAZE_HIDES = 3.0;    // how thick the haze is there: 3 leaves 5 % of what is behind
+
+// The sine of the angle by which it does.
+float horizonDip() {
+    float up = max(uCameraPos.y, 0.0), away = uHazeStart + pow(HAZE_HIDES, 1.0 / uHazeBend) / max(uHazeDensity, 1e-6);
+    return up / length(vec2(up, away));
+}
+
+// ---- The wide glare around the sun, for the sky and for haze before it ----
+// The sun has four looks by its height, which sky/fragment.glsl explains: noon, day, no streaks any more, low.
+const vec2  LOOK_NOON  = vec2(0.85, 1.00);    // from where to where the first comes in: some 2 PM to noon
+const vec2  LOOK_DAY   = vec2(0.35, 0.58);    // and the second: 4:40 PM to 3:40 PM
+const vec2  LOOK_LOW   = vec2(0.06, 0.24);    // and the last goes out: 5:45 PM to 5 PM
+const vec4  GLARE      = vec4(0.46, 0.56, 0.55, 0.50);    // how strong it is
+const vec4  GLARE_SIZE = vec4(0.33, 0.42, 0.38, 0.30);    // and how wide, in radians
+const float GLOW_BRIGHT = 2.4;    // added where light is strongest, close round the disc
+const vec3  SUN_WHITE  = vec3(1.0, 0.985, 0.95);    // as it is in the sky, whatever tint its light has on the land
+
+vec4 sunLook() {
+    float height = sunHeight(uTimeOfDay);
+    float noon   = smoothstep(LOOK_NOON.x, LOOK_NOON.y, height);
+    float day    = smoothstep(LOOK_DAY.x, LOOK_DAY.y, height);
+    float low    = 1.0 - smoothstep(LOOK_LOW.x, LOOK_LOW.y, height);
+    return vec4(noon, day - noon, 1.0 - day - low, low);
+}
+
+// Whether there is a sun to be seen: it glows on for a little after it has set.
+float sunShines() { return smoothstep(-0.10, 0.02, uSunDir.y); }
+
+// Lays light over a colour so that it nears white, and goes beyond only where the light is strong.
+vec3 withLight(vec3 colour, vec3 light) {
+    light = clamp(light, 0.0, 1.0);
+    return colour + max(1.0 - colour, 0.0) * light + GLOW_BRIGHT * light * light * light;
+}
+
+vec3 withGlare(vec3 colour, vec3 ray) {
+    float shines = sunShines();
+    if (shines <= 0.0) return colour;
+    vec4  look = sunLook();
+    float wide = acos(clamp(dot(ray, uSunDir), -1.0, 1.0));
+    return withLight(colour, mix(SUN_WHITE, uSunColor, look.w) * (shines * dot(look, GLARE) * exp(-wide / dot(look, GLARE_SIZE))));
+}
+
+// ---- The sky ----
+
+// The palest of the sky, which it has at the horizon, towards ray, which need not be a unit vector.
+vec3 paleSky(float tod, vec3 ray) {
     vec3 horDay   = vec3(0.65, 0.85, 1.00);
     vec3 horDusk  = vec3(1.00, 0.47, 0.13);    // on the sun's side
     vec3 horAway  = vec3(0.50, 0.38, 0.46);    // and on the other
@@ -32,8 +85,8 @@ vec3 horizonColor(float tod, vec3 ray) {
     return mix(clear, vec3(0.66, 0.70, 0.74) * f.x + vec3(0.38, 0.36, 0.40) * f.y + horNight * f.z, grey);
 }
 
-// The sky without the sun.  ray is a unit vector in world space.
-vec3 skyGradient(vec3 ray, float tod) {
+// The sky without the sun.  ray is a unit vector in world space, and dip how deep the horizon lies, 0 from sea level.
+vec3 skyAbove(vec3 ray, float tod, float dip) {
     vec3 f = skyFactors(tod);
 
     vec3 zenDay   = vec3(0.06, 0.28, 0.80);
@@ -41,12 +94,20 @@ vec3 skyGradient(vec3 ray, float tod) {
     vec3 zenNight = vec3(0.01, 0.01, 0.05);
 
     vec3 zenith  = zenDay * f.x + zenDusk * f.y + zenNight * f.z;
-    vec3 horizon = horizonColor(tod, ray);
+    vec3 horizon = paleSky(tod, ray);
 
-    // Below the horizon: clamp y to 0, so mix() outputs the pure horizon colour.
-    // This lets the terrain's depth haze blend seamlessly into the sky background
-    // instead of cutting to a hard ground colour.
+    // Below the horizon it is the pure horizon colour.
     // The red of dusk keeps closer to the horizon than the paleness of day.
-    float h = 1.0 - pow(1.0 - clamp(ray.y, 0.0, 1.0), 1.0 + 1.2 * f.y);
-    return mix(horizon, zenith, h);
+    float up = clamp((ray.y + dip) / (1.0 + dip), 0.0, 1.0);
+    return mix(horizon, zenith, 1.0 - pow(1.0 - up, 1.0 + 1.2 * f.y));
+}
+
+// The same as seen from sea level, for what mirrors it there.
+vec3 skyGradient(vec3 ray, float tod) { return skyAbove(ray, tod, 0.0); }
+
+// What haze towards ray, which need not be a unit vector, hides things with: the sky that is seen beside them, so that they run
+// into it without a line.  What stands above eye level gets that of eye level, as haze lies low.
+vec3 horizonColor(float tod, vec3 ray) {
+    ray /= max(length(ray), 1e-4);
+    return withGlare(skyAbove(vec3(ray.x, min(ray.y, 0.0), ray.z), tod, horizonDip()), ray);
 }

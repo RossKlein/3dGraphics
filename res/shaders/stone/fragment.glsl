@@ -4,6 +4,7 @@
 #include "common/light.glsl"
 #include "common/shadow.glsl"
 #include "common/rock.glsl"
+#include "common/sandstone.glsl"
 
 // Defines supplied by StoneShader:
 //   DETAIL_METRES, LARGE_METRES                 metres that the fine and the large textures cover
@@ -27,7 +28,7 @@ flat in mat3 vToWorld;
 layout(binding = 0) uniform sampler2DArray stones;
 
 layout(location = 4) uniform ivec3 layers;   // along the beds, across them, large
-layout(location = 5) uniform vec2  look;     // 1 for a slate; 1 if the textures may be turned
+layout(location = 5) uniform vec2  look;     // 0 for a white stone, 1 for a red one; 1 if the textures may be turned
 layout(location = 6) uniform uint  seed;
 
 out vec4 outColor;
@@ -107,9 +108,13 @@ void main() {
     vec3 normal = normalize(vToWorld * normalize(n - slope));
 
     float own    = 2.0 * hashed(seed) - 1.0;
-    vec3  colour = rockColour(look.x, own, ABOVE_SEA) * (1.0 + TONE * dot(weight, tones));
+    float tone   = TONE * dot(weight, tones);
+    vec3  place  = vRelPos + uCameraPos + vec3(0.0, ABOVE_SEA, 0.0);
+    vec3  colour = sandstoneColour(1.0 - look.x, place, smoothstep(0.75, 0.45, abs((vToWorld * n).y)), tone, own, 0.0,
+                                   length(vRelPos));
+    colour *= 1.0 + tone;
 
     vec3  lit  = sunAndSky(normal, 1.0) * colour;
-    float haze = 1.0 - exp(-max(0.0, length(vRelPos) - uHazeStart) * uHazeDensity);
+    float haze = hazeOver(length(vRelPos));
     outColor = vec4(mix(lit, horizonColor(uTimeOfDay, vRelPos), clamp(haze, 0.0, 1.0)), hideableLight(haze));
 }

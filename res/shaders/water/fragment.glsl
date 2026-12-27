@@ -13,8 +13,13 @@ layout(binding = 5) uniform sampler2D uSceneDepth;
 // ---- Tunables -------------------------------------------------------
 
 // Light lost per metre of water, and the colour of the water itself, in linear light.
-const vec3  EXTINCTION  = vec3(0.95, 0.70, 0.95);
-const vec3  WATER_COLOR = vec3(0.030, 0.062, 0.040);
+#include "common/riverwater.glsl"
+// Water fresh from the rock is clear: one sees some way down the shaft of a spring, into the dark.
+const vec3  SPRING_EXTINCTION = vec3(0.45, 0.180, 0.220);
+const vec3  SPRING_COLOR      = vec3(0.004, 0.030, 0.034);
+// What a river turns into towards the sea: the colour of that where it is shallow, see common/seawater.glsl.
+const vec3  MOUTH_EXTINCTION = vec3(0.10, 0.032, 0.026);
+const vec3  MOUTH_COLOR      = vec3(0.020, 0.300, 0.330);
 const float GAMMA       = 2.2;
 
 const float AMBIENT = 0.28;    // as the sea is lit
@@ -47,6 +52,18 @@ const float STREAK_ROUNDS   = 24.0;                     // how often they do in 
 const float STREAK_STRENGTH = 0.55;                     // how much of the water one hides at the most
 const float STREAK_BROKEN   = 0.25;                     // how much of that is lost where the web of foam has holes
 const vec3  STREAK_COLOR    = vec3(0.74, 0.83, 0.81);   // as it is displayed in full light
+// In the pool of a spring water wells up in the middle and spreads: rings run outwards from there, and over the middle it seethes.
+const float SPRING_RINGS      = 6.0;                         // from the middle to the edge
+const float SPRING_RING_SPEED = 0.55;                        // of them that come up in a second; times AGAIN a whole number
+const float SPRING_RING_SLOPE = 0.075;
+const vec2  SPRING_MIDDLE     = vec2(0.40, 0.88);            // from where on it seethes a little and fully, 0 at the edge to 1 in the middle
+const float SPRING_SEETHE_SIZE = 0.75, SPRING_SEETHE_SLOPE = 0.085;    // metres of its bulges, and how steep they are
+const float SPRING_SEETHE_LASTS = 2.0;                       // seconds of each, of which AGAIN is a multiple
+const float SPRING_SLOPE      = 0.16;                        // how steep the sides are of the bulge that it makes, see vertex.glsl
+const float SPRING_BUBBLES    = 0.34;                        // how much of the water rising bubbles hide
+const float SPRING_GLINT      = 0.35;                        // of the mirrored sun, which its bulge would spread to a white patch
+const float SPRING_FOAM       = 0.55;                        // how white it is where they come up
+
 const vec3  FOAM_COLOR      = vec3(0.90, 0.94, 0.95);    // as it is displayed in full light
 const vec3  FOAM_UNDER      = vec3(0.34, 0.52, 0.47);    // water full of bubbles
 const float FOAM_THICK      = 0.90;                      // how much of the water foam hides
@@ -63,6 +80,10 @@ const float FRESNEL_BASE   = 0.06;    // more than water has, or it could hardly
 const float FRESNEL_MOST   = 0.85;
 // Of the sky, what the water mirrors in the shade: there the trees hide most of it, and it mirrors them.
 const float MIRRORED_SHADE = 0.40;
+const float SHADED         = 0.25;    // of the sun, what counts in the shade
+// What these turn into towards the sea, along with the colour, and how much is left of the slope of ripples there.
+const float MOUTH_SHADED   = 0.60;
+const float MOUTH_RIPPLES  = 0.50;
 const vec3  LEAVES         = vec3(0.16, 0.24, 0.13);
 const float GLINT_POWER    = 220.0;
 const float GLINT_STRENGTH = 3.0;    // brightest that the mirrored sun gets; 1 is white
@@ -77,13 +98,15 @@ const float SOFT_EDGE   = 0.10;                  // metres of water over which i
 
 in vec3 vRelPos;
 in vec2 vFlow;
-in float vLevel;
+in float vHeld;
+in float vInland;
 in float vWhite;
+in float vSpring;
 flat in int vRing;
 
 uniform float uClock;    // seconds, 0 to AGAIN
 
-layout(binding = 8)  uniform sampler2DArray groundWater;       // x: metres above the ground, yz: flow, metres a second
+layout(binding = 8)  uniform sampler2DArray groundWater;       // x: metres above the ground, yz: flow, metres a second, w: springs
 layout(binding = 15) uniform sampler2D      currentPicture;    // see current.glsl
 
 // Added to what is behind, and how much of that still shows.
@@ -151,8 +174,8 @@ vec4 running(vec2 from, vec2 way, float speed, float across, vec2 chance, vec2 d
     return textureGrad(currentPicture, turned * from + chance - vec2(fract(turns * uClock), 0.0), turned * dx, turned * dy);
 }
 
-Current currentAt(vec2 rel, float footprint) {
-    vec2    dx = dFdx(rel), dy = dFdy(rel);
+// dx and dy: how rel changes from pixel to pixel
+Current currentAt(vec2 rel, vec2 dx, vec2 dy, float footprint) {
     Current c  = Current(vec2(0.0), 0.0, 0.0, 0.0, 0.0);
 
     // ---- Ripples and the fine web of foam ----
@@ -208,6 +231,16 @@ float foamAt(float much, Current c, float footprint) {
     float white = mix(near, high, smoothstep(FOAM_HIGH.x, FOAM_HIGH.y, footprint));
     return some * mix(white, FOAM_EVEN * min(much, 1.0), smoothstep(FOAM_FAR.x, FOAM_FAR.y, footprint));
 }
+// ---- Springs --------------------------------------------------------
+
+// Noise that the flow carries outwards.  It is in two parts, each of which begins anew while only the other shows: so it seethes.
+vec3 seething(vec2 rel, vec2 flow) {
+    float turn  = uClock / SPRING_SEETHE_LASTS, one = fract(turn), two = fract(turn + 0.5);
+    vec3  first = noise(rel - flow * one * SPRING_SEETHE_LASTS, SPRING_SEETHE_SIZE, 81u + 16u * (uint(floor(turn)) & 7u));
+    vec3  other = noise(rel - flow * two * SPRING_SEETHE_LASTS, SPRING_SEETHE_SIZE, 82u + 16u * (uint(floor(turn + 0.5)) & 7u));
+    return mix(first, other, abs(1.0 - 2.0 * one));
+}
+
 // 0 to 1: how much of the streaks shows here for now.  Two noises go round against each other.
 float streakPatches(vec2 rel) {
     float turn = 6.2831853 * STREAK_ROUNDS * uClock / float(AGAIN);
@@ -217,6 +250,10 @@ float streakPatches(vec2 rel) {
 }
 
 void main() {
+    // How the place changes from pixel to pixel.  Before any discard: beside a pixel that is gone these are garbage, which drew a dotted line of
+    // mirrored sun where two rings meet.
+    vec3 dx = dFdx(vRelPos), dy = dFdy(vRelPos);
+
     // ---- Where it is seen -----------------------------------------------
     // Wherever two rings overlap the finer one is drawn.
     if (vRing > 0) {
@@ -226,50 +263,76 @@ void main() {
     float far     = length(vRelPos);
     vec3  ray     = vRelPos / far;
     float ground  = groundDistance((mat3(uView) * ray).z);
-    vec3  surface = cross(dFdx(vRelPos), dFdy(vRelPos));
+    vec3  surface = cross(dx, dy);
     surface = length(surface) < 1e-12 ? vec3(0.0, 1.0, 0.0) : normalize(surface);
     if (surface.y < 0.0) surface = -surface;
-    // the sea takes over where it ends in it
-    float there = smoothstep(0.02, 0.18, vLevel);
+    // it runs out where it ends in the sea, which hides it wherever it stands higher
+    float there = smoothstep(0.02, 0.30, vHeld);
     if (ground <= far || there <= 0.0 || dot(surface, ray) >= 0.0) discard;
 
     // ---- The water ------------------------------------------------------
     float path  = min(ground - far, 60.0);
-    float under = path * -ray.y;
+    // Against the slope of the water: a stream that comes down towards the camera may lie higher than it.
+    float under = path * -dot(surface, ray);
     there *= smoothstep(0.0, SOFT_EDGE, under);
 
     float lit      = sunShadow(vRelPos, vec3(0.0, 1.0, 0.0));
-    float daylight = AMBIENT + DIFFUSE * max(uSunDir.y, 0.0) * mix(0.25, 1.0, lit);
+    float river    = riverShare(vInland, vRelPos.y + uCameraPos.y, vHeld);
+    float daylight = AMBIENT + DIFFUSE * max(uSunDir.y, 0.0) * mix(mix(MOUTH_SHADED, SHADED, river), 1.0, lit);
     vec3  toDisplay = vec3(1.0 / GAMMA);
-    vec3  filtered  = pow(exp(-path * EXTINCTION), toDisplay);
-    vec3  added     = pow(WATER_COLOR, toDisplay) * (1.0 - filtered) * daylight;
+    float clear     = smoothstep(0.0, 0.25, vSpring);
+    vec3  extinct   = mix(seaToRiver(MOUTH_EXTINCTION, RIVER_EXTINCTION, river), SPRING_EXTINCTION, clear);
+    vec3  filtered  = pow(exp(-path * extinct), toDisplay);
+    vec3  added     = pow(mix(seaToRiver(MOUTH_COLOR, RIVER_COLOR, river), SPRING_COLOR, clear), toDisplay) * (1.0 - filtered) * daylight;
 
     float speed = length(vFlow);
-    float footprint = max(length(dFdx(vRelPos.xz)), length(dFdy(vRelPos.xz)));
-    Current current = currentAt(vRelPos.xz, footprint);
-    vec2  slope     = current.slope;
+    float footprint = max(length(dx.xz), length(dy.xz));
+    Current current = currentAt(vRelPos.xz, dx.xz, dy.xz, footprint);
+    vec2  slope     = current.slope * mix(MOUTH_RIPPLES, 1.0, river);
     float rough     = current.rough;
+    float middle    = 0.0, seethes = 0.0;
+    float pool      = smoothstep(0.0, 0.15, vSpring);
+    if (pool > 0.0) {
+        middle = smoothstep(SPRING_MIDDLE.x, SPRING_MIDDLE.y, vSpring);
+        vec2  outwards = speed > 1e-4 ? vFlow / speed : vec2(0.0);
+        float close    = 1.0 - smoothstep(0.05, 0.40, footprint);
+        vec3  heave    = seething(vRelPos.xz, 2.2 * vFlow);
+        float uneven   = noise(vRelPos.xz, 2.3, 83u).x;
+        float ring     = 6.2831853 * ((1.0 - vSpring) * SPRING_RINGS + 0.9 * uneven - fract(round(SPRING_RING_SPEED * float(AGAIN)) / float(AGAIN) * uClock));
+        // no stream runs through here that ripples and streaks could go with
+        slope  *= 1.0 - 0.75 * pool;
+        slope  += close * pool * (0.35 + 0.65 * vSpring) * (1.0 - 0.6 * middle) * SPRING_RING_SLOPE * cos(ring) * outwards;
+        slope  += close * middle * SPRING_SEETHE_SLOPE * 2.0 * heave.yz;
+        slope  -= SPRING_SLOPE * 4.0 * middle * (1.0 - middle) * outwards;
+        seethes = middle * smoothstep(0.42, 0.78, heave.x);
+    }
     float web       = mix(current.foam, current.broadFoam, smoothstep(FOAM_HIGH.x, FOAM_HIGH.y, footprint));
     float white     = foamAt(vWhite, current, footprint);
-    float streak    = STREAK_STRENGTH * current.streaks * smoothstep(STREAK_SPEED.x, STREAK_SPEED.y, speed) * streakPatches(vRelPos.xz)
+    float streak    = STREAK_STRENGTH * current.streaks * smoothstep(STREAK_SPEED.x, STREAK_SPEED.y, speed) * streakPatches(vRelPos.xz) * (1.0 - pool)
                     * (1.0 - STREAK_BROKEN * (1.0 - smoothstep(0.25, 0.60, web)));
     float bubbles = 0.65 * smoothstep(0.05, 0.9, vWhite) * smoothstep(0.20, 0.60, current.broadFoam);
     added     = mix(added, FOAM_UNDER * daylight, bubbles);
     filtered *= 1.0 - bubbles;
+    bubbles   = SPRING_BUBBLES * middle * (0.45 + 0.55 * seethes);
+    added     = mix(added, FOAM_UNDER * daylight, bubbles);
+    filtered *= 1.0 - bubbles;
+    white     = max(white, SPRING_FOAM * seethes * smoothstep(0.35, 0.65, web) * middle);
     // tilted by its fall, which the speed tells more smoothly than the triangles do
     vec2 fall = speed > 0.0 ? vFlow / speed * max(speed - STILL_SPEED, 0.0) / SPEED_BY_FALL : vec2(0.0);
     vec3 n = normalize(vec3(fall.x - slope.x, 1.0, fall.y - slope.y));
 
     // ---- Reflection -----------------------------------------------------
     float facing   = max(dot(-ray, n), 0.0);
-    float fresnel  = FRESNEL_MOST * (FRESNEL_BASE + (1.0 - FRESNEL_BASE) * pow(1.0 - facing, 5.0));
+    float asSea    = seaRoughness() + rough;
+    float fresnel  = mix(seaFresnel(facing, asSea), FRESNEL_MOST * (FRESNEL_BASE + (1.0 - FRESNEL_BASE) * pow(1.0 - facing, 5.0)), river);
     vec3  mirrored = reflect(ray, n);
-    mirrored.y     = abs(mirrored.y);
-    added     = mix(added, mix(LEAVES * daylight, skyGradient(mirrored, uTimeOfDay), mix(MIRRORED_SHADE, 1.0, lit)), fresnel);
+    mirrored.y     = abs(mirrored.y) + (1.0 - river) * sqrt(asSea) * (1.0 - facing);
+    mirrored       = normalize(mirrored);
+    added     = mix(added, mix(LEAVES * daylight, skyGradient(mirrored, uTimeOfDay), mix(mix(1.0, MIRRORED_SHADE, river), 1.0, lit)), fresnel);
     filtered *= 1.0 - fresnel;
     // ripples too small to be seen spread the mirrored sun
     float power = 1.0 / (1.0 / GLINT_POWER + 4.0 * rough);
-    added    += uSunColor * (pow(max(dot(mirrored, uSunDir), 0.0), power) * GLINT_STRENGTH * pow(power / GLINT_POWER, GLINT_SPREAD) * lit * step(0.0, uSunDir.y));
+    added    += uSunColor * (pow(max(dot(mirrored, uSunDir), 0.0), power) * GLINT_STRENGTH * pow(power / GLINT_POWER, GLINT_SPREAD) * lit * step(0.0, uSunDir.y) * mix(1.0, SPRING_GLINT, pool));
 
     // ---- Streaks and foam, over all of that ------------------------------
     added     = mix(added, STREAK_COLOR * (0.18 + 0.85 * daylight), streak);
@@ -279,7 +342,7 @@ void main() {
     filtered *= 1.0 - FOAM_THICK * white;
 
     // ---- Haze, as the terrain has it ------------------------------------
-    float haze = clamp(1.0 - exp(-max(0.0, far - uHazeStart) * uHazeDensity), 0.0, 1.0);
+    float haze = hazeOver(far);
     added     = mix(added, horizonColor(uTimeOfDay, ray), haze);
     filtered *= 1.0 - haze;
 

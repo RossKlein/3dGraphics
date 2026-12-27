@@ -78,6 +78,7 @@ public class JobModule {
                 chosen.shadowDistance());
         renderer.setPictureScale(chosen.pictureScale());
         renderer.setToneMapped(chosen.toneMapped());
+        renderer.setColourCorrected(chosen.colourCorrected());
         renderer.setAmbientOcclusion(chosen.ambientOcclusion());
 
         // Returns once the world can be drawn, so the first frame has something to show.
@@ -108,6 +109,7 @@ public class JobModule {
         if (wanted.maximized() != before.maximized()) window.setMaximized(wanted.maximized());
         renderer.setPictureScale(wanted.pictureScale());
         renderer.setToneMapped(wanted.toneMapped());
+        renderer.setColourCorrected(wanted.colourCorrected());
         renderer.setAmbientOcclusion(wanted.ambientOcclusion());
     }
 

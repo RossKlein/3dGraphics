@@ -83,7 +83,7 @@ public final class RiverLayer implements SurfaceLayer {
                 double shelf = calm * smoothstep(-.12, .22, noise.smooth(RockNoise.RIVER_SHORES, SHELVES, point.x, point.z, point.detail));
                 deep += shelf * (Math.min(deep, SHELF_DEEP * Math.min(1, -edge / 6) + .3 * Math.max(0, -edge - SHELF)) - deep);
             }
-            double bed = level - deep;
+            double bed = level - Math.max(deep, WaterLayer.shaft(water));
             point.height = point.shore < 0 || water.still > .5 ? Math.min(natural, bed) : bed;
         } else {
             double bar   = BAR * half * Math.max(0, -turn);
@@ -96,14 +96,15 @@ public final class RiverLayer implements SurfaceLayer {
             cut += (natural - cut) * smoothstep(FADING, Waters.VALLEY, edge);
             // where the ground beside it is lower than the water, a rim holds it in; there is none at the sea
             double held = level > .3 ? Math.max(cut, level + Math.min(.07 * edge, .3) - 2 * smoothstep(10, 26, edge) * Math.max(0, level - natural + .3)) : cut;
-            point.height = point.shore < 0 ? cut : held;
+            point.height = WaterLayer.rim(water, natural, edge, point.shore < 0 ? cut : held);
         }
         if (edge > 1.5) water.level = Math.min(level, point.height - .3 * (edge - 1.5));
+        WaterLayer.runOut(water, natural, 0);
 
         double bare = smoothstep(0, 9, edge);
         point.rock         *= bare;
-        point.mountainRock *= bare;
-        soil(point, edge + STRAY * bend, edge, bend);
+        point.mountainRock = Math.max(point.mountainRock * bare, WaterLayer.walled(water, edge));
+        soil(point, edge + STRAY * bend * (1 - water.welling), edge, bend);
         point.fresh = (1 - water.tidal) * (1 - smoothstep(WATERED, WATERS, edge));
         if (edge > Waters.BANK) water.edge = Double.POSITIVE_INFINITY;
     }
@@ -170,11 +171,14 @@ public final class RiverLayer implements SurfaceLayer {
             point.soil = point.type.mean(point.damp, 1);
         }
         if (edge >= water.edge) return;
+        double held = water.edge < 0 ? water.held : 0;
         water.edge  = edge;
         water.level = level;
         water.half  = arm.half;
         water.flowX = arm.flowX;
         water.flowZ = arm.flowZ;
         water.still = 0;
+        water.spring = water.welling = water.pit = 0;
+        WaterLayer.runOut(water, natural, held);
     }
 }

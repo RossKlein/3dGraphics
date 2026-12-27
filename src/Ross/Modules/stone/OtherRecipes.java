@@ -14,7 +14,7 @@ final class OtherRecipes {
 
     private OtherRecipes() { }
 
-    static final StoneRecipe GRANITE = new StoneRecipe("20", "Weathered granite", false, false, false, canvas -> {
+    static final StoneRecipe GRANITE = new StoneRecipe("20", "Weathered granite", false, StoneRecipe.Colour.WHITE, false, canvas -> {
         Surfaces.lumps(canvas, .18f, .006f);
         // crystals that weather at different rates: each stands or sinks, and leans its own way
         Cells   crystal = new Cells(canvas.cells(.014f), canvas.cells(.014f), canvas.next());

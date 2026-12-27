@@ -37,11 +37,13 @@ public final class Spot {
     double shingle;
     /** 0 to 1: how damp the climate is. */
     double damp;
-    /** Which of the world's stones the rock here is. */
+    /** Which of the world's stones the rock here is and how white, see {@code StoneMap}. */
     int stone;
 
     /** Metres to the edge of a stream or river, and of its bend, as {@link Ross.Modules.world.terrain.surface.SurfaceProbe} has them. */
     double water, turn, broad;
+    /** 0 to 1: how much that water is the pool of a spring. */
+    double welling;
 
     /** Degrees from level. */
     double slope;
@@ -98,6 +100,7 @@ public final class Spot {
         water = ground.probe.water();
         turn = ground.probe.turn();
         broad = ground.probe.broad();
+        welling = ground.probe.welling();
     }
 
     /** Whether the ground is gentle enough for small rocks to lie on it. */

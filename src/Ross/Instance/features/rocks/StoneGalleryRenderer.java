@@ -9,7 +9,6 @@ import Ross.Modules.render.RenderStage;
 import Ross.Modules.render.ShadowFrame;
 import Ross.Modules.render.Sight;
 import Ross.Modules.render.TexturePool;
-import Ross.Modules.rock.RockCharacter;
 import Ross.Modules.rock.RockMesh;
 import Ross.Modules.shaders.RockShader;
 import Ross.Modules.shaders.StoneShader;
@@ -58,10 +57,6 @@ public final class StoneGalleryRenderer implements RenderFeature {
 
     private static final float[] NO_TURN = { 1, 0, 0,  0, 1, 0,  0, 0, 1 };
 
-    /** The colours that stones are shown in: a pale grey and a slate, as in the rock gallery. */
-    private static final RockCharacter.Stone PALE  = new RockCharacter.Stone(0xC4C6C3, 0x939799);
-    private static final RockCharacter.Stone SLATE = new RockCharacter.Stone(0x87909C, 0x545D68);
-
     private final List<StoneRecipe> stones;
     /** Layer of each stone's textures, by part. */
     private final int[][] layers;
@@ -87,7 +82,7 @@ public final class StoneGalleryRenderer implements RenderFeature {
 
     @Override
     public void init(GpuScope gpu) {
-        shader       = gpu.own(StoneShader.lit(PALE, SLATE), StoneShader::exit);
+        shader       = gpu.own(StoneShader.lit(), StoneShader::exit);
         shadowShader = gpu.own(StoneShader.shadow(), StoneShader::exit);
         floorShader  = gpu.own(new RockShader(), RockShader::exit);
         pool         = gpu.own(new MeshPool(RockVertices.STRIDE, RockVertices.LAYOUT), MeshPool::dispose);
@@ -186,7 +181,7 @@ public final class StoneGalleryRenderer implements RenderFeature {
 
     /** The depth alone has no textures, and so nothing to be told of them. */
     private void loadStone(StoneShader with, StoneRecipe stone, int detail, int across, int large, int seed) {
-        if (with == shader) with.loadStone(detail, across, large, stone.dark(), !stone.directed(), seed);
+        if (with == shader) with.loadStone(detail, across, large, stone.colour(), !stone.directed(), seed);
     }
 
     private void drawRock(StoneShader with, Sight sight, StoneRecipe stone, int detail, int across, int large, int which,

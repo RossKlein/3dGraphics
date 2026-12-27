@@ -4,10 +4,11 @@
 #include "common/light.glsl"
 #include "common/shadow.glsl"
 #include "common/rock.glsl"
+#include "common/sandstone.glsl"
 #include "common/stone.glsl"
 #include "common/bare.glsl"
-#include "common/landscape.glsl"
 #include "common/ground.glsl"
+#include "common/landscape.glsl"
 #include "common/soil.glsl"
 #include "grass/noise.glsl"
 #include "grass/glow.glsl"
@@ -22,7 +23,6 @@ in vec3  vRelPos;       // camera-relative, world axes
 in vec3  vNormal;       // smooth
 in vec2  vCell;         // in the ring's cells
 flat in int vRing;
-flat in int vStone;
 in float vRock;
 in float vDamp;         // of the climate, 0 to 1
 in float vLush;         // how well things grow, 0 to 1
@@ -49,12 +49,12 @@ void main() {
     float grass = grassOver(soil, place, n, vRelPos, footprint);
     vec3 lit   = landscape(vec3(vWorldXZ.x, vHeight, vWorldXZ.y), n, dot(facet, n) < 0.0 ? -facet : facet,
                            soil.colour, soil.normal, vRock, vDamp, pixel,
-                           vStone, vRelPos, dFdx(vRelPos), dFdy(vRelPos));
+                           vRing, vCell, vRelPos, dFdx(vRelPos), dFdy(vRelPos));
     // as much of the blades as is open and thin, on the whole
     if (grass > 0.0) lit += soil.colour * grassGlow(vRelPos) * (0.42 * grass * (1.0 - vRock));
 
     // ---- Atmospheric haze -----------------------------------------------
-    float haze   = 1.0 - exp(-max(0.0, vDepth - uHazeStart) * uHazeDensity);
+    float haze   = hazeOver(vDepth);
     vec3  result = mix(lit, horizonColor(uTimeOfDay, vRelPos), clamp(haze, 0.0, 1.0));
 
     outColor = vec4(result, hideableLight(haze));

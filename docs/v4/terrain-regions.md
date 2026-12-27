@@ -122,7 +122,9 @@ with rounded crests. [Rocks](rocks.md) placed on it make the cliffs, the rubble 
 scattered corners of a lattice 120 m apart, and is flat between them. Corners move uphill, so crests become edges, and are held
 to a greatest steepness. A second lattice, 46 m apart, breaks up the steep faces. A spline rounds the edges where the points are
 close enough to show it. No mountain stands within 450 m of the coast. Rock is bare from about 34 to 39 degrees of face slope,
-and on gentler slopes high up.
+and on gentler slopes high up. Where the ground within some 25 m is gentle on the whole, neither height counts nor those angles:
+soil reaches 11 degrees steeper (`SPREAD`, `GENTLE_ALL`, `GENTLE_NONE`), so grass spreads from level tops over their shoulders while
+walls stay bare.
 
 **Character of mountains** (`MountainFeatures`), cut into the faces afterwards, each where its own noise has it, and only from
 45 m above the foot: nearly level shelves, ledges that climb across a face, clefts along lines of a noise, and perches (small flat
@@ -145,8 +147,8 @@ foot and rim.
 | `crease` | `1 - abs(n)` with a rounded crest; small ones sit mostly on big ones | ribs, gullies, mountain ridges and spurs |
 | `blocks` | irregular blocks that slope into each other | headlands, buttresses |
 
-To tune cliffs, change the numbers in `CliffLayer`: each idea is one short method. The kinds of ground, with their colours and pieces, are in `GroundType`; `common/soil.glsl` draws them per pixel. The two
-stones of a world are in `RockCharacter`, and `res/shaders/common/rock.glsl` mixes them by dampness.
+To tune cliffs, change the numbers in `CliffLayer`: each idea is one short method. The kinds of ground, with their colours and pieces, are in `GroundType`; `common/soil.glsl` draws them per pixel. The
+stones of a world are in `WorldStones`, where each of them is in `StoneMap`, and their two colours in `res/shaders/common/sandstone.glsl`.
 
 ## Soil
 
@@ -158,6 +160,7 @@ stones of a world are in `RockCharacter`, and `res/shaders/common/rock.glsl` mix
 |---|---|---|
 | sand and sand | an even fade | the same |
 | sand, gravel, shingle | the stones lie scattered in clumps | an even fade |
+| mud and sand or shingle | a fade of some 30 m in damp patches, only near the level of the sea (`soilMudOut`): higher up mud lies in narrow strips | an even fade |
 | anything that grows | single blades in the colour of their own grass, on an even fade | an even fade |
 | soil and stone | the soil fades out over the stone, whose own edge stays | the same |
 
@@ -286,6 +289,7 @@ fresh water at the pixel (`soilUnder`, `soilBed` in `soil.glsl`): silt, stones a
   water would be too thin to see. A stream is left out only where it is narrower than half the distance between points.
 - **`WaterRenderer`** draws the water on the same grid as the ground, in only those squares that have some. A tile carries the height of
   the water over the ground and its flow (`TerrainTile.water`), so both meet at the same line in every ring.
+- Rivers and streams begin in a pool with rocks around it, see "Springs" in `water.md`.
 - Ripples, streaks and foam go with the flow, see `water.md`. In the shade water mirrors leaves instead of sky.
 - Streams end at a region's border, unlike rivers.
 - Not there yet: waterfalls, plants at the edge, sound, anything that floats.

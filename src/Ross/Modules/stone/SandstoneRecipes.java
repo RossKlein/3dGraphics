@@ -14,7 +14,7 @@ final class SandstoneRecipes {
 
     private SandstoneRecipes() { }
 
-    static final StoneRecipe LAMINAE = new StoneRecipe("1", "Cream laminae", false, false, true,
+    static final StoneRecipe LAMINAE = new StoneRecipe("1", "Cream laminae", false, StoneRecipe.Colour.RED, true,
             canvas -> {
                 Surfaces.lumps(canvas, .2f, .005f);
                 Steps.flakes(canvas, .45f, .009f, .1f);
@@ -34,7 +34,7 @@ final class SandstoneRecipes {
                 Surfaces.clouds(canvas, .14f);
             });
 
-    static final StoneRecipe FLAGSTONE = new StoneRecipe("2", "Torn flagstone", true, false, true,
+    static final StoneRecipe FLAGSTONE = new StoneRecipe("2", "Torn flagstone", true, StoneRecipe.Colour.WHITE, true,
             canvas -> {
                 Steps.nested(canvas, .65f, .012f);
                 Cracks cracks = new Cracks(canvas);
@@ -55,7 +55,7 @@ final class SandstoneRecipes {
                 Surfaces.clouds(canvas, .12f);
             });
 
-    static final StoneRecipe WARPED = new StoneRecipe("3", "Flowing bed", true, false, true,
+    static final StoneRecipe WARPED = new StoneRecipe("3", "Flowing bed", true, StoneRecipe.Colour.RED, true,
             canvas -> flowing(canvas, 13, .007f, 1f),
             canvas -> {
                 Surfaces.lumps(canvas, .25f, .006f);
@@ -69,7 +69,7 @@ final class SandstoneRecipes {
                 Surfaces.clouds(canvas, .14f);
             });
 
-    static final StoneRecipe CROSS = new StoneRecipe("4", "Cross-bedded", false, false, true,
+    static final StoneRecipe CROSS = new StoneRecipe("4", "Cross-bedded", false, StoneRecipe.Colour.WHITE, true,
             canvas -> {
                 Surfaces.lumps(canvas, .2f, .005f);
                 Steps.flakes(canvas, .4f, .008f, .1f);
@@ -85,7 +85,7 @@ final class SandstoneRecipes {
                 Surfaces.clouds(canvas, .12f);
             });
 
-    static final StoneRecipe SPALLED = new StoneRecipe("5", "Spalled freestone", false, false, false,
+    static final StoneRecipe SPALLED = new StoneRecipe("5", "Spalled freestone", false, StoneRecipe.Colour.RED, false,
             canvas -> {
                 Surfaces.lumps(canvas, .2f, .007f);
                 chips(canvas, 260);
@@ -102,6 +102,58 @@ final class SandstoneRecipes {
                 cracks.apply(.08f);
                 Surfaces.clouds(canvas, .12f);
             });
+
+    /** Of high walls: level beds with sharp lips, cut by upright flutes that water has worn. */
+    static final StoneRecipe STREAKED = new StoneRecipe("21", "Streaked sandstone", false,
+            StoneRecipe.Colour.RED, true,
+            canvas -> {
+                Surfaces.lumps(canvas, .3f, .008f);
+                Steps.flakes(canvas, .5f, .009f, .1f);
+                Steps.flakes(canvas, .2f, .005f, .1f);
+                Surfaces.sand(canvas, .5f);
+            },
+            canvas -> {
+                Surfaces.lumps(canvas, .25f, .006f);
+                Strata.lay(canvas, .16f, .009f, .4f, .025f);
+                bands(canvas, .07f, .22f);
+                Surfaces.sand(canvas, .5f);
+            },
+            canvas -> {
+                Surfaces.lumps(canvas, 3f, .2f);
+                Strata.lay(canvas, 1.9f, .15f, 4f, .2f);
+                Strata.lay(canvas, .5f, .03f, 1.4f, .1f);
+                flutes(canvas, 2.1f, .13f);
+                Steps.flakes(canvas, 1.6f, .04f, .14f);
+                Cracks cracks = new Cracks(canvas);
+                cracks.branching(6, 4f, .025f, .05f, 1.57f, .2f);
+                cracks.apply(.08f);
+                bands(canvas, .6f, .3f);
+                Surfaces.clouds(canvas, .16f);
+            });
+
+    /** Level layers of lighter and darker sand, about {@code thick} metres each, that waver and fade along the way. */
+    private static void bands(Canvas canvas, float thick, float strength) {
+        Fractal warp = canvas.fractal(thick * 6, .5);
+        int     along = canvas.cells(thick * 14), up = canvas.cells(thick), seed = canvas.next();
+        canvas.tint((u, v) -> strength * 2
+                * Noise.fbm(u, v + thick / canvas.metres * 1.2f * warp.fbm(u, v), along, up, 3, .55f, seed));
+    }
+
+    /**
+     * Upright grooves between rounded ribs, that come and go.
+     *
+     * @param wide metres from one to the next, about
+     * @param deep metres
+     */
+    private static void flutes(Canvas canvas, float wide, float deep) {
+        Fractal warp = canvas.fractal(wide * 3, .55), where = canvas.fractal(canvas.metres * .4f, .5);
+        int     across = canvas.cells(wide), up = canvas.cells(wide * 7), seed = canvas.next();
+        canvas.add((u, v) -> {
+            float rib = Math.min(1, Math.abs(2.6f * Noise.gradient(u + .25f * wide / canvas.metres * warp.fbm(u, v), v, across, up, seed)));
+            float amount = Noise.smooth(-.12f, .22f, where.fbm(u, v));
+            return deep * amount * rib * (2 - rib);
+        });
+    }
 
     /** Laminae folded by three rounds of warping, each a fractal of its own. */
     private static void flowing(Canvas canvas, int count, float step, float banded) {

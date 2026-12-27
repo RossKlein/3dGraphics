@@ -14,11 +14,8 @@ const vec2  GUSTS     = vec2(1400.0, 370.0);
 const float GUST_GOES = 0.45;
 const vec4  GUST_LEAST = vec4(0.95, 0.80, 0.55, 0.45), GUST_MOST = vec4(1.05, 1.15, 1.30, 1.40);
 
-// How rough the sea is, 0 to 1: patches, metres across, how rough they are at most, and what high land adds.  And times how high the waves of
-// the open sea are where it is calmest and roughest; those at the shore have their own, see HEIGHT_ROUGH_COAST.
-const vec2  ROUGH_PATCH_SIZE     = vec2(5200.0, 1900.0);
-const float ROUGH_PATCH_MOST = 0.65;
-const float ROUGH_BY_HIGH_LAND  = 0.60;
+#include "common/roughsea.glsl"
+// Times how high the waves of the open sea are where it is calmest and roughest; those at the shore have their own, see HEIGHT_ROUGH_COAST.
 const vec2  OPEN_SEA_HEIGHT   = vec2(0.90, 2.00);
 const float SIDEWAYS_MOST    = 1.20;    // times so much, waves are moved sideways at most: more, and they would fold over all along
 
@@ -28,13 +25,6 @@ float waveTile(int size) { return WAVE_BANDS_[size].x; }
 vec2 waveAt(vec2 rest, int size) {
     float tile = waveTile(size);
     return (mod(uCameraPos.xz, tile) + rest) / tile;
-}
-
-// 0 to 1.  land is so too, see RoughPass.  share is how near the shore it is, see Coast: there it is only rough by high land, and flat coasts are calm.
-float roughness(vec2 rest, float land, float share) {
-    float patch_ = 0.62 * noise(rest, ROUGH_PATCH_SIZE.x, 91u).x + 0.38 * noise(rest, ROUGH_PATCH_SIZE.y, 92u).x;
-    patch_ = smoothstep(0.25, 0.75, patch_);
-    return mix(min(ROUGH_PATCH_MOST * patch_ + ROUGH_BY_HIGH_LAND * land, 1.0), land * mix(ROUGH_BY_HIGH_LAND, 1.0, patch_), share);
 }
 
 // How strong waves of each size are over this much water.

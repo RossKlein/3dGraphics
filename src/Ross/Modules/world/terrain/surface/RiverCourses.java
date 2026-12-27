@@ -35,6 +35,10 @@ public final class RiverCourses {
     private static final double SOURCE_WIDTH = 14, WIDER = 22, WIDEST = 130;
     /** Metres from its source over which it grows from a trickle to that. */
     private static final double GROWN = 600;
+    /** Half the width of the pool that a river springs from: at least and at most by chance, by the width of a river that is already broad, and at most. */
+    private static final double POOL_LEAST = 8, POOL_MORE = 4, POOL_BY_WIDTH = .4, POOL_MOST = 15;
+    /** How deep its shaft is, by half its width. */
+    private static final double POOL_DEEP = 1.55;
     /** The power by which the number of rivers that have joined widens it. */
     private static final double JOINED = .45;
     /** Metres that the water lies below the ground. */
@@ -299,7 +303,11 @@ public final class RiverCourses {
                             from == node.main ? node.width : from.width, toX, toZ, from == node.main ? toWidth : from.width, toLevel);
                 }
             }
-            if (spring) curve(node, node.x, node.z, .3 * node.width, node.level, node.width, toX, toZ, toWidth, toLevel);
+            if (!spring) return;
+            curve(node, node.x, node.z, .3 * node.width, node.level, node.width, toX, toZ, toWidth, toLevel);
+            if (lakes.containsKey(node.key)) return;
+            double radius = Math.min(POOL_MOST, Math.max(POOL_LEAST + POOL_MORE * DrainageMap.chance(seed, node.cellX, node.cellZ, 21), POOL_BY_WIDTH * node.width));
+            out.spring(node.x, node.z, radius, node.level, POOL_DEEP * radius);
         }
 
         /** One that joins a larger river stays as wide as it is. */

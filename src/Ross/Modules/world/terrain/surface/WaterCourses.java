@@ -32,6 +32,10 @@ public final class WaterCourses {
     private static final double LONG = 800, LONG_BY_RIVER = 450, LONG_BRANCH = 300;
     /** Half its width where it springs. */
     private static final double SPRING = .4;
+    /** Half the width of the pool it springs from, at least and more by chance; and metres that the ground around that may differ in height. */
+    private static final double POOL_LEAST = 4.6, POOL_MORE = 2.4, POOL_UNEVEN = 7;
+    /** How deep its shaft is, by half its width. */
+    private static final double POOL_DEEP = 1.6;
     /** Metres that noise adds to the ground water runs by, or it would run straight down even slopes. */
     private static final double STRAY = 1.5;
     /** Half the width of a stream, metres: at least, and more by the root of the points whose rain it has; and at most. */
@@ -358,7 +362,7 @@ public final class WaterCourses {
                     least   = Math.min(least, runs[n][3 * PIECES + 2]);
                 }
                 if (spring) {
-                    runs[4] = curve(i, px[i], pz[i], SPRING, Double.MAX_VALUE);
+                    runs[4] = curve(i, px[i], pz[i], SPRING, pool(i));
                     least   = runs[4][3 * PIECES + 2];
                 }
                 endLevel[i] = least;
@@ -376,6 +380,18 @@ public final class WaterCourses {
                 }
                 if (widened) widen(i);
             }
+        }
+
+        /** The pool that a stream springs from. Returns its level, or the greatest number there is if there is no room for one. */
+        private double pool(int i) {
+            // not by the chance that all else here follows from, or every pond would move
+            double radius = POOL_LEAST + POOL_MORE * DrainageMap.chance(seed, Math.round(x(i)), Math.round(z(i)), 22);
+            if (rivers.distance(px[i], pz[i], 60) < radius + 8) return Double.MAX_VALUE;
+            double[] rim = around(px[i], pz[i], radius);
+            if (rim[1] - rim[0] > POOL_UNEVEN) return Double.MAX_VALUE;
+            double level = Math.max(floor[i], Math.min(rim[0], ground(px[i], pz[i])) - SUNK);
+            out.spring(px[i], pz[i], radius, level, POOL_DEEP * radius);
+            return level;
         }
 
         /** Where a stream leaves what belongs to one point for the next. */

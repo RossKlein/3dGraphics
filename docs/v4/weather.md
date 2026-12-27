@@ -52,6 +52,28 @@ shadow on lies on the same ray to the sun as the tree, so it is just as dark.
 go with the gusts, more the further out they reach, and leaves tremble. Of bushes only
 leaves move. Every pass moves a thing alike, so shadows sway too.
 
+## Horizon and haze
+
+The sky is palest at the horizon, which is where haze has hidden land and sea, some 4.5 km off. From high up that lies below eye level:
+`horizonDip` in `common/atmosphere.glsl` lowers it by the camera's height above the sea, 5 degrees at 400 m. Haze (`horizonColor`) ends in the
+colour that the sky has there, with the wide glare of the sun, so that no line shows between them. The sun itself still sets at eye level.
+
+**From high up there is less haze** (`Haze`), or all the land below would be pale. From sea level it begins at 1,000 m and thickens evenly; the higher
+up, the more it is only a breath at first and thickens ever faster: from 1,200 m, 5 % at 1,500 m and 15 % at 2,000 m. It always hides 93 % where the
+land ends, 4 km to the side. Shaders ask `hazeOver` in `common/atmosphere.glsl`, none has a formula of its own.
+
+## Mist on the ground
+
+Shows how far off things in a forest are, long before the haze of the whole world begins at 1,000 m. `MistRenderer`, `res/shaders/mist`.
+
+- **Where:** by the kind of ground, `GroundType.misty`: most in swamp and cloud forest, then dense jungle, less under light canopy and in
+  clearings, a trace on grassland, none on coasts and dry land. `map.glsl` writes that for every 16 m up to 2 km, smoothed over some 60 m, with
+  thicker and thinner patches that drift slowly.
+- **How:** `lay.glsl` goes along the view to what each pixel shows, in 12 steps. Mist gets thinner upwards from the ground (`DEEP`), so
+  crowns stand out of it. It begins 12 to 45 m from the camera and is thicker while the sun is low and at night.
+- **Order:** last of what is seen through, over water and clouds. It knows only the depth of solid things, so on water it reaches down to the bed.
+- **To change:** `THICK` first, then `SHADE` for its colour. Shadows do not show in it, so there are no beams of light between the trees.
+
 ## Cost
 
 2560 x 1440, RTX 3080 Laptop. Clouds 1.6 to 2.6 ms with nothing before the sky, up to 3.2 ms inside one, 0.5 ms or less in a forest. Keeping the
@@ -60,6 +82,6 @@ Under cumulus nothing was saved there, as few blocks of 200 m are wholly dark.
 
 ## Not done
 
-- Rain, fog, lightning.
+- Rain, fog over the whole land, lightning.
 - Clouds do not show one by one in water, only as a grey tint.
 - `TemporalBlend` takes the sky to be endlessly far, so clouds near by may smear a little in fast flight.

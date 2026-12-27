@@ -89,7 +89,7 @@ final class TerrainRing {
 
     // ---- Reusable upload buffers ------------------------------------------
 
-    private static final float[] DRY = {Surface.NO_WATER, 0, 0}, NO_SWELL = {-2600, 0, 0};
+    private static final float[] DRY = {Surface.NO_WATER, 0, 0, 0}, NO_SWELL = {-2600, 0, 0};
 
     /** Each holds one tile, the most that is uploaded at once. */
     private FloatBuffer heightBuf;
@@ -160,7 +160,7 @@ final class TerrainRing {
 
         heightBuf = MemoryUtil.memAllocFloat(4 * TileKey.SAMPLES * TileKey.SAMPLES);
         colourBuf = MemoryUtil.memAllocInt(TileKey.SAMPLES * TileKey.SAMPLES);
-        waterBuf  = MemoryUtil.memAllocFloat(3 * TileKey.SAMPLES * TileKey.SAMPLES);
+        waterBuf  = MemoryUtil.memAllocFloat(4 * TileKey.SAMPLES * TileKey.SAMPLES);
         swellBuf  = MemoryUtil.memAllocFloat(3 * TileKey.SAMPLES * TileKey.SAMPLES);
     }
 
@@ -274,9 +274,9 @@ final class TerrainRing {
                     shore  = source.shore()[i] / Surface.SHORE_STEPS;
                     lush   = (source.lush()[i] & 0xFF) / 255f;
                     if (swell != null) swellBuf.put(swell[3 * i]).put(swell[3 * i + 1]).put(swell[3 * i + 2]);
-                    if (water != null) waterBuf.put(water[3 * i]).put(water[3 * i + 1]).put(water[3 * i + 2]);
+                    if (water != null) waterBuf.put(water, 4 * i, 4);
                 }
-                boolean near = water != null && waterBuf.get(waterBuf.position() - 3) > Surface.NO_WATER;
+                boolean near = water != null && waterBuf.get(waterBuf.position() - 4) > Surface.NO_WATER;
                 int     tx   = sx & (NV - 1), tz = sz & (NV - 1);
                 if (wet[tz * NV + tx] != near) {
                     wet[tz * NV + tx] = near;
@@ -308,9 +308,9 @@ final class TerrainRing {
         if (water != null) {
             GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, ground.waterTex());
             GL12.glTexSubImage3D(GL30.GL_TEXTURE_2D_ARRAY, 0, tx, tz, lod, x1 - x0, z1 - z0, 1,
-                    GL11.GL_RGB, GL11.GL_FLOAT, waterBuf);
+                    GL11.GL_RGBA, GL11.GL_FLOAT, waterBuf);
         } else {
-            GL44.glClearTexSubImage(ground.waterTex(), 0, tx, tz, lod, x1 - x0, z1 - z0, 1, GL11.GL_RGB, GL11.GL_FLOAT, DRY);
+            GL44.glClearTexSubImage(ground.waterTex(), 0, tx, tz, lod, x1 - x0, z1 - z0, 1, GL11.GL_RGBA, GL11.GL_FLOAT, DRY);
         }
         if (swell != null) {
             GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, ground.swellTex());

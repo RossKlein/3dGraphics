@@ -40,6 +40,8 @@ out vec3 vNormal;
 out vec2 vUv;
 out vec3 vMore;
 flat out vec2 vShare;
+out vec3 vInTree;      // metres from its foot, without the wind
+flat out int vOwn;     // a number of the tree's own
 
 void main() {
 #ifdef COPIES
@@ -80,6 +82,12 @@ void main() {
 #ifdef LEAVES
     rel        += flutter(aPosition);
 #endif
+#ifdef COPIES
+    vOwn        = kind & 0xFFFF;
+#else
+    vOwn        = 0;
+#endif
+    vInTree     = aPosition;
     gl_Position = uProjection * (uView * vec4(rel, 1.0));
     vRelPos     = rel;
     vNormal     = normal;

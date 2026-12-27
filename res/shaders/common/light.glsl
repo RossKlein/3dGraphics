@@ -16,7 +16,7 @@ const vec3  SUN_LOW      = vec3(1.0, 0.76, 0.5);
 const float SUN_WRAP     = 0.09;
 // Bluish, and nearly all the light there is for what is turned from the sun, so strong enough to show its shape.  Most
 // of it comes from above, and more from the sun's side of the sky than from the other, so that faces in shade differ.
-const vec3  SKY_LIGHT    = vec3(0.47, 0.52, 0.62);
+const vec3  SKY_LIGHT    = vec3(0.48, 0.52, 0.59);
 const float SKY_LEVEL    = 0.6;     // on an upright face
 const float SKY_UP       = 0.26;    // more on one that looks up, as much less on one that looks down
 const float SKY_SUNWARD  = 0.14;    // and towards the sun's azimuth

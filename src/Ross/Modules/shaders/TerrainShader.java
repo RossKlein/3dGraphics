@@ -1,7 +1,6 @@
 package Ross.Modules.shaders;
 
 import Ross.Modules.soil.SoilRecipe;
-import Ross.Modules.rock.RockCharacter;
 import Ross.Modules.world.World;
 
 /**
@@ -16,28 +15,23 @@ import Ross.Modules.world.World;
  *
  * <p>Camera, sun and haze come from the {@code FrameData} uniform block.
  */
-public class TerrainShader extends RockColouredShader {
+public class TerrainShader extends Shader {
 
     private static final String VERT = "/shaders/terrain/vertex.glsl";
     private static final String FRAG = "/shaders/terrain/fragment.glsl";
     private static final String DEPTH = "/shaders/common/depth.glsl";
 
-    /**
-     * @param dry  the world's stone in arid places
-     * @param damp its stone in humid ones
-     */
-    public TerrainShader(RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        super(VERT, FRAG, defines());
-        setColours(dry, damp);
+    public TerrainShader() {
+        this(FRAG);
     }
 
-    private TerrainShader() {
-        super(VERT, DEPTH, defines());
+    private TerrainShader(String fragment) {
+        super(VERT, fragment, defines());
     }
 
     /** As the ground is drawn, but its depth alone, for the shadow map. */
     public static TerrainShader shadow() {
-        return new TerrainShader();
+        return new TerrainShader(DEPTH);
     }
 
     private static ShaderDefines defines() {

@@ -24,7 +24,7 @@ import static org.lwjgl.opengl.GL45.glBindTextureUnit;
 /**
  * What {@code common/ground.glsl} reads: two array textures with a layer for each ring, heights with the climate's
  * dampness, the distance to the water and how well things grow ({@code RGBA32F}) and kinds of ground with rock ({@code RGBA8}: red the kind,
- * green the stone, blue the direction of the water, alpha the rock), and a uniform block that says where each ring lies relative to the camera. With them go the table of the kinds of ground and a small
+ * green the stone and how white it is, blue the direction of the water, alpha the rock), and a uniform block that says where each ring lies relative to the camera. With them go the table of the kinds of ground and a small
  * texture of random numbers for the noise of the soil, and what {@code common/stone.glsl} reads: the textures of the
  * world's stones and a table of which are whose.
  */
@@ -84,7 +84,7 @@ final class GroundTextures {
     void init() {
         heightTex  = createTexture(GL_RGBA32F, GL_RGBA, GL_FLOAT);
         colourTex  = createTexture(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
-        waterTex   = createTexture(GL_RGB16F, GL_RGB, GL_FLOAT);
+        waterTex   = createTexture(GL_RGBA16F, GL_RGBA, GL_FLOAT);
         swellTex   = createTexture(GL_RGB32F, GL_RGB, GL_FLOAT);
         latticeTex = createLattice();
         kindBuffer = createKinds();
@@ -200,7 +200,8 @@ final class GroundTextures {
         int layers = 0;
         for (int slot = 0; slot < which.size(); slot++) {
             layers += which.get(slot).across() == null ? 2 : 3;
-            stoneTable[4 * slot + 3] = which.get(slot).directed() ? 1 : 0;
+            StoneRecipe stone = which.get(slot);
+            stoneTable[4 * slot + 3] = stone.directed() ? 1 : 0;
         }
         if (stones != null) stones.dispose();
         stones = new TexturePool(StoneMaker.TEXELS, layers);

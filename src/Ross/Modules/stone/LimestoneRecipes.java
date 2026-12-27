@@ -11,7 +11,7 @@ final class LimestoneRecipes {
 
     private LimestoneRecipes() { }
 
-    static final StoneRecipe CHALK = new StoneRecipe("6", "Chalk spall", false, false, false, canvas -> {
+    static final StoneRecipe CHALK = new StoneRecipe("6", "Chalk spall", false, StoneRecipe.Colour.WHITE, false, canvas -> {
         Surfaces.lumps(canvas, .16f, .008f);
         Marks.spalls(canvas, 10, .22f, .012f, .4f);
         Marks.spalls(canvas, 65, .05f, .005f, .4f);
@@ -34,7 +34,7 @@ final class LimestoneRecipes {
         Surfaces.clouds(canvas, .14f);
     });
 
-    static final StoneRecipe GULLIED = new StoneRecipe("7", "Gullied chalk", true, false, false, canvas -> {
+    static final StoneRecipe GULLIED = new StoneRecipe("7", "Gullied chalk", true, StoneRecipe.Colour.RED, false, canvas -> {
         Fractal body = canvas.fractal(.25f, .55);
         canvas.add((u, v) -> .04f * body.damped(u, v, .35f));
         Cracks cracks = new Cracks(canvas);
@@ -51,7 +51,7 @@ final class LimestoneRecipes {
         Surfaces.clouds(canvas, .14f);
     });
 
-    static final StoneRecipe FLAKED = new StoneRecipe("8", "Flaked limestone", true, false, false, canvas -> {
+    static final StoneRecipe FLAKED = new StoneRecipe("8", "Flaked limestone", true, StoneRecipe.Colour.WHITE, false, canvas -> {
         Fractal body = canvas.fractal(.4f, .48);
         canvas.add((u, v) -> .018f * body.hybrid(u, v));
         Steps.flakes(canvas, .55f, .012f, .06f);
@@ -75,7 +75,7 @@ final class LimestoneRecipes {
         Surfaces.clouds(canvas, .14f);
     });
 
-    static final StoneRecipe PITTED = new StoneRecipe("9", "Pitted limestone", true, false, false, canvas -> {
+    static final StoneRecipe PITTED = new StoneRecipe("9", "Pitted limestone", true, StoneRecipe.Colour.WHITE, false, canvas -> {
         Fractal body = canvas.fractal(.3f, .55);
         canvas.add((u, v) -> .018f * body.hetero(u, v));
         Marks.pits(canvas, 2800, .003f, .016f, .7f);
@@ -89,7 +89,7 @@ final class LimestoneRecipes {
         Surfaces.clouds(canvas, .16f);
     });
 
-    static final StoneRecipe RAINWORN = new StoneRecipe("10", "Rain-grooved", true, false, true, canvas -> {
+    static final StoneRecipe RAINWORN = new StoneRecipe("10", "Rain-grooved", true, StoneRecipe.Colour.RED, true, canvas -> {
         Surfaces.lumps(canvas, .3f, .02f);
         Weathering.rain(canvas, 30000, .6f);
         Cracks cracks = new Cracks(canvas);

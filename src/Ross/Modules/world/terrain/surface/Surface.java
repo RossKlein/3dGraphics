@@ -2,6 +2,7 @@ package Ross.Modules.world.terrain.surface;
 
 import Ross.Modules.world.terrain.noise.Detail;
 import Ross.Modules.world.terrain.region.Regions;
+import Ross.Modules.world.terrain.region.Waters;
 
 import java.util.List;
 
@@ -47,7 +48,7 @@ public final class Surface {
      * @param regions must have every region within {@link #MARGIN} of the area being filled
      * @param heights metres above sea level; the sea floor is negative
      * @param colours {@code rock << 24 | seaward << 16 | stone << 8 | type}, which OpenGL reads as RGBA bytes: type is
-     *                the ordinal of the {@link GroundType}, stone a slot of {@code WorldStones}, and seaward the
+     *                the ordinal of the {@link GroundType}, stone as in {@link StoneMap}, and seaward the
      *                direction of the water in 256ths of a turn from x to z. The terrain shader paints rock over the
      *                soil: where rock is 255 on all but nearly level ground, and where it is 0 only on very steep ground
      */
@@ -62,8 +63,9 @@ public final class Surface {
      * @param shore how far it is to the coastline in {@link #SHORE_STEPS}, at most {@link #SHORE_MOST} metres on land and negative in water, or
      *              null if not wanted
      * @param lush  how well things grow, 0 to 255 read as unsigned, or null if not wanted
-     * @param water three numbers a point, or null if not wanted: metres that the water of a stream or pond stands above
-     *              the ground, which is less than none beside it, and metres a second that it flows in x and z
+     * @param water four numbers a point, or null if not wanted: metres that the water of a stream or pond stands above
+     *              the ground, which is less than none beside it, metres a second that it flows in x and z, and 0 to 1 how much of it is left where it
+     *              runs out into the sea; in and beside the pool of a spring that is from 1 at the edge to 2 in the middle
      * @param swell three numbers a point, or null if not wanted: metres to the land that waves run towards, negative before it, 0 to 1 how much
      *              open water they come over, and 0 to 1 how much rougher high land makes the sea
      * @return whether there is any such water
@@ -95,9 +97,10 @@ public final class Surface {
                 if (water != null) {
                     boolean near = point.water.edge != Double.POSITIVE_INFINITY;
                     wet |= near;
-                    water[3 * index]     = near ? (float) Math.max(NO_WATER, point.water.level - point.height) : NO_WATER;
-                    water[3 * index + 1] = near ? (float) point.water.flowX : 0;
-                    water[3 * index + 2] = near ? (float) point.water.flowZ : 0;
+                    water[4 * index]     = near ? (float) Math.max(NO_WATER, point.water.level - point.height) : NO_WATER;
+                    water[4 * index + 1] = near ? (float) point.water.flowX : 0;
+                    water[4 * index + 2] = near ? (float) point.water.flowZ : 0;
+                    water[4 * index + 3] = near ? look(point.water) : 0;
                 }
             }
         }
@@ -118,6 +121,11 @@ public final class Surface {
         SurfacePoint point = new SurfacePoint(new Detail(spacing));
         point.region = new RegionPatch(regions, minX, minZ, maxX, maxZ);
         return point;
+    }
+
+    /** A little above 1 just beside a spring. */
+    private static float look(Waters.At water) {
+        return (float) (water.spring > 0 ? 1.03 + .97 * water.spring : water.welling > .5 && water.edge < 7 ? 1.03 : water.held);
     }
 
     /** Runs every layer on one point. */

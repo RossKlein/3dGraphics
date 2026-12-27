@@ -1,7 +1,6 @@
 package Ross.Modules.shaders;
 
 import Ross.Modules.soil.SoilRecipe;
-import Ross.Modules.rock.RockCharacter;
 import Ross.Modules.world.World;
 import Ross.Modules.world.terrain.placement.PlateLie;
 import org.lwjgl.opengl.GL20;
@@ -33,8 +32,8 @@ import org.lwjgl.opengl.GL30;
  * <li>which pixels it has, for dissolving: from and to which threshold of {@code common/dither.glsl}, 0 to 1 in
  *     65535ths, the first in the low half
  * <li>metres across, a float, negative for a plate, which is bent to the ground
- * <li>in the low twelve bits the dampness of the climate, 0 to 1 in 4095ths, which decides the colour of the stone, in
- *     the next four which of the world's stones it is; then a signed byte each for x and z of the unit normal of the rock's beds in its mesh, in 127ths
+ * <li>in the low seven bits the dampness of the climate, 0 to 1 in 127ths, which darkens the stone, in the next five
+ *     how white that is, 0 for red to 1 in 31sts, in four more which of the world's stones it is; then a signed byte each for x and z of the unit normal of the rock's beds in its mesh, in 127ths
  * <li>for a plate the number of its block in the storage block at {@link #LIES}, see {@code PlateLie}; for any other rock
  *     the metres that its undersides are let down, a float
  * </ol>
@@ -43,7 +42,7 @@ import org.lwjgl.opengl.GL30;
  *
  * <p>Camera, sun and haze come from the {@code FrameData} uniform block.
  */
-public class RockShader extends RockColouredShader {
+public class RockShader extends Shader {
 
     public static final float NO_TINT   = 0f;
     public static final float SAND_TINT = 1f;
@@ -63,9 +62,6 @@ public class RockShader extends RockColouredShader {
     private static final String FRAG      = "/shaders/rock/fragment.glsl";
     private static final String DEPTH     = "/shaders/common/depth.glsl";
 
-    private static final RockCharacter.Stone SHOWN_DRY  = new RockCharacter.Stone(0xC4C6C3, 0x939799);
-    private static final RockCharacter.Stone SHOWN_DAMP = new RockCharacter.Stone(0x87909C, 0x545D68);
-
     // Fixed by layout qualifiers in the GLSL.
     private static final int OFFSET = 0;
     private static final int SCALE  = 1;
@@ -76,33 +72,23 @@ public class RockShader extends RockColouredShader {
 
     public RockShader() {
         super(VERT, FRAG, defines());
-        setColours(SHOWN_DRY, SHOWN_DAMP);
     }
 
-    private RockShader(ShaderDefines defines, RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        super(INSTANCED, FRAG, defines);
-        setColours(dry, damp);
+    private RockShader(String fragment, ShaderDefines defines) {
+        super(INSTANCED, fragment, defines);
     }
 
-    /** Depth alone. */
-    private RockShader(ShaderDefines defines) {
-        super(INSTANCED, DEPTH, defines);
-    }
-
-    /**
-     * @param dry  the world's stone in arid places
-     * @param damp its stone in humid ones
-     */
-    public static RockShader instanced(RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        return new RockShader(inGround(), dry, damp);
+    /** The rocks of a world. */
+    public static RockShader instanced() {
+        return new RockShader(FRAG, inGround());
     }
 
     /**
      * As {@link #instanced}, for the copies that are only partly there. It discards pixels, which keeps the GPU from
      * skipping hidden ones early, so the rest are not drawn with it.
      */
-    public static RockShader dissolving(RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        return new RockShader(inGround().put("FADING", 1), dry, damp);
+    public static RockShader dissolving() {
+        return new RockShader(FRAG, inGround().put("FADING", 1));
     }
 
     /**
@@ -111,12 +97,12 @@ public class RockShader extends RockColouredShader {
      * threshold of a record is here how far, 0 to 1, and all pixels count from 0.
      */
     public static RockShader dissolvingShadow() {
-        return new RockShader(inGround().put("FADING", 1).put("CASTING", 1));
+        return new RockShader(DEPTH, inGround().put("FADING", 1).put("CASTING", 1));
     }
 
     /** As {@link #instanced}, but depth alone, for the shadow map. */
     public static RockShader shadow() {
-        return new RockShader(inGround());
+        return new RockShader(DEPTH, inGround());
     }
 
     private static ShaderDefines inGround() {

@@ -149,6 +149,11 @@ Built in `EyeAdaptation`; every number to tune is in `res/shaders/exposure/tunin
   frames, slower into the dark than into the light. Nothing is read back, so nothing waits.
 - **Showing:** the picture is made brighter by that much and gets more contrast the further the eye is open. In an open landscape by day
   the eye is as far closed as it goes and changes nothing. In the same step the picture goes through the tonemapping below.
+- **What the sun shines on in a dark place** is brightened less than the rest (`HOLDS_BACK`), and gets little of the added contrast
+  (`BRIGHTENS`), in `exposure/opened.glsl`. With all of both, leaves in the sun were almost white while one stood in a jungle.
+- **Against the sun** it stays closed (`SUN_CLOSES`), so that trunks, leaves and rocks before the sun are nearly black, as in life. The brightest part of
+  the picture does not count in the mean, so without this it opened there too. It goes by how directly one looks at the sun and by how
+  much of the picture glares: in a cave or behind a rock with no sky to see it opens as elsewhere.
 - **At night** it opens less, and at dusk it hardly does in the open, so that they stay what they are.
 - **A new world** or a jump of the camera starts already used to the light.
 - **Order:** last before the UI. `TemporalBlend` compares frames, and god rays tell sky from land by fixed brightnesses, so both must see
@@ -171,8 +176,12 @@ Built in `AmbientOcclusion` as GTAO, from the depth of the picture; on and off i
 ### Tonemapping
 What is drawn may be brighter than white (1), and AgX (`common/agx.glsl`) makes of it what a screen can show: bright light is pressed
 together and goes pale, as on film, instead of being cut off. The numbers are the `TONE_...` ones in `exposure/tuning.glsl`: brightness,
-contrast by day and by night, saturation. Plain AgX looks grey and flat here, so it is set close to its look called Punchy.
+contrast by day and by night, saturation. Plain AgX looks grey and flat here, so it is set between that and its look called Punchy.
 
+- **Darks** have a contrast and a saturation of their own (`TONE_CONTRAST_DARKS`, `TONE_SATURATION_DARKS`; what counts as dark is `AGX_DARK` in
+  `common/agx.glsl`). With those of the rest, leaves in the shade came out at a third to three quarters of the brightness they are drawn with.
+- **Highlights** are spread up to white again after it (`TONE_HIGHLIGHTS`, `agxHighlights`): AgX shows white as a light grey of 208 of 255, and foam
+  in the sun and in half the light were nearly the same grey. Less of it the further the eye has opened, or leaves in the sun would wash out.
 - **Beyond white** go the sun and its glow (`DISC_BRIGHT`, `GLOW_BRIGHT` in `sky/fragment.glsl`), clouds in the sun (`BEYOND_WHITE` in
   `clouds/march.glsl`), the sun mirrored in the sea and in streams (`GLITTER_MOST`, `GLINT_STRENGTH`), and foam a little. Whatever is new
   and shines should do so too: 1 is white and comes out as a light grey.
@@ -180,6 +189,12 @@ contrast by day and by night, saturation. Plain AgX looks grey and flat here, so
 - **Buffers** hold 16 bit floating point numbers, twice the size of the ten bits before. `temporal/fragment.glsl` drops what is no
   number, as it would stay in the blend for good.
 - **On and off** in the settings menu (`toneMapped`). Off cuts off at white, as before there was tonemapping, but the sun's glow is wider now.
+
+### Colour correction
+Last of all, in the same step (`exposure/grade.glsl`), with tonemapping on or off: greens lose some of their colour and go towards olive,
+at the same brightness; reds and oranges get a little more; what is dark gets slightly cool, what is bright slightly warm, but not the blue sky; and the whole picture gets warmer by `WARMTH`. Yellow, turquoise and blue do
+not count as green, so sand and sea keep their colours. The numbers are in `exposure/tuning.glsl` (`GREENS_...`, `REDS_STRONGER`, `..._TINT`, and `..._SATURATION` for mids and highlights without the shadows); on and
+off in the settings menu (`colourCorrected`).
 - **The matrices** are easy to get turned round: the rows of each add up to 1, or white turns blue.
 
 ## 3. Adding new things to a world

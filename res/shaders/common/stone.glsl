@@ -60,7 +60,7 @@ vec4 stoneFace(ivec4 stone, int layer, uint key, bool turned, vec4 p, vec2 dpdx,
 vec4 stoneSurface(int slot, uint seed, bool free, vec3 fine, vec3 large, vec3 n, vec3 dpdx, vec3 dpdy, float away) {
     ivec4 stone = uStones[slot];
     if (stone.z < 0) return vec4(0.0);      // not there yet
-    bool  turned  = free && stone.w == 0;
+    bool  turned  = free && (stone.w & 1) == 0;
     float strong  = mix(STONE_KEPT, STONE_RELIEF, smoothstep(STONE_CLOSE.x, STONE_CLOSE.y, away));
     vec3  facing  = abs(n);
     float least   = max(facing.x, max(facing.y, facing.z)) - STONE_HEIGHT - STONE_SEAM;

@@ -4,6 +4,7 @@
 #include "common/light.glsl"
 #include "common/shadow.glsl"
 #include "common/dither.glsl"
+#include "common/hash.glsl"
 
 // Pictures of leaves with holes between them.  Defines supplied by TreeShader: LEAF_SLOPE that a full channel of the
 // slopes stands for; DEPTH for depth alone, and SPOTS too for the shadow map; FOREMOST if the depth of these leaves is
@@ -31,9 +32,44 @@ const float GLOW    = 0.34;
 
 out vec4 outColor;
 
-#ifdef SPOTS
-#include "common/hash.glsl"
+#ifndef DEPTH
+in vec3 vInTree;      // metres from the foot of the tree, without the wind
+flat in int vOwn;     // a number of the tree's own
 
+// ---- Far crowns -------------------------------------------------------
+// From afar the gaps between the leaves of a picture blur into one even green.  Lighter and darker spots take their place,
+// in sizes that are some pixels across, and stay where they are on the tree.
+const float FAR_CONTRAST = 0.34;                          // how much lighter and darker each size of spots makes it: 0 is even
+const vec4  FAR_SPOTS    = vec4(0.45, 1.1, 2.7, 6.5);     // metres across
+const vec2  FAR_FROM     = vec2(0.04, 0.12);              // metres that a pixel covers from where they begin, and are full
+const vec2  FAR_PIXELS   = vec2(1.5, 3.5);                // pixels across from which spots of a size show, and show in full
+const float FAR_DARKEST  = 0.40;
+const float FAR_LIGHTER  = 0.40;                          // how strong the lighter ones are against the darker: more washes out leaves in the sun
+
+float spotNoise(vec3 p, int seed) {
+    ivec3 i = ivec3(floor(p)) + ivec3(seed * 31, 0, seed * 17);
+    vec3  f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(rockHash(i),                  rockHash(i + ivec3(1, 0, 0)), f.x),
+                   mix(rockHash(i + ivec3(0, 1, 0)), rockHash(i + ivec3(1, 1, 0)), f.x), f.y),
+               mix(mix(rockHash(i + ivec3(0, 0, 1)), rockHash(i + ivec3(1, 0, 1)), f.x),
+                   mix(rockHash(i + ivec3(0, 1, 1)), rockHash(i + ivec3(1, 1, 1)), f.x), f.y), f.z);
+}
+
+// What the colour of a leaf is multiplied with.  pixel is how many metres one covers.
+float farSpots(float pixel) {
+    float far = smoothstep(FAR_FROM.x, FAR_FROM.y, pixel);
+    if (far <= 0.0) return 1.0;
+    float sum = 0.0;
+    for (int size = 0; size < 4; size++) {
+        float seen = smoothstep(FAR_PIXELS.x, FAR_PIXELS.y, FAR_SPOTS[size] / pixel);
+        if (seen > 0.0) sum += seen * (2.0 * spotNoise(vInTree / FAR_SPOTS[size], vOwn + 7 * size) - 1.0);
+    }
+    return max(1.0 + FAR_CONTRAST * far * (sum > 0.0 ? FAR_LIGHTER * sum : sum), FAR_DARKEST);
+}
+#endif
+
+#ifdef SPOTS
 // The middle of the crown, camera-relative, and a number of its own; that is 0 if the leaves are to cast as they are.
 #ifdef COPIES
 flat in vec4 crown;
@@ -114,6 +150,8 @@ void main() {
 #endif
     }
 
+    colour *= farSpots(min(length(dpdx), length(dpdy)));
+
     float open = mix(0.35, 1.0, vMore.y);
     vec3  lit  = sunAndSky(n, 1.0) * colour * open;
     // Seen against the sun a leaf glows, and a little from any side that is turned from it.
@@ -121,7 +159,7 @@ void main() {
     float behind  = max(-dot(n, uSunDir), 0.0);
     lit += colour * THROUGH * (GLOW * (0.9 * against + 0.45 * behind + 0.12) * sunReach * sunUp() * open);
 
-    float haze = 1.0 - exp(-max(0.0, length(vRelPos) - uHazeStart) * uHazeDensity);
+    float haze = hazeOver(length(vRelPos));
     outColor = vec4(mix(lit, horizonColor(uTimeOfDay, vRelPos), clamp(haze, 0.0, 1.0)), hideableLight(haze));
 #endif
 }

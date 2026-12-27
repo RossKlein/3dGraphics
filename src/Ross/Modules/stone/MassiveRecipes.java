@@ -14,7 +14,7 @@ final class MassiveRecipes {
 
     private MassiveRecipes() { }
 
-    static final StoneRecipe CRAG = new StoneRecipe("12", "Ridged crag", true, false, false, canvas -> {
+    static final StoneRecipe CRAG = new StoneRecipe("12", "Ridged crag", true, StoneRecipe.Colour.WHITE, false, canvas -> {
         Fractal ridges = canvas.fractal(.25f, .5), warp = canvas.fractal(.15f, .55);
         canvas.add((u, v) -> {
             float w = .03f * warp.fbm(u, v);
@@ -32,14 +32,14 @@ final class MassiveRecipes {
         Surfaces.clouds(canvas, .14f);
     });
 
-    static final StoneRecipe JOINTED = new StoneRecipe("13a", "Shifted blocks", true, false, false,
+    static final StoneRecipe JOINTED = new StoneRecipe("13a", "Shifted blocks", true, StoneRecipe.Colour.WHITE, false,
             MassiveRecipes::blockGrain, null, canvas -> {
                 Surfaces.lumps(canvas, 3f, .12f);
                 Blocks.shift(canvas, 5, 5, .22f, .5f, .026f, .2f, .18f);
                 Surfaces.clouds(canvas, .12f);
             });
 
-    static final StoneRecipe STACKED = new StoneRecipe("13b", "Stacked blocks", true, false, false,
+    static final StoneRecipe STACKED = new StoneRecipe("13b", "Stacked blocks", true, StoneRecipe.Colour.RED, false,
             MassiveRecipes::blockGrain, null, canvas -> {
                 Surfaces.lumps(canvas, 3f, .1f);
                 Blocks.shift(canvas, 3, 6, .28f, .4f, .03f, .55f, .36f);
@@ -47,14 +47,14 @@ final class MassiveRecipes {
                 Surfaces.clouds(canvas, .12f);
             });
 
-    static final StoneRecipe SLABBED = new StoneRecipe("13c", "Leaning slabs", true, false, false,
+    static final StoneRecipe SLABBED = new StoneRecipe("13c", "Leaning slabs", true, StoneRecipe.Colour.RED, false,
             MassiveRecipes::blockGrain, null, canvas -> {
                 Surfaces.lumps(canvas, 2f, .09f);
                 Blocks.shift(canvas, 3, 3, .35f, 1.3f, .045f, .9f, .5f);
                 Surfaces.clouds(canvas, .14f);
             });
 
-    static final StoneRecipe FLINT_BOLD = new StoneRecipe("15a", "Shell: bold bowls", true, false, false,
+    static final StoneRecipe FLINT_BOLD = new StoneRecipe("15a", "Shell: bold bowls", true, StoneRecipe.Colour.RED, false,
             MassiveRecipes::flintGrain, null, canvas -> {
                 Surfaces.lumps(canvas, 4f, .1f);
                 Conchoids bowls = new Conchoids(canvas, 2.2f, .42f);
@@ -63,7 +63,7 @@ final class MassiveRecipes {
                 Surfaces.clouds(canvas, .1f);
             });
 
-    static final StoneRecipe FLINT_QUIET = new StoneRecipe("15c", "Shell: quiet", true, false, false,
+    static final StoneRecipe FLINT_QUIET = new StoneRecipe("15c", "Shell: quiet", true, StoneRecipe.Colour.WHITE, false,
             MassiveRecipes::flintGrain, null, canvas -> {
                 Surfaces.lumps(canvas, 3f, .16f);
                 Conchoids bowls = new Conchoids(canvas, 1.3f, .22f);
@@ -110,7 +110,7 @@ final class MassiveRecipes {
         }
     }
 
-    static final StoneRecipe CRAZED = new StoneRecipe("14", "Crazed rock", true, false, false,
+    static final StoneRecipe CRAZED = new StoneRecipe("14", "Crazed rock", true, StoneRecipe.Colour.WHITE, false,
             canvas -> {
                 Surfaces.lumps(canvas, .2f, .007f);
                 crazed(canvas, .16f, .0025f, .005f);

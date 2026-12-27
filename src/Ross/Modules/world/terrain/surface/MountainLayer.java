@@ -19,6 +19,12 @@ public final class MountainLayer implements SurfaceLayer {
     private static final double BARE_FROM = 34, BARE_ALL = 39;
     /** Degrees by which that border is lower high up, where little soil holds, and the heights between which it falls. */
     private static final double THIN = 14, THIN_FROM = 120, THIN_ALL = 380;
+    /**
+     * Where the ground around is gentle, soil holds at any height and reaches this many degrees steeper: grass spreads
+     * from a level top over its shoulders, and a wall stays bare. The degrees are of the slope around, from which on
+     * there is less of that, and none.
+     */
+    private static final double SPREAD = 11, GENTLE_ALL = 28, GENTLE_NONE = 41;
     /** Degrees by which noise moves that border, so that it is ragged but still follows the faces. */
     private static final double RAGGED = 4;
     /** The corners of the faces are the same for every spacing, so the mass is read at the finest one. */
@@ -52,14 +58,23 @@ public final class MountainLayer implements SurfaceLayer {
         point.mountainRock = bare(point, amount, height, steepness) * (1 - grown);
     }
 
-    /** How bare the rock is, from how steep the face is here. The hills under it are gentle, so they are left out. */
+    /**
+     * How bare the rock is, from how steep the face is here and how gentle the ground around. The hills under it are
+     * gentle, so they are left out.
+     */
     private double bare(SurfacePoint point, double amount, double height, double steepness) {
         double x = point.x, z = point.z;
         double ragged = noise.smooth(RIM_EDGE, 31, x, z, point.detail)
                 + 0.5 * noise.smooth(RIM_PATCHES, 11, x, z, point.detail);
-        double slope = Math.toDegrees(Math.atan(steepness));
+        double slope = Math.toDegrees(Math.atan(steepness)) + RAGGED * ragged;
         double thin = THIN * smoothstep(THIN_FROM, THIN_ALL, height);
-        return smoothstep(BARE_FROM - thin, BARE_ALL - thin, slope + RAGGED * ragged) * smoothstep(0.02, 0.25, amount);
+        // What is around can only matter between the two
+        if (slope <= BARE_FROM - thin) return 0;
+        if (slope >= BARE_ALL + SPREAD) return smoothstep(0.02, 0.25, amount);
+        double around = Math.toDegrees(Math.atan(amount * point.facets.steepnessAround(x, z)));
+        double gentle = 1 - smoothstep(GENTLE_ALL, GENTLE_NONE, around);
+        double later = SPREAD * gentle - thin * (1 - gentle);
+        return smoothstep(BARE_FROM + later, BARE_ALL + later, slope) * smoothstep(0.02, 0.25, amount);
     }
 
     /**

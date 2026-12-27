@@ -64,6 +64,7 @@ final class SettingsMenu {
                     (s, percent) -> s.withPictureScale((float) (percent / 100)),
                     percent -> String.format(Locale.ROOT, "%.0f%%", percent)),
             onOff("tonemapping", "Tonemapping (AgX)", UserSettings::toneMapped, UserSettings::withToneMapped),
+            onOff("correction", "Colour correction", UserSettings::colourCorrected, UserSettings::withColourCorrected),
             onOff("occlusion", "Ambient occlusion (GTAO)", UserSettings::ambientOcclusion, UserSettings::withAmbientOcclusion),
             onOff("maximized", "Open maximized", UserSettings::maximized, UserSettings::withMaximized),
             onOff("vsync", "V-sync", UserSettings::vsync, UserSettings::withVsync),

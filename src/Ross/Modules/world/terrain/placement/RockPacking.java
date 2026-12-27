@@ -1,5 +1,7 @@
 package Ross.Modules.world.terrain.placement;
 
+import Ross.Modules.world.terrain.surface.StoneMap;
+
 /**
  * The words of {@link RockTile#look}, which the rock vertex shader unpacks:
  * <ol start="0">
@@ -10,8 +12,8 @@ package Ross.Modules.world.terrain.placement;
  * <li>metres above sea level of the ground under the mesh's origin, a float
  * <li>soil colour as red, green, blue from the lowest byte up, then in the highest how much soil lies on and creeps up
  *     the rock: 0 for bare rock with a hard line at its foot, as on sand
- * <li>in the low twelve bits how damp the climate is where it lies, 0 to 1, which decides the colour of its stone; in
- *     the next four which of the world's stones that is, and in the upper half how many centimetres its undersides are
+ * <li>in the low seven bits how damp the climate is where it lies, 0 to 1, which darkens its stone; in the next five how
+ *     white that is and in four more which of the world's stones, see {@link StoneMap}, and in the upper half how many centimetres its undersides are
  *     let down, see {@link Dropped}
  * </ol>
  */
@@ -29,8 +31,9 @@ public final class RockPacking {
         return share << 24 | (rgb & 0xFF) << 16 | (rgb & 0xFF00) | rgb >> 16 & 0xFF;
     }
 
-    static int stone(double damp, int slot, double dropped) {
-        return (int) Math.round(Math.max(0, Math.min(1, damp)) * 4095) | slot << 12 | (int) Math.round(dropped * 100) << 16;
+    /** @param stone as in {@link StoneMap} */
+    static int stone(double damp, int stone, double dropped) {
+        return (int) Math.round(Math.max(0, Math.min(1, damp)) * 127) | StoneMap.white(stone) << 7 | StoneMap.slot(stone) << 12 | (int) Math.round(dropped * 100) << 16;
     }
 
     /** Metres that the undersides of a rock are let down, from the last word of its look. */

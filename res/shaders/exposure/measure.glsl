@@ -16,6 +16,13 @@ layout(location = 0) uniform float uSeconds;      // since then; negative if the
 const int   BINS   = 64;
 const float STOPS  = 8.0;     // halvings of the brightness that the bins cover, from 1 down
 
+// 0 to 1: how much one looks against the light.  glare is the share of the picture that glares.
+float againstSun(float glare) {
+    float towards = dot(transpose(mat3(uView)) * vec3(0.0, 0.0, -1.0), uSunDir);
+    return smoothstep(cos(radians(SUN_ANGLES.x)), cos(radians(SUN_ANGLES.y)), towards) * smoothstep(GLARE_SHARE.x, GLARE_SHARE.y, glare)
+         * smoothstep(0.0, 0.1, uSunDir.y);
+}
+
 void main() {
     float bins[BINS];
     for (int i = 0; i < BINS; i++) bins[i] = 0.0;
@@ -41,11 +48,13 @@ void main() {
     }
 
     float from = DARKEST * total, to = (1.0 - BRIGHTEST) * total;
-    float sum = 0.0, passed = 0.0;
+    float sum = 0.0, passed = 0.0, glare = 0.0;
+    float glaring = (log2(GLARING) / STOPS + 1.0) * float(BINS - 1);
     for (int i = 0; i < BINS; i++) {
         float next = passed + bins[i];
         sum   += float(i) * max(min(next, to) - max(passed, from), 0.0);
         passed = next;
+        if (float(i) >= glaring) glare += bins[i] / total;
     }
     float mean = (sum / (to - from) / float(BINS - 1) - 1.0) * STOPS;
 
@@ -53,7 +62,7 @@ void main() {
     float enough = mix(log2(ENOUGH_NIGHT), log2(ENOUGH_DAY), day);
     float most   = mix(log2(MOST_NIGHT), log2(MOST_DAY), day);
     // Never less than as drawn, which is how an open landscape is meant to look.
-    float want = clamp((enough - mean) * FOLLOWS, 0.0, most);
+    float want = clamp((enough - mean) * FOLLOWS, 0.0, most) * (1.0 - SUN_CLOSES * againstSun(glare));
 
     open = want;
     if (uSeconds < 0.0) return;

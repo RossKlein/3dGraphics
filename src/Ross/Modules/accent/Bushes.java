@@ -19,6 +19,7 @@ final class Bushes {
     // ---- Pictures ----------------------------------------------------------
 
     private static final Picture ROUND_LEAVES = new Picture("round-leaves", 1, .70f, Bushes::roundLeaves);
+    private static final Picture ROUND_DARK   = new Picture("round-dark-leaves", 1, .70f, Bushes::roundDarkLeaves);
     private static final Picture SEA_GRAPE    = new Picture("sea-grape-leaves", 1, .80f, Bushes::seaGrapeLeaves);
     private static final Picture BROAD        = new Picture("broad-leaves", 1, .90f, Bushes::broadLeaves);
     private static final Picture WHORL        = new Picture("rhododendron-whorl", 1, .50f, Bushes::whorl);
@@ -27,14 +28,20 @@ final class Bushes {
     private static final Picture BLOSSOM      = new Picture("elder-blossom", 1, .30f, Bushes::blossom);
     private static final Picture WILLOW       = new Picture("willow-rods", 1, .52f, Bushes::willowRods);
 
-    static final List<Picture> PICTURES = List.of(ROUND_LEAVES, SEA_GRAPE, BROAD, WHORL, ELDER, OAK, BLOSSOM, WILLOW);
+    static final List<Picture> PICTURES = List.of(ROUND_LEAVES, SEA_GRAPE, BROAD, WHORL, ELDER, OAK, BLOSSOM, WILLOW, ROUND_DARK);
 
-    private static void roundLeaves(Painting p) {
+    private static void roundLeaves(Painting p) { roundLeaves(p, 0x24401C); }
+
+    /** Not as dark at the rim: the round bush is dense and dark enough by the shade within it. */
+    private static void roundDarkLeaves(Painting p) { roundLeaves(p, 0x365625); }
+
+    /** @param rim the colour of the outermost leaves, which lie below the others */
+    private static void roundLeaves(Painting p, int rim) {
         Foliage.Form form = new Foliage.Form(.55f, .60f, .02f, 7, .4f, .0006f, .03f);
         Bunch.round(p, 95, .10f, (on, x, y, heading, z, s) -> {
             float length = on.range(.080f, .115f);
             Foliage.leaf(on, x, y, heading, length, length * .62f, on.range(-.08f, .08f), form, z,
-                    on.vary(Painting.mix(0x24401C, 0x4C7430, s), .14f, .04f), 0x9DB46A);
+                    on.vary(Painting.mix(rim, 0x4C7430, s), .14f, .04f), 0x9DB46A);
         });
     }
 
@@ -148,8 +155,8 @@ final class Bushes {
             V      radii  = new V(1.45 * size, 1.25 * size, 1.4 * size), middle = new V(off * Math.cos(a), 1.05 * size, off * Math.sin(a));
             m.light(.45, 1.2);
             m.round(middle, 1.5 * size, .3);
-            m.lump(Skin.plain(0x1C2A14), middle, radii.times(.70), .25, 5, -.95, 14);
-            m.crown(Skin.of(ROUND_LEAVES), middle, radii, .58, (int) (330 * size * size), .26, -.75);
+            m.lump(Skin.plain(0x30481F), middle, radii.times(.70), .25, 5, -.95, 14);
+            m.crown(Skin.of(ROUND_DARK), middle, radii, .58, (int) (280 * size * size), .26, -.75);
         }
     }
 

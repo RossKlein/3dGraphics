@@ -20,8 +20,11 @@ import Ross.Modules.math.Vec4f;
  * @param sunDir       world-space direction toward the sun
  * @param sunIntensity 0 when the sun is below the horizon or behind the camera, 1 at its highest
  * @param sunColor     warm orange at dawn and dusk, pale yellow-white at noon
+ * @param hazeStart    metres from the camera at which haze begins, see {@link Haze}
  * @param sunScreenX   sun UV in [0,1] when on screen; -1 when behind the camera
  * @param sunScreenY   as {@code sunScreenX}
+ * @param hazeDensity  how quickly it thickens beyond that
+ * @param hazeBend     1 if it does so evenly, more if hardly at first and then ever faster
  * @param aspect       window width / height
  * @param fov          vertical field of view in degrees
  * @param air          clouds and wind
@@ -38,6 +41,7 @@ public record FrameSnapshot(
         float sunScreenX,
         float sunScreenY,
         float hazeDensity,
+        float hazeBend,
         float aspect,
         float fov,
         Air   air) {
@@ -73,8 +77,9 @@ public record FrameSnapshot(
             sunIntensity   = Math.max(0f, sunDir.y) * (float) Math.sqrt(1 + SUN_LEAN * SUN_LEAN);
         }
 
+        Haze haze = Haze.from(camera.position().y, config);
         return new FrameSnapshot(view, projection, camera.position(), timeOfDay, sunDir, sunIntensity, sunColor,
-                config.hazeStart(), sunScreenX, sunScreenY, config.hazeDensity(), aspect, camera.fov(), air);
+                haze.start(), sunScreenX, sunScreenY, haze.density(), haze.bend(), aspect, camera.fov(), air);
     }
 
     /** GLSL-compatible smoothstep. */

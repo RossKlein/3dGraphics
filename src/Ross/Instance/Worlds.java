@@ -1,6 +1,7 @@
 package Ross.Instance;
 
 import Ross.Instance.features.clouds.CloudFeature;
+import Ross.Instance.features.mist.MistRenderer;
 import Ross.Instance.features.corals.CoralFeature;
 import Ross.Instance.features.accents.AccentFeature;
 import Ross.Instance.features.accents.AccentGalleryFeature;
@@ -96,6 +97,7 @@ public final class Worlds {
                 SceneFeature.drawing(new SeaRenderer(terrain.drawnGround())),
                 SceneFeature.drawing(terrain.water()),
                 new CloudFeature(),    // over all water
+                SceneFeature.drawing(new MistRenderer(terrain.drawnGround())),
                 new MinimapFeature(terrain.regions()),
                 clearingOut(made));
     }

@@ -61,12 +61,14 @@ final class EyeAdaptation {
      * Draws the picture as the eye sees it, with depth test and blending off.
      *
      * @param toneMapped by AgX, or else what is brighter than white is cut off
+     * @param corrected  whether greens are calmer, shadows cooler and highlights warmer
      */
-    void show(Framebuffer picture, RenderTarget to, boolean toneMapped) {
+    void show(Framebuffer picture, RenderTarget to, boolean toneMapped, boolean corrected) {
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_BLEND);
         show.startShader();
         show.setToneMapped(toneMapped);
+        show.setColourCorrected(corrected);
         draw(show, to, picture, open[latest]);
     }
 

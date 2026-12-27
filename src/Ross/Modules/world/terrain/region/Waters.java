@@ -18,13 +18,21 @@ public final class Waters {
     /** The same for rivers, which lie in valleys. */
     public static final double VALLEY = 150;
 
+    /** The current of a spring runs outwards from its middle: how fast at the most, and at which share of the way to its edge that is. */
+    private static final double WELLS_UP = .55, FASTEST_AT = .3;
+    /** How much more a spring's pool counts than the stream that begins in it. */
+    private static final double SPRING_COUNTS = 2;
+
     /** Metres over which waters that meet run into each other, streams and rivers. */
     private static final double MEETING = 1.5, RIVERS_MEETING = 7;
 
     private static final int    BUCKETS = 128;
     private static final double SIDE    = RegionCoord.CELLS * (double) RegionCoord.CELL_SIZE, BUCKET = SIDE / BUCKETS;
 
-    /** Numbers of a piece: both ends, half the width at each, the level at each, how deep it is, how much flats lie beside it, how it bends at each. */
+    /**
+     * Numbers of a piece: both ends, half the width at each, the level at each, how deep it is, how much flats lie beside it, how it bends at each.
+     * A round one has no length, and in place of the bends 1 if it is a spring, and how deep its shaft is.
+     */
     private static final int PIECE = 12, BEND = 10;
 
     /**
@@ -54,6 +62,12 @@ public final class Waters {
         public double tidal;
         /** -1 at the inside of a sharp bend, where the water is slow, to 1 at its outside, where it is fast. 0 in the middle and on straights. */
         public double turn;
+        /** Of a spring's pool, 0 at its edge to 1 in the middle, where water wells up; and 0 to 1 how much the water around is such a pool, also beside it. */
+        public double spring, welling;
+        /** Metres that the shaft of such a pool goes down. */
+        public double pit;
+        /** 0 to 1: how much this water lies in the land and not over the sea floor, where it runs out. Set by the layers that cut its bed. */
+        public double held;
     }
 
     private final double originX, originZ;
@@ -112,10 +126,12 @@ public final class Waters {
     private void at(double worldX, double worldZ, double spacing, At out) {
         double x = worldX - originX, z = worldZ - originZ;
         int    b = bucket(z) * BUCKETS + bucket(x);
-        out.edge = Double.POSITIVE_INFINITY;
+        out.edge   = Double.POSITIVE_INFINITY;
+        out.spring = out.welling = out.pit = 0;
+        out.held   = 1;
         if (first[b] == first[b + 1]) return;
 
-        double all = 0, level = 0, half = 0, deep = 0, flowX = 0, flowZ = 0, still = 0, tidal = 0, turn = 0;
+        double all = 0, level = 0, half = 0, deep = 0, flowX = 0, flowZ = 0, still = 0, tidal = 0, turn = 0, welling = 0;
         for (int i = first[b]; i < first[b + 1]; i++) {
             int    p = which[i];
             double t = along(p, x, z), wide = pieces[p + 4] + t * (pieces[p + 5] - pieces[p + 4]);
@@ -123,7 +139,8 @@ public final class Waters {
             double edge = apart(p, t, x, z) - Math.max(wide, .8 * spacing);
             if (edge >= bank) continue;
             out.edge = Math.min(out.edge, edge);
-            double weight = Math.exp(-edge / meeting);
+            boolean spring = pieces[p] == pieces[p + 2] && pieces[p + 1] == pieces[p + 3] && pieces[p + BEND] > 0;
+            double weight = Math.exp(-edge / meeting) * (spring ? SPRING_COUNTS : 1);
             all   += weight;
             level += weight * (pieces[p + 6] + t * (pieces[p + 7] - pieces[p + 6]));
             half  += weight * wide;
@@ -141,6 +158,14 @@ public final class Waters {
                 fast *= (1 + (outside > 0 ? FASTER : SLOWER) * outside) * (1 - BY_BANK * side * side * (1 - Math.max(0, outside)));
                 flowX += weight * fast * dx;
                 flowZ += weight * fast * dz;
+            } else if (spring) {
+                double outX = x - pieces[p], outZ = z - pieces[p + 1], away = Math.hypot(outX, outZ), share = away / wide / FASTEST_AT;
+                double fast = away < 1e-6 ? 0 : WELLS_UP * share * Math.exp(1 - share) / away;
+                flowX   += weight * fast * outX;
+                flowZ   += weight * fast * outZ;
+                welling += weight;
+                out.spring = Math.max(out.spring, 1 - away / wide);
+                out.pit    = Math.max(out.pit, pieces[p + BEND + 1]);
             } else {
                 still += weight;
             }
@@ -154,6 +179,7 @@ public final class Waters {
         out.still = still / all;
         out.tidal = tidal / all;
         out.turn  = turn / all;
+        out.welling = welling / all;
     }
 
     /** What the sand that a river has laid down at its mouth does to a place. */
@@ -194,6 +220,31 @@ public final class Waters {
             to[0] = originX + pieces[p] + t * (pieces[p + 2] - pieces[p]);
             to[1] = originZ + pieces[p + 1] + t * (pieces[p + 3] - pieces[p + 1]);
         }
+    }
+
+    /**
+     * A spring whose middle lies in a square of the world, or false if there is none.
+     *
+     * @param to takes the position of its middle, half its width, its level and how deep it is
+     */
+    public boolean spring(double fromX, double fromZ, double side, double[] to) {
+        double x = fromX - originX, z = fromZ - originZ;
+        for (int j = bucket(z); j <= bucket(z + side); j++) {
+            for (int i = bucket(x); i <= bucket(x + side); i++) {
+                for (int k = first[j * BUCKETS + i]; k < first[j * BUCKETS + i + 1]; k++) {
+                    int p = which[k];
+                    if (pieces[p] != pieces[p + 2] || pieces[p + 1] != pieces[p + 3] || pieces[p + BEND] <= 0) continue;
+                    if (pieces[p] < x || pieces[p] >= x + side || pieces[p + 1] < z || pieces[p + 1] >= z + side) continue;
+                    to[0] = originX + pieces[p];
+                    to[1] = originZ + pieces[p + 1];
+                    to[2] = pieces[p + 4];
+                    to[3] = pieces[p + 6];
+                    to[4] = pieces[p + BEND + 1];
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Metres from a world position to the edge of the nearest water, or {@code most} if none is as near. */
@@ -254,6 +305,13 @@ public final class Waters {
         /** A round piece of a pond. */
         public void pond(double x, double z, double radius, double level, double deep) {
             stream(x, z, radius, level, x, z, radius, level, deep, 0);
+        }
+
+        /** The round pool of a spring, in which water wells up from below: a shaft that goes down {@code deep} metres. */
+        public void spring(double x, double z, double radius, double level, double deep) {
+            pond(x, z, radius, level, 1.6);
+            pieces[size - PIECE + BEND] = 1;
+            pieces[size - PIECE + BEND + 1] = (float) deep;
         }
 
         /** What there is so far; more may be added afterwards. */
@@ -318,7 +376,7 @@ public final class Waters {
             }
             for (int i = 0; i < count; i++) {
                 int next = after[i];
-                pieces[i * PIECE + BEND + 1] = pieces[(next < 0 ? i : next) * PIECE + BEND];
+                if (length(i * PIECE) > 0) pieces[i * PIECE + BEND + 1] = pieces[(next < 0 ? i : next) * PIECE + BEND];
             }
         }
 

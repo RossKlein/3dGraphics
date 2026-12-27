@@ -202,6 +202,6 @@ void main() {
     // Last, as what is above compares neighbouring pixels.
     if (!ditheredIn(vShare, gl_FragCoord.xy)) discard;
 #endif
-    float haze = 1.0 - exp(-max(0.0, length(vRelPos) - uHazeStart) * uHazeDensity);
+    float haze = hazeOver(length(vRelPos));
     outColor = vec4(mix(lit, horizonColor(uTimeOfDay, vRelPos), clamp(haze, 0.0, 1.0)), hideableLight(haze));
 }

@@ -24,7 +24,8 @@ public enum GroundType {
     /** Dead leaves, and moss for the second colour, see {@link #litter}. */
     DENSE_JUNGLE(0x6A5038, 0x74762C, 0.15f, 0.36f, 0.48f, Style.FLECKS,  false),
     SWAMP_FOREST(0x4E402C, 0x686A2A, 0.24f, 0.36f, 0.32f, Style.FLECKS,  false),
-    CLOUD_FOREST(0x35654F, 0x598645, 0.34f, 0.32f, 0.48f, Style.FLECKS,  false),
+    /** Moss, and yellower moss for the second colour. */
+    CLOUD_FOREST(0x566F33, 0x848A3D, 0.36f, 0.32f, 0.48f, Style.FLECKS,  false),
     /** The bed of ponds. */
     MUD         (0x5B4A32, 0x46402A, 0.35f, 0.40f, 0.20f, Style.FLECKS,  false),
     /** Low coast behind the beach: the same sand, with straw lying on it, see {@link #STRAW}. Its colours are those of both together. */
@@ -37,11 +38,11 @@ public enum GroundType {
     /** How the two colours lie. The ordinal reaches the shader. */
     public enum Style { FLECKS, RIPPLES, PEBBLES }
 
-    /** The colours of shingle in humid places, where its stone is slate. */
+    /** The colours of shingle in humid places. */
     public static final int SHINGLE_DAMP = 0xA39B8D, SHINGLE_DAMP_SECOND = 0x706A62;
     /** How much of the colour of sand is dusted over shingle, 0 to 1, on average: a little more here and none there. */
     public static final float SANDY = 0.06f;
-    /** The climate's dampness up to which stone is the dry kind, and from which it is slate; as in rock.glsl. */
+    /** The climate's dampness up to which shingle has its dry colours, and from which those of humid places. */
     public static final float DRY_UP_TO = 0.35f, DAMP_FROM = 0.6f;
 
     /** How thick straw lies on dunes, 0 to 1. The shader has its colour. */
@@ -115,6 +116,22 @@ public enum GroundType {
             case DENSE_JUNGLE -> new Litter(0x2F4D2C, .28);
             case SWAMP_FOREST -> new Litter(0x51562B, .70);
             default           -> null;
+        };
+    }
+
+    // ---- Mist ---------------------------------------------------------------
+
+    /** How thick mist lies on it, 0 to 1. How thick 1 is the shader says, see {@code mist/lay.glsl}. */
+    public float misty() {
+        return switch (this) {
+            case SWAMP_FOREST -> 1f;
+            case CLOUD_FOREST -> .95f;
+            case MUD          -> .85f;
+            case DENSE_JUNGLE -> .75f;
+            case LIGHT_CANOPY -> .5f;
+            case CLEARING     -> .3f;
+            case GRASSLAND    -> .12f;
+            default           -> 0f;
         };
     }
 

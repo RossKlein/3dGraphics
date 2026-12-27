@@ -17,7 +17,7 @@ import static org.lwjgl.opengl.GL33.*;
 final class FrameUniforms {
 
     private static final int BINDING = 0;
-    private static final int FLOATS  = 60;   // 240 bytes of std140
+    private static final int FLOATS  = 64;   // 256 bytes of std140
 
     private final int buffer;
     private boolean clouded;
@@ -59,7 +59,8 @@ final class FrameUniforms {
             Air air = f.air();
             data.put(49, air.seconds()).put(50, air.driftX()).put(51, air.driftZ())
                 .put(52, air.windX()).put(53, air.windZ()).put(54, air.wind()).put(55, clouded ? 1 : 0)
-                .put(56, air.cover()).put(57, air.tall()).put(58, air.wisps()).put(59, air.waves());
+                .put(56, air.cover()).put(57, air.tall()).put(58, air.wisps()).put(59, air.waves())
+                .put(60, f.hazeBend());
 
             glBindBuffer(GL_UNIFORM_BUFFER, buffer);
             glBufferSubData(GL_UNIFORM_BUFFER, 0, data);

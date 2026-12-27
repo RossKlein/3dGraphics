@@ -7,7 +7,6 @@ import Ross.Modules.render.RenderFeature;
 import Ross.Modules.render.RenderFrame;
 import Ross.Modules.render.RenderStage;
 import Ross.Modules.render.ShadowFrame;
-import Ross.Modules.rock.RockCharacter;
 import Ross.Modules.shaders.TerrainShader;
 import Ross.Modules.soil.Soil;
 import Ross.Modules.soil.SoilTextures;
@@ -40,21 +39,14 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
     private static final float SHADOW_REACH = 600f;
 
     private final TerrainStore store;
-    private final RockCharacter.Stone dry, damp;
 
     private TerrainShader  shader;
     private TerrainShader  depth;
     private GroundTextures ground;
     private TerrainRing[]  rings;
 
-    /**
-     * @param dry  the world's stone in arid places
-     * @param damp its stone in humid ones
-     */
-    public TerrainRenderer(TerrainStore store, RockCharacter.Stone dry, RockCharacter.Stone damp) {
+    public TerrainRenderer(TerrainStore store) {
         this.store = store;
-        this.dry   = dry;
-        this.damp  = damp;
     }
 
     @Override public RenderStage stage() { return RenderStage.OPAQUE; }
@@ -63,7 +55,7 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
 
     @Override
     public void init(GpuScope gpu) {
-        shader = gpu.own(new TerrainShader(dry, damp), TerrainShader::exit);
+        shader = gpu.own(new TerrainShader(), TerrainShader::exit);
         depth  = gpu.own(TerrainShader.shadow(), TerrainShader::exit);
         ground = new GroundTextures();
         ground.init();

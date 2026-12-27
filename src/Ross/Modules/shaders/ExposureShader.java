@@ -36,6 +36,11 @@ public class ExposureShader extends Shader {
         uniform1i("uToneMapped", toneMapped ? 1 : 0);
     }
 
+    /** For {@link Step#SHOW}, once started: whether greens, shadows and highlights are corrected, see {@code exposure/grade.glsl}. */
+    public void setColourCorrected(boolean corrected) {
+        uniform1i("uColourCorrected", corrected ? 1 : 0);
+    }
+
     @Override
     protected void bindAttributes() {
         bindAttributeLocation(0, "aPos");

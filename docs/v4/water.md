@@ -73,6 +73,8 @@ chop and foam goes right into what breaks (`OPEN_SEA_LEFT_ROUGH`, `OPEN_SEA_EXTR
   quarter (`STREAK_SPEED`). A noise fades them in and out in patches that come and go (`STREAK_PATCHY`), or they lie too evenly (`STREAK_STRENGTH`; how broad, long
   and many in `current.glsl`). Tried and not wanted: darker water between them; broad patches that mirror more sky, which looked like a glowing blue layer; and
   lines along the contours of a noise, which curl like noodles.
+- **Differences between pixels** (`dFdx`, `texture()`) are taken before any `discard`: next to a pixel that is gone they are garbage, which drew a dotted line across lakes
+  where two rings meet. The same goes for the sea.
 - **No line between rings:** the 4 places draw their chances from their position in metres, the same in every ring, and the flow there is the same too. Far off, before a ring
   is too coarse for the places, the pattern fades out (`coveredBy`).
 - **White water** needs speed: `WHITE_SPEED` in `vertex.glsl`, about a tenth of all river water and a fifth of streams. Every vertex also looks 40 m upstream, so foam drifts down
@@ -81,6 +83,32 @@ chop and foam goes right into what breaks (`OPEN_SEA_LEFT_ROUGH`, `OPEN_SEA_EXTR
 - **Cost:** 0.2 to 0.5 ms at 960 x 540.
 - **Not yet:** foam and swirls behind rocks, for which the current has to go round them; waterfalls.
 
+## Springs
+
+Every river and stream begins in a small round pool in a ring of cliff, where water wells up from below (`Waters.Builder.spring`).
+
+- **Size:** half its width is 8 to 12 m for a river, up to 15 m where one is broad already as it comes out of the mountains, and 4.6 to 7 m for a stream. A river that
+  begins in a lake has none, nor has a stream where the ground around is too uneven (`POOL_UNEVEN`) or a river is near. A region of the overworld has about 6 and 28.
+- **Shaft:** it goes straight down by 1.55 times that (`POOL_DEEP`), so 12 to 23 m for a river (`WaterLayer.shaft`). The ground around rises at least 1.7 m above the water
+  (`WaterLayer.rim`), but not where the stream runs out.
+- **Walls:** `SpringRule` stands small copies of the cliff faces (`FACE` of the huge rocks) in rings, one course on the other from the rim to the floor, with a gap at the way
+  out. No other rule lays rocks there. A few loose ones lie on the rim. Tried before: a shallow bowl with a ring of boulders, which looked like a puddle.
+- **Water:** clearer than that of rivers (`SPRING_EXTINCTION`), so that the walls are seen going down into the dark.
+- **Current:** it runs outwards from the middle. The water texture has a fourth number for it, from 1 at the edge to 2 in the middle, which the shader goes by: the middle bulges and
+  heaves (`SPRING_RISE`, `SPRING_HEAVES`), seethes and brings up bubbles, and rings run to the edge (`SPRING_RINGS`). No streaks and no reeds in the pool.
+
+## River mouths
+
+Rivers run at exactly the level of the sea for the last few hundred metres. They used to be drawn only above it and left the rest to the sea, which draws back between two waves:
+their mouths, deltas and low side streams lay dry. Now the river is drawn all the way, and the sea shows only where it stands higher.
+
+- **End:** over the sea floor the water lies ever thinner, by how deep the floor is without the river's bed (`WaterLayer.runOut`). The fourth number of the water texture tells
+  how much is left, 0 to 1.
+- **Colour:** that end is mostly hidden by the sea, so by it alone the full colour of the river met that of the sea in a hard line. Over its last 170 m (`RIVER_TURNS_BY`), where
+  it lies at the level of the sea, a river turns into the colour of shallow sea. River and sea both ask `riverShare` in `common/riverwater.glsl`, so they agree wherever they meet.
+  By the same share it goes over to mirroring as little as the sea does (`seaFresnel` in `common/water.glsl`), or the line would still show from low down.
+- **Sea:** `sea/above.glsl` asks for the river at each pixel over shallow ground (`riverAt`) and leaves out what is not higher than it, by a little more for each metre inland
+  (`OVER_RIVER`). So waves still run up into a mouth, tinted like the river at first (`MIXES_OVER`).
 ## Proposal
 
 | Water | Technique | Why |

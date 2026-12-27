@@ -37,6 +37,7 @@ public final class Renderer {
     private float                  pictureScale = 1;
     private boolean                toneMapped = true;
     private boolean                occluded   = true;
+    private boolean                corrected  = true;
     private Framebuffer            world;    // made and replaced by fitWorld
 
     /**
@@ -73,6 +74,11 @@ public final class Renderer {
     /** Whether AgX maps bright light to the screen, from the next frame on, or it is cut off at white. */
     public void setToneMapped(boolean on) {
         toneMapped = on;
+    }
+
+    /** Whether the finished picture gets its colour correction, from the next frame on. */
+    public void setColourCorrected(boolean on) {
+        corrected = on;
     }
 
     /** Whether things that stand close together keep the light of the sky off each other, from the next frame on. */
@@ -162,7 +168,7 @@ public final class Renderer {
             picture = postProcessChain.run(picture, passes);
         }
         try (Profiler.Scope s = timer.scope("exposure")) {
-            eye.show(picture, screen, toneMapped);
+            eye.show(picture, screen, toneMapped, corrected);
         }
 
         screen.bind();

@@ -54,6 +54,8 @@ built up in three sizes, each made from the one before, so that a kind of tree l
 | Horizon | treetop colour and bumps on the ground itself | 0 |
 
 - **Fewer clumps have to be larger ones,** so that the crown stays equally full. Otherwise trees go thin with distance.
+- **Distant leaves blur into one even green,** as the gaps in their pictures are smaller than a pixel. `farSpots` in `tree/leaf.glsl` gives them
+  lighter and darker spots instead, in sizes of a few pixels, fixed to the tree. `FAR_CONTRAST` is how strong.
 - **Distant clumps are solid,** not pictures with holes: overlapping holes have the same pixels worked on many times, and pixels
   are what the graphics card is short of.
 - **The shared shapes:** 10 to 20, stretched and tinted to the tree's height, width of crown and colour. Nobody can tell which

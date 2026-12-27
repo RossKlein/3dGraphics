@@ -77,8 +77,8 @@ public final class RockRenderer extends ScatterRenderer<RockTile> {
         super.init(gpu);
         RockCharacter character = catalog.character();
         ground.use(character.stones());
-        shader          = gpu.own(RockShader.instanced(character.dry(), character.damp()), RockShader::exit);
-        dissolving      = gpu.own(RockShader.dissolving(character.dry(), character.damp()), RockShader::exit);
+        shader          = gpu.own(RockShader.instanced(), RockShader::exit);
+        dissolving      = gpu.own(RockShader.dissolving(), RockShader::exit);
         depth           = gpu.own(RockShader.shadow(), RockShader::exit);
         dissolvingDepth = gpu.own(RockShader.dissolvingShadow(), RockShader::exit);
         lies            = gpu.own(new BlockPool(PlateLie.WORDS, INITIAL_PLATES), BlockPool::dispose);

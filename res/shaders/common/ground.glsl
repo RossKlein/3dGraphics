@@ -20,7 +20,7 @@ const float MORPH_END   = 123.0;
 // s & (NV - 1), so that a ring that moves rewrites only what is newly exposed.
 
 layout(binding = 0) uniform sampler2DArray groundHeight;   // RGBA32F: metres above sea level, dampness of the climate, metres to the sea and below 0 in it, how well things grow
-layout(binding = 1) uniform sampler2DArray groundColour;   // RGBA8: r = kind of ground, g = stone, b = which way the sea lies, a = rock
+layout(binding = 1) uniform sampler2DArray groundColour;   // RGBA8: r = kind of ground, g = stone in three bits and how white it is in five, b = which way the sea lies, a = rock
 
 layout(std140, binding = 1) uniform GroundRings {
     vec4  uRings[LOD_COUNT];         // xy: camera-relative xz of the ring's centre; z: metres per cell
@@ -38,7 +38,7 @@ layout(std140, binding = 3) uniform GroundKinds {
     vec4 uLooks[GROUND_TYPES];       // x: relief, y: style, z: 1 if loose, w: how thick straw lies on it, or how far withers what grows on it
     vec4 uShingleDamp;               // rgb, w: which kind is shingle
     vec4 uShingleDampSecond;         // rgb, w: how much sand is dusted over it
-    vec4 uClimate;                   // x: dampness up to which stone is the dry kind, y: from which it is slate
+    vec4 uClimate;                   // x: dampness up to which shingle has its dry colours, y: from which those of humid places
     vec4 uWithered;                  // rgb, w: how lush it is where nothing has withered
     vec4 uWitheredSecond;            // rgb, w: metres from the camera at which the last trees end
     ivec4 uSoils[5];                 // layers of soilTextures, see Soil: x: colour, y: slope
@@ -103,11 +103,6 @@ vec4 meanColour(ivec3 texel, out float loose) {
     lushHere  = here.a;
     groundColours(type, here.g, first, second);
     return vec4(mix(first, second, uColours[type].w), stored.a);
-}
-
-// Which of the world's stones the rock at a cell is.
-int stoneOf(int ring, ivec2 cell) {
-    return int(texelFetch(groundColour, ringTexel(ring, cell), 0).g * 255.0 + 0.5);
 }
 
 float fetchHeight(int ring, ivec2 cell) {
@@ -185,6 +180,20 @@ Ground ringGround(int ring, ivec2 cell) {
 
 // ---- Anywhere ---------------------------------------------------------
 
+// Where a point lies in the cells of a ring.
+vec2 cellOf(int ring, vec2 at) {
+    return (at - uRings[ring].xy) / uRings[ring].z + float(NV / 2);
+}
+
+// The finest ring that covers a point, or -1.
+int ringOver(vec2 at) {
+    for (int ring = 0; ring < LOD_COUNT; ring++) {
+        vec2 f = cellOf(ring, at);
+        if (all(greaterThanEqual(f, vec2(0.0))) && all(lessThanEqual(f, vec2(NQ)))) return ring;
+    }
+    return -1;
+}
+
 // The triangle of the drawn ground that is over or under a point, and the point's weights in it.
 struct Patch {
     int   ring;     // -1 where no ring reaches
@@ -196,9 +205,9 @@ struct Patch {
 Patch patchAt(vec2 at) {
     Patch p;
     p.ring = -1;
-    for (int ring = 0; ring < LOD_COUNT; ring++) {
-        vec2 f = (at - uRings[ring].xy) / uRings[ring].z + float(NV / 2);
-        if (any(lessThan(f, vec2(0.0))) || any(greaterThan(f, vec2(NQ)))) continue;
+    int ring = ringOver(at);
+    if (ring >= 0) {
+        vec2  f    = cellOf(ring, at);
         ivec2 cell = min(ivec2(f), NQ - 1);
         vec2  uv   = f - vec2(cell);
         p.ring = ring;
@@ -212,7 +221,6 @@ Patch patchAt(vec2 at) {
             p.a      = cell + 1;
             p.weight = vec3(uv.x + uv.y - 1.0, 1.0 - uv.x, 1.0 - uv.y);
         }
-        break;
     }
     return p;
 }

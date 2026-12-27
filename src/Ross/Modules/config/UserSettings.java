@@ -14,6 +14,7 @@ package Ross.Modules.config;
  * @param maxFps    most frames drawn in a second, or 0 for no limit
  * @param pictureScale share of the window's pixels, across and up, that the world is drawn with; the UI has them all
  * @param toneMapped   whether AgX maps light brighter than white to the screen, or it is cut off
+ * @param colourCorrected  whether greens are calmer, shadows cooler and highlights warmer than they come out of that
  * @param ambientOcclusion whether things that stand close together darken each other
  * @param wireframe draw geometry as lines
  * @param shadowResolution texels a side of each of the three layers of the shadow map
@@ -30,56 +31,62 @@ public record UserSettings(
         double  maxFps,
         float   pictureScale,
         boolean toneMapped,
+        boolean colourCorrected,
         boolean ambientOcclusion,
         boolean wireframe,
         int     shadowResolution,
         float   shadowDistance) {
 
     public static final UserSettings DEFAULT =
-            new UserSettings(1720, 1000, true, 70f, 0.06f, 50f, true, 100, 1f, true, true, false, 2048, 1500f);
+            new UserSettings(1720, 1000, true, 70f, 0.06f, 50f, true, 100, 1f, true, true, true, false, 2048, 1500f);
 
     public UserSettings withMaximized(boolean maximized) {
         return new UserSettings(windowWidth, windowHeight, maximized, fov, mouseSensitivity, flySpeed, vsync, maxFps,
-                pictureScale, toneMapped, ambientOcclusion, wireframe, shadowResolution, shadowDistance);
+                pictureScale, toneMapped, colourCorrected, ambientOcclusion, wireframe, shadowResolution, shadowDistance);
     }
 
     public UserSettings withFov(float fov) {
         return new UserSettings(windowWidth, windowHeight, maximized, fov, mouseSensitivity, flySpeed, vsync, maxFps,
-                pictureScale, toneMapped, ambientOcclusion, wireframe, shadowResolution, shadowDistance);
+                pictureScale, toneMapped, colourCorrected, ambientOcclusion, wireframe, shadowResolution, shadowDistance);
     }
 
     public UserSettings withMouseSensitivity(float mouseSensitivity) {
         return new UserSettings(windowWidth, windowHeight, maximized, fov, mouseSensitivity, flySpeed, vsync, maxFps,
-                pictureScale, toneMapped, ambientOcclusion, wireframe, shadowResolution, shadowDistance);
+                pictureScale, toneMapped, colourCorrected, ambientOcclusion, wireframe, shadowResolution, shadowDistance);
     }
 
     public UserSettings withFlySpeed(float flySpeed) {
         return new UserSettings(windowWidth, windowHeight, maximized, fov, mouseSensitivity, flySpeed, vsync, maxFps,
-                pictureScale, toneMapped, ambientOcclusion, wireframe, shadowResolution, shadowDistance);
+                pictureScale, toneMapped, colourCorrected, ambientOcclusion, wireframe, shadowResolution, shadowDistance);
     }
 
     public UserSettings withVsync(boolean vsync) {
         return new UserSettings(windowWidth, windowHeight, maximized, fov, mouseSensitivity, flySpeed, vsync, maxFps,
-                pictureScale, toneMapped, ambientOcclusion, wireframe, shadowResolution, shadowDistance);
+                pictureScale, toneMapped, colourCorrected, ambientOcclusion, wireframe, shadowResolution, shadowDistance);
     }
 
     public UserSettings withMaxFps(double maxFps) {
         return new UserSettings(windowWidth, windowHeight, maximized, fov, mouseSensitivity, flySpeed, vsync, maxFps,
-                pictureScale, toneMapped, ambientOcclusion, wireframe, shadowResolution, shadowDistance);
+                pictureScale, toneMapped, colourCorrected, ambientOcclusion, wireframe, shadowResolution, shadowDistance);
     }
 
     public UserSettings withPictureScale(float pictureScale) {
         return new UserSettings(windowWidth, windowHeight, maximized, fov, mouseSensitivity, flySpeed, vsync, maxFps,
-                pictureScale, toneMapped, ambientOcclusion, wireframe, shadowResolution, shadowDistance);
+                pictureScale, toneMapped, colourCorrected, ambientOcclusion, wireframe, shadowResolution, shadowDistance);
+    }
+
+    public UserSettings withColourCorrected(boolean colourCorrected) {
+        return new UserSettings(windowWidth, windowHeight, maximized, fov, mouseSensitivity, flySpeed, vsync, maxFps,
+                pictureScale, toneMapped, colourCorrected, ambientOcclusion, wireframe, shadowResolution, shadowDistance);
     }
 
     public UserSettings withAmbientOcclusion(boolean ambientOcclusion) {
         return new UserSettings(windowWidth, windowHeight, maximized, fov, mouseSensitivity, flySpeed, vsync, maxFps,
-                pictureScale, toneMapped, ambientOcclusion, wireframe, shadowResolution, shadowDistance);
+                pictureScale, toneMapped, colourCorrected, ambientOcclusion, wireframe, shadowResolution, shadowDistance);
     }
 
     public UserSettings withToneMapped(boolean toneMapped) {
         return new UserSettings(windowWidth, windowHeight, maximized, fov, mouseSensitivity, flySpeed, vsync, maxFps,
-                pictureScale, toneMapped, ambientOcclusion, wireframe, shadowResolution, shadowDistance);
+                pictureScale, toneMapped, colourCorrected, ambientOcclusion, wireframe, shadowResolution, shadowDistance);
     }
 }

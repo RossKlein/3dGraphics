@@ -142,7 +142,8 @@ public final class RockPlacer implements Scatter {
                     spot.moveTo(x, z);
                     // whatever the rule: scattered over a face, small rocks only make it restless
                     if (small && !spot.shallow()) continue;
-                    for (RockRule rule : rules) rule.place(spot, found);
+                    boolean spring = spot.welling > SpringRule.POOL && spot.water < SpringRule.ITS_OWN;
+                    for (RockRule rule : rules) if (!spring || rule instanceof SpringRule) rule.place(spot, found);
                     for (PlacedRock rock : found) packer.add(rock, spot);
                     found.clear();
                 }
@@ -216,7 +217,7 @@ public final class RockPlacer implements Scatter {
                     }
                     probe.moveTo(x, z);
                     height[k] = (float) probe.height();
-                    if (Math.abs(probe.turn()) > RiverRule.BENDS && probe.water() < block) mark[k] = true;
+                    if ((Math.abs(probe.turn()) > RiverRule.BENDS || probe.welling() > SpringRule.POOL) && probe.water() < block) mark[k] = true;
                     if (Math.abs(probe.shore()) < COAST && height[k] > DEPTH) mark[k] = true;
                     // what falls off into the deep has no rocks
                     if (height[k] < DEPTH) continue;

@@ -18,7 +18,6 @@ out vec3  vRelPos;      // camera-relative, world axes
 out vec3  vNormal;      // smooth
 out vec2  vCell;        // in the ring's cells
 flat out int vRing;
-flat out int vStone;    // which of the world's stones the rock is
 out float vRock;
 out float vDamp;
 out float vLush;
@@ -44,7 +43,6 @@ void main() {
     vNormal  = ground.normal;
     vCell    = vec2(cell);
     vRing    = ring;
-    vStone   = stoneOf(ring, cell);
     vRock    = ground.colour.a;
     vDamp    = ground.damp;
     vLush    = ground.lush;

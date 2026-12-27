@@ -24,7 +24,7 @@ final class Laying {
     private static final double SHEER_SOIL = 0.25;
     /** The rise per metre of the normal's level part from which soil no longer follows the slope of the ground. */
     private static final double SHEER = 0.64;
-    /** Degrees of slope from which a mountain is bare rock, so that no soil lies on the rocks there either. */
+    /** Degrees of slope from which no soil lies on the rocks of a mountain either, where its ground is bare. */
     private static final double BARE_MOUNTAIN = 33;
     /** How far out a seated rock's sides are looked at, in half widths and depths. */
     private static final double SEATED = 0.85;
@@ -289,7 +289,8 @@ final class Laying {
 
     private static boolean bareMountain(Spot spot) {
         // under the largest rocks no plane follows the ground, whatever its slope
-        return spot.mountain > SteepRule.MOUNTAIN && (spot.slope > BARE_MOUNTAIN || spot.size.metres > BROAD);
+        return spot.mountain > SteepRule.MOUNTAIN && (spot.size.metres > BROAD
+                || spot.slope > BARE_MOUNTAIN && spot.ground.bare(spot.x, spot.z) > 0.5);
     }
 
     private static double[] inverse(double[] q) { return new double[] {-q[0], -q[1], -q[2], q[3]}; }

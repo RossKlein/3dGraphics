@@ -1,6 +1,5 @@
 package Ross.Modules.shaders;
 
-import Ross.Modules.rock.RockCharacter;
 import Ross.Modules.stone.StoneRecipe;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
@@ -11,7 +10,7 @@ import org.lwjgl.opengl.GL30;
  *
  * <p>Camera, sun and haze come from the {@code FrameData} uniform block.
  */
-public class StoneShader extends RockColouredShader {
+public class StoneShader extends Shader {
 
     public static final int TEXTURES = 0;
 
@@ -32,14 +31,8 @@ public class StoneShader extends RockColouredShader {
         super(VERT, fragment, sizes(new ShaderDefines()));
     }
 
-    /**
-     * @param dry  the stone of arid places, which pale stones are coloured as
-     * @param damp that of humid ones, for the slates
-     */
-    public static StoneShader lit(RockCharacter.Stone dry, RockCharacter.Stone damp) {
-        StoneShader shader = new StoneShader(FRAG);
-        shader.setColours(dry, damp);
-        return shader;
+    public static StoneShader lit() {
+        return new StoneShader(FRAG);
     }
 
     /** As {@link #lit}, but depth alone, for the shadow map. */
@@ -79,13 +72,13 @@ public class StoneShader extends RockColouredShader {
      * Upload which stone the next meshes are of. The shader must be started.
      *
      * @param detail layer of the fine texture along the beds, as {@code across} and {@code large} are of the others
-     * @param dark   whether it is a slate
+     * @param colour which of the two sandstones it is coloured as
      * @param turns  whether its textures may be turned at random
      * @param seed   decides where on the textures a mesh lies
      */
-    public void loadStone(int detail, int across, int large, boolean dark, boolean turns, int seed) {
+    public void loadStone(int detail, int across, int large, StoneRecipe.Colour colour, boolean turns, int seed) {
         GL30.glUniform3i(LAYERS, detail, across, large);
-        GL20.glUniform2f(LOOK, dark ? 1f : 0f, turns ? 1f : 0f);
+        GL20.glUniform2f(LOOK, colour.ordinal(), turns ? 1f : 0f);
         GL30.glUniform1ui(SEED, seed);
     }
 }

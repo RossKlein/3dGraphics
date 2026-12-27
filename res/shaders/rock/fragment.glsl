@@ -4,14 +4,15 @@
 #include "common/light.glsl"
 #include "common/shadow.glsl"
 #include "common/rock.glsl"
+#include "common/sandstone.glsl"
 #ifdef FADING
 #include "common/dither.glsl"
 #endif
 #ifdef GROUND
 #include "common/stone.glsl"
 #include "common/bare.glsl"
-#include "common/landscape.glsl"
 #include "common/ground.glsl"
+#include "common/landscape.glsl"
 #include "common/soil.glsl"
 #include "grass/noise.glsl"
 #include "grass/crest.glsl"
@@ -54,6 +55,7 @@ flat in int  vSeed;         // tells one rock from another, the same wherever th
 #ifdef GROUND
 in vec3      vBroad;        // normal without a jump at sharp edges, for what lies over them
 flat in int  vStone;        // which of the world's stones it is of
+flat in float vWhite;       // how white that is, 0 for red to 1
 flat in int  vPlate;        // 1 for a plate, whose stone is laid out as the ground's
 #endif
 #ifdef FADING
@@ -113,7 +115,7 @@ void main() {
     Ground ground;
     vec3   groundFacet;
     Soil   soil;
-    int    groundIs = 0;   // which stone the ground there is
+    int    ring = ringOver(vRelPos.xz);
 #endif
 
     if (tint > 0.5) {
@@ -121,18 +123,28 @@ void main() {
     } else {
         vec3 smoothN = n;
         float own = float(vSeed) / 8388608.0 - 1.0;
-        baseColor = rockColour(vDamp, own, vWorld.y);
+        float steep = smoothstep(0.75, 0.45, n.y);
+#ifndef GROUND
+        // On show, where rocks have no texture: white left of the middle, red right of it.
+        baseColor = sandstoneColour(1.0 - vDamp, vWorld, steep, 0.0, own, 0.0, length(vRelPos));
+#endif
 
 #ifdef GROUND
         // The stone, in the rock's own space, or in the world for what is a skin of the ground.
-        vec4 face;
+        vec4  face;
+        float white = vWhite;
         if (vPlate == 1) {
-            face = groundStone(vStone, vRelPos, n, dpdx, dpdy);
+            GroundRock here = GroundRock(vStone, 0, 0.0, vWhite);
+            if (ring >= 0) here = groundRock(ring, cellOf(ring, vRelPos.xz), vWorld.xz + vec2(anchor.xz));
+            face  = groundRockFace(here, vRelPos, n, dpdx, dpdy);
+            white = here.white;
         } else {
             face = stoneSurface(vStone, uint(vSeed), true, vBedPos, vBedPos, normalize(vBedNormal), dqdx, dqdy,
                                 length(vRelPos));
             face.xyz = worldSlope(face.xyz, dpdx, dpdy, dqdx, dqdy);
         }
+        baseColor = sandstoneColour(white, vWorld + vec3(anchor), steep, face.w, own, vDamp, length(vRelPos));
+        baseColor *= rockWet(ring, ring < 0 ? vec2(0.0) : cellOf(ring, vRelPos.xz), vRelPos, vWorld + vec3(anchor));
         n = normalize(n - face.xyz + dot(face.xyz, n) * n);
         baseColor *= 1.0 + face.w;
 
@@ -147,7 +159,6 @@ void main() {
         if (vSize > 0.0 && (above < within || lies)) under = patchAt(vRelPos.xz);
         if (under.ring >= 0) {
             ground = patchGround(under, groundFacet);
-            groundIs = stoneOf(under.ring, under.a);
             above  = vRelPos.y + uCameraPos.y - ground.height;      // metres, straight up
             float broad  = worldNoise(0.25);
             float ragged = (worldNoise(0.5) - 0.5) * 1.5 + (worldNoise(2.0) - 0.5) * 0.5;
@@ -218,11 +229,11 @@ void main() {
         // Coloured and lit as the terrain does it at the same place, so that the two meet without a seam.
         vec3 world = vec3(vWorld.x + float(anchor.x), vRelPos.y + uCameraPos.y, vWorld.z + float(anchor.z));
         lit = mix(lit, landscape(world, ground.normal, groundFacet, soil.colour, soil.normal, ground.colour.a,
-                                 ground.damp, across, groundIs, vRelPos, dpdx, dpdy), blend);
+                                 ground.damp, across, ring, cellOf(ring, vRelPos.xz), vRelPos, dpdx, dpdy), blend);
     }
 #endif
     // ---- Atmospheric haze -----------------------------------------------
-    float haze   = 1.0 - exp(-max(0.0, vDepth - uHazeStart) * uHazeDensity);
+    float haze   = hazeOver(vDepth);
     vec3  result = mix(lit, horizonColor(uTimeOfDay, vRelPos), clamp(haze, 0.0, 1.0));
 
 #ifdef FADING

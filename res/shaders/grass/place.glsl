@@ -34,6 +34,7 @@ float grownAt(int kind, Patch p) {
 vec2 seaAndLush(int ring, ivec2 cell) { return max(texelFetch(groundHeight, ringTexel(ring, cell), 0).ba, 0.0); }
 
 vec3 waterAt(int ring, ivec2 cell) { return texelFetch(groundWater, ringTexel(ring, cell), 0).xyz; }
+float springAt(int ring, ivec2 cell) { return texelFetch(groundWater, ringTexel(ring, cell), 0).w > 1.02 ? 1.0 : 0.0; }
 
 void main() {
     ivec4 tile = tiles[gl_WorkGroupID.x];
@@ -78,6 +79,8 @@ void main() {
         float slow = 1.0 - smoothstep(SLOW, FAST, length(water.yz));
         float deep = mix(0.45, WADES, slow * smoothstep(0.12, 0.50, noise(pos / 34.0, 911)));
         some *= slow * smoothstep(0.38 - 0.10 * slow, 0.56 - 0.10 * slow, 0.7 * noise(pos / 21.0, 909) + 0.3 * noise(pos / 6.0, 910));
+        // the pool of a spring stays clear
+        some *= step(p.weight.x * springAt(p.ring, p.a) + p.weight.y * springAt(p.ring, p.b) + p.weight.z * springAt(p.ring, p.c), 0.02);
         some *= smoothstep(-0.75, -0.35, water.x) * (1.0 - smoothstep(0.7 * deep, deep, water.x));
         size *= 1.0 - 0.4 * smoothstep(0.1, 0.6, -water.x);
     } else {

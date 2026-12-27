@@ -12,4 +12,5 @@ layout(std140, binding = 0) uniform FrameData {
     vec2  uDrift;         // metres along x and z that the wind has carried the clouds so far
     vec4  uWind;          // xy: where it blows to, a unit vector; z: how hard, 1 for a fresh wind; w: 1 if clouds shade the ground
     vec4  uClouds;        // 0 to 1 each: low clouds, how tall those get, cirrus, ripples
+    float uHazeBend;      // 1: haze thickens evenly beyond uHazeStart; more: hardly at first and then ever faster, see Haze.java
 };

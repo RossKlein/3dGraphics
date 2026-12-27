@@ -10,6 +10,8 @@ flat out float vContrast;    // exponent of the contrast, less 1
 flat out float vPivot;       // brightness that it leaves alone
 flat out float vWhite;       // what white has become by both
 flat out float vToneContrast;    // of the tonemapping
+flat out float vToneDarks;       // the same for the darks
+flat out float vToneHighlights;  // how far whites are spread
 
 layout(binding = 1) uniform sampler2D uOpen;    // as measure.glsl made it
 
@@ -21,6 +23,12 @@ void main() {
     vTimes     = exp2(open);
     vContrast  = CONTRAST * open;
     vPivot     = mix(PIVOT_NIGHT, PIVOT_DAY, dayShare(uSunDir.y));
-    vWhite     = vTimes * pow(vTimes / vPivot, vContrast);
-    vToneContrast = mix(TONE_CONTRAST_NIGHT, TONE_CONTRAST_DAY, smoothstep(-0.30, -0.02, uSunDir.y));    // dusk is as rich as day
+    // as opened.glsl does it
+    float white = pow(vTimes, 1.0 - HOLDS_BACK);
+    vWhite     = white * pow(white / vPivot, vContrast * BRIGHTENS);
+    float day     = smoothstep(-0.30, -0.02, uSunDir.y);    // dusk is as rich as day
+    vToneContrast = mix(TONE_CONTRAST_NIGHT, TONE_CONTRAST_DAY, day);
+    vToneDarks    = mix(TONE_CONTRAST_NIGHT, TONE_CONTRAST_DARKS, day);
+    // An open eye makes the brightest parts brighter by itself, and leaves in the sun would wash out.
+    vToneHighlights = TONE_HIGHLIGHTS * clamp(2.0 - vTimes, 0.0, 1.0);
 }

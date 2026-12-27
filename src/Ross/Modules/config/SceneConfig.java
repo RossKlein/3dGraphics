@@ -7,7 +7,7 @@ import Ross.Modules.math.Vec3f;
  *
  * @param seed        terrain is fully determined by this
  * @param timeOfDay   at the start: 0 = midnight, 0.25 = dawn, 0.5 = noon, 0.75 = dusk
- * @param hazeStart   distance in world units where haze begins
+ * @param hazeStart   distance in world units where haze begins, seen from sea level; further off from higher up
  * @param hazeDensity how quickly haze thickens beyond {@code hazeStart}
  * @param nearPlane   closest visible distance. Depth precision far away is proportional to it, so keep it as large
  *                    as the world allows
@@ -35,7 +35,7 @@ public record SceneConfig(
 
     /** Starts over a bay, facing a beach, cliffs of several kinds and mountains. */
     public static final SceneConfig OVERWORLD =
-            new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.42f, 1000f, 0.001f, 1f,
+            new SceneConfig(0xDEADBEEF_CAFEBABEL, 0.42f, 1000f, 0.00085f, 1f,
                     new Vec3f(-2048f, 90f, -9092f), 50f);
 
     /** No haze. {@code flySpeed} is unused: this world is viewed by orbiting. */

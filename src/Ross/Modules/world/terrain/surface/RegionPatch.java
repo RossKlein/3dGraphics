@@ -81,9 +81,12 @@ final class RegionPatch {
         }
     }
 
+    /** Of the nearest region under the patch, as points may be asked about that lie a few metres beside it. */
     private Region region(double x, double z) {
         RegionCoord in = RegionCoord.at(x, z);
-        return here[(in.z() - waterZ) * waterColumns + in.x() - waterX];
+        int column = Math.max(0, Math.min(waterColumns - 1, in.x() - waterX));
+        int row = Math.max(0, Math.min(here.length / waterColumns - 1, in.z() - waterZ));
+        return here[row * waterColumns + column];
     }
 
     private Waters waters(double x, double z) { return region(x, z).waters(); }
@@ -101,6 +104,11 @@ final class RegionPatch {
     void arm(double x, double z, double spacing, Waters.At out) { rivers(x, z).arm(x, z, spacing, out); }
 
     void fan(double x, double z, double stray, Waters.Fan out) { rivers(x, z).fan(x, z, stray, out); }
+
+    /** See {@link Waters#spring}. The square must lie in the patch. */
+    boolean spring(double fromX, double fromZ, double side, double[] to) {
+        return rivers(fromX, fromZ).spring(fromX, fromZ, side, to) || waters(fromX, fromZ).spring(fromX, fromZ, side, to);
+    }
 
     double waterWithin(double x, double z, double most) {
         return Math.min(waters(x, z).distance(x, z, most), rivers(x, z).distance(x, z, most));

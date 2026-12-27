@@ -12,7 +12,7 @@ final class SlateRecipes {
 
     private SlateRecipes() { }
 
-    static final StoneRecipe BLUE = new StoneRecipe("16", "Blue slate", false, true, true,
+    static final StoneRecipe BLUE = new StoneRecipe("16", "Blue slate", false, StoneRecipe.Colour.WHITE, true,
             canvas -> {
                 Steps.scallops(canvas, .9f, .018f, -.02f);
                 Steps.scallops(canvas, .55f, .013f, .04f);
@@ -29,7 +29,7 @@ final class SlateRecipes {
                 Surfaces.clouds(canvas, .14f);
             });
 
-    static final StoneRecipe PHYLLITE = new StoneRecipe("18", "Wrinkled phyllite", true, true, true,
+    static final StoneRecipe PHYLLITE = new StoneRecipe("18", "Wrinkled phyllite", true, StoneRecipe.Colour.RED, true,
             canvas -> wrinkled(canvas, 1f),
             canvas -> {
                 wrinkled(canvas, .5f);

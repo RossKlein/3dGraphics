@@ -25,9 +25,12 @@ Every rock has a size, a style (`LAYERED`, `WORN`, `COLUMNS`) and a form (`BOULD
 
 The first two `COLOSSAL` rocks of each style are plates.
 
-`RockCharacter` gives a world two stones: a pale grey for arid places and a slate for humid ones. The shader mixes them by the
-dampness of the climate, so ground and rocks change together.
-
+**All rock is sandstone, half of it red and half white** (`WorldStones`, `StoneMap`). Each of the 21 stone textures has one of the
+two colours (`StoneRecipe.Colour`: 10 red, 11 white); its cracks and pits are its own. A world has eight of them: a red one and a
+white one for mountains, for sea cliffs, for dry places and for humid ones. One noise pattern (`StoneMap.TURNS`, 1,000 m) says where
+which is, for ground and rocks alike. Between them the colour goes over within some tens of metres (`MIXED`), and the border wanders
+(`WANDER`): next to its stone each point and each rock stores how white it is. Measured over 400 km2 of the first world: 53% red, 47% white. A stone's name is part of the
+seed of its texture, so renaming one changes its cracks.
 ## Generator
 
 `RockGenerator` samples a density on a grid: `RockShape` gives the big form, `RockRelief` pushes beds, blocks and cracks in and
@@ -112,7 +115,18 @@ The rocks are bent and blended in the shaders, against the ground exactly as it 
 - **Chips** (`rockDetail` in `common/rock.glsl`, shared with bare ground): steep surfaces are broken into small flat faces, with
   thin sheets and cracks close by. They come in patches, with quiet surface between, and fade with distance.
 
-- **One even colour** to a climate. Weathering (patches of other tones and tints, streaks of water, pale tops) was tried and not wanted.
+- **Colours** (`common/sandstone.glsl`) follow from the place in the world, so beds run on from ground to rock and nothing repeats;
+  the texture only tears their edges. Just above the sea rock is wet and dark (`common/wetrock.glsl`): up to about 1 m on a calm coast and
+up to 11 m where the waves are roughest. It asks the same `roughness` as the waves do (`common/roughsea.glsl`), and counts less where no open water lies before the shore.
+  - **Red**: pale cream and grey, some ochre beds, a faint red tint in places, a few thin rust streaks along the beds, rust and dark
+    ones down walls. Light and shade after photographs of Chiribiquete. More red (streaks between most beds, strong washes) was tried
+    and not wanted.
+  - **White**: a warm white with a breath of rose along some beds (`WHITE_LIGHT`, `WHITE_ROSE`). It took the place of the pale grey and
+    the blue slate, which looked too blue, most of all in shade.
+  - Weathering of the white (patches of other tones, streaks of water, pale tops) was tried on the old grey and not wanted.
+- **Where two stones meet** (`groundRock` in `common/landscape.glsl`): the ground says its stone at its cells only, so each pixel looks
+  a little aside (`ROCK_STRAY`) and takes the one that weighs most there, both within a narrow seam (`ROCK_SEAM`). Taking the
+  stone of the triangle instead showed the cells as steps. Plates do the same as the ground.
 - **Relief** (`common/stone.glsl`): the large texture is drawn steeper than it is, or its shape is lost some way off. Darkening its hollows
   as well was tried: from afar they repeat as a pattern of spots.
 
@@ -123,6 +137,16 @@ In `res/shaders/common/stone.glsl` (no rebuild of the meshes needed):
 | Constant | Now | Turns |
 |---|---|---|
 | `STONE_RELIEF` | 1.45 | how strong the relief is from some way off |
+
+In `res/shaders/common/sandstone.glsl`: the colours (`SAND_CREAM`, `SAND_RUST`, …) and how strong each part is:
+
+| Constant | Now | Turns |
+|---|---|---|
+| `SAND_RED` | 0.75 | how red the thin streaks are |
+| `SAND_RARE` | 0.48, 0.66 | how rare those along the beds are; higher is fewer |
+| `SAND_TINT` | 0.25 | how strong the red tint of whole beds is |
+| `SAND_LEVEL` | 0.40 | how rosy level ground is |
+| `SAND_RUNS` | 0.50 | how strong the dark streaks down a wall are |
 
 In `res/shaders/rock/instanced.glsl` (no rebuild of the meshes needed):
 

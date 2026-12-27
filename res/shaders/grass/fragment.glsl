@@ -29,6 +29,6 @@ void main() {
 
     lit += colour * grassGlow(vRelPos) * (vOpen * vThin);
 
-    float haze = 1.0 - exp(-max(0.0, length(vRelPos) - uHazeStart) * uHazeDensity);
+    float haze = hazeOver(length(vRelPos));
     outColor = vec4(mix(lit, horizonColor(uTimeOfDay, vRelPos), clamp(haze, 0.0, 1.0)), hideableLight(haze));
 }

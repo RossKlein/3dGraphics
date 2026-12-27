@@ -27,7 +27,7 @@ const float TUCKED    = 0.35;   // metres that it goes in towards the middle of 
 
 // Of plates.
 const float SUNK        = -4.0;  // metres under the ground at which a plate is out of sight
-const float CALM        = 0.28;  // share of its relief that a plate keeps where the rock is calm
+const float CALM        = 0.30;  // share of its relief that a plate keeps where the rock is calm
 const float BROKEN    = 0.6;    // share of it that it keeps where the rock is most broken
 const float CALM_CELL   = 128.0; // metres over which calm and broken rock take turns; 4096 must hold a whole number
 const float FACE        = 4.5;   // metres that the faces of a plate stand out on average, before scaling
@@ -50,7 +50,7 @@ struct Instance {
     uint  soil;
     uint  share;        // from and to which threshold of the dither it has the pixels, 16 bits each
     float size;         // metres across; below zero for a plate
-    uint  dampBed;      // the climate's dampness in twelve bits, which stone in four; then x and z of the beds' normal in the mesh
+    uint  dampBed;      // the climate's dampness in seven bits, how white the stone is in five, which one in four; then x and z of the beds' normal in the mesh
     uint  lie;          // of a plate, which block of the lies is its; else metres that its undersides are let down, a float
 };
 
@@ -90,6 +90,7 @@ flat out float vTint;
 flat out vec2 vShare;
 flat out float vDamp;
 flat out int  vStone;       // which of the world's stones it is of
+flat out float vWhite;      // how white that is, 0 for red to 1
 flat out int  vPlate;
 flat out int  vSeed;        // tells one rock from another, the same wherever the camera is
 
@@ -294,7 +295,8 @@ void main() {
 #ifdef CASTING
     vShare.x  = 0.0;
 #endif
-    vDamp     = float(it.dampBed & 0xFFFu) / 4095.0;
+    vDamp     = float(it.dampBed & 0x7Fu) / 127.0;
+    vWhite    = float(it.dampBed >> 7u & 0x1Fu) / 31.0;
     vStone    = int(it.dampBed >> 12u & 0xFu);
     vPlate    = it.size < 0.0 ? 1 : 0;
     // Of what is stored of the rock, not of where the camera has it.

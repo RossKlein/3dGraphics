@@ -44,6 +44,7 @@ final class SettingsFile {
                 number(lines, "maxFps", d.maxFps(), 0, 1000),
                 (float) number(lines, "pictureScale", d.pictureScale(), 0.5, 1),
                 yes(lines, "toneMapped", d.toneMapped()),
+                yes(lines, "colourCorrected", d.colourCorrected()),
                 yes(lines, "ambientOcclusion", d.ambientOcclusion()),
                 yes(lines, "wireframe", d.wireframe()),
                 (int) number(lines, "shadowResolution", d.shadowResolution(), 256, 8192),
@@ -78,6 +79,7 @@ final class SettingsFile {
         values.put("maxFps", s.maxFps());
         values.put("pictureScale", s.pictureScale());
         values.put("toneMapped", s.toneMapped());
+        values.put("colourCorrected", s.colourCorrected());
         values.put("ambientOcclusion", s.ambientOcclusion());
         values.put("wireframe", s.wireframe());
         values.put("shadowResolution", s.shadowResolution());

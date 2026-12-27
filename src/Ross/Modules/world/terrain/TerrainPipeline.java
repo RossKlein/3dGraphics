@@ -89,6 +89,7 @@ public class TerrainPipeline {
                 new ShingleRule(),
                 new StackRule(),
                 new RiverRule(),
+                new SpringRule(),
                 new FieldRule()));
         scatters = List.of(rockPlacer, new TreePlacer(seed, surface, rockPlacer, rocks), new CoralPlacer(seed, surface),
                 new AccentPlacer(seed, surface, rockPlacer, rocks));
@@ -119,7 +120,7 @@ public class TerrainPipeline {
         short[] shore   = new short[heights.length];
         byte[]  lush    = new byte[heights.length];
         double  spacing = which.spacing();
-        float[] water   = new float[3 * heights.length];
+        float[] water   = new float[4 * heights.length];
         float[] swell   = new float[3 * heights.length];
         boolean wet = surface.fill(which.firstStepX() * spacing, which.firstStepZ() * spacing, spacing, TileKey.SAMPLES, near,
                      heights, colours, damp, shore, lush, water, swell);

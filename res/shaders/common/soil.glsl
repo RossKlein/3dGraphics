@@ -40,6 +40,11 @@ const vec2  BLADES_END  = vec2(0.5, 1.4);    // widths of a blade to a pixel ove
 const vec2  STONES_END  = vec2(0.4, 1.0);    // the same for scattered pebbles
 const float GROWN_TIGHT = 1.5;               // how many times shorter the fade of something that grows is, which has no specks
 const int   GROWN_WIDER = 2;                 // rings coarser from which two that grow take their shares: twice as far for each
+// Mud runs out into sand and shingle as far as into what grows
+const vec2  MUD_LOW     = vec2(2.0, 5.0);    // metres above the sea over which it no longer does: higher up there are only narrow strips of it
+const vec2  MUD_BROAD   = vec2(0.20, 0.45);  // share of the wider ground around that is mud, over which it thins out itself: narrow strips stay whole
+const vec2  MUD_PATCHES = vec2(9.0, 2.3);    // metres across the damp patches in between, large and small
+const float MUD_PATCHY  = 0.9;               // how strongly it gathers in them
 const float PATCHES     = 0.6;               // of a kind's share: how much more or less of it a patch has
 const float BARE        = 0.3;               // of a kind's share: taken by patches that are all but the second colour
 const float BARE_SHARE  = 0.9;               // of the second colour in those
@@ -652,13 +657,37 @@ void soilAround(inout Kinds kinds, int ring, vec2 cell, float weight) {
     }
 }
 
+// Whether a kind is mud: the only one that is neither loose nor any different under water.
+bool soilMud(int kind) { return uLooks[kind].y < 0.5 && uBeds[kind].w < 0.0; }
+
+// Lets mud run out over a wider stretch, whatever lies beside it.  around is what there is in that, height metres above the sea.
+void soilMudOut(inout Kinds kinds, Kinds around, float height) {
+    float here = 0.0, wide = 0.0, rest = 0.0;
+    int   mud  = -1;
+    for (int i = 0; i < GROUND_TYPES; i++) {
+        if (soilMud(i)) {
+            mud  = i;
+            here = kinds.share[i];
+            wide = around.share[i];
+        } else {
+            // A little of what is around, for where there is nothing but mud here
+            around.share[i] = kinds.share[i] + 0.05 * around.share[i];
+            rest += around.share[i];
+        }
+    }
+    float share = mix(here, wide, here < wide ? 1.0 - smoothstep(MUD_LOW.x, MUD_LOW.y, height) : smoothstep(MUD_BROAD.x, MUD_BROAD.y, wide));
+    if (mud < 0 || rest <= 0.0 || abs(share - here) < 0.001) return;
+    for (int i = 0; i < GROUND_TYPES; i++) kinds.share[i] = i == mud ? share : (1.0 - share) * around.share[i] / rest;
+    kinds.mixed = true;
+}
+
 // Shares out what of a place grows among the kinds that do as it is over a wider stretch around, so that they run
-// into each other over a longer way than into bare ground.  ring and cell are those of the kinds, morph how far that
-// ring has turned into the next.
-void soilWiden(inout Kinds kinds, int ring, vec2 cell, float morph) {
+// into each other over a longer way than into bare ground, and mud into that as well.  ring and cell are those of the
+// kinds, morph how far that ring has turned into the next, height the metres above the sea.
+void soilWiden(inout Kinds kinds, int ring, vec2 cell, float morph, float height) {
     float grown = 0.0;
     for (int i = 0; i < GROUND_TYPES; i++) if (uLooks[i].y < 0.5) grown += kinds.share[i];
-    if (grown <= 0.0) return;
+    if (grown <= 0.0 && height > MUD_LOW.y) return;
 
     int wide = min(ring + GROWN_WIDER, LOD_COUNT - 1);
     for (int finer = ring; finer < wide; finer++) {
@@ -674,6 +703,7 @@ void soilWiden(inout Kinds kinds, int ring, vec2 cell, float morph) {
         soilAround(around, wide + 1, (vec2(uRingOrigins[wide].xy - 2 * uRingOrigins[wide + 1].xy) + cell) * 0.5, morph);
     }
     if (!kinds.mixed && !around.mixed && kinds.first == around.first) return;
+    Kinds all = around;
 
     // A little of what is here, for where nothing around grows
     float sum = 0.0;
@@ -682,8 +712,11 @@ void soilWiden(inout Kinds kinds, int ring, vec2 cell, float morph) {
         around.share[i] += 0.05 * kinds.share[i];
         sum += around.share[i];
     }
-    for (int i = 0; i < GROUND_TYPES; i++) if (uLooks[i].y < 0.5) kinds.share[i] = grown * around.share[i] / sum;
-    kinds.mixed = true;
+    if (grown > 0.0) {
+        for (int i = 0; i < GROUND_TYPES; i++) if (uLooks[i].y < 0.5) kinds.share[i] = grown * around.share[i] / sum;
+        kinds.mixed = true;
+    }
+    soilMudOut(kinds, all, height);
 }
 
 // Loose ground that lies on other loose ground: in clumps, and pebbles one by one beyond them.  share is that of the
@@ -758,6 +791,15 @@ vec3 soilMeeting(SoilPlace at, int a, int b, float damp, float share, float foot
         soilScattered(at, over ? a : b, damp, over ? 1.0 - share : share, footprint,
                       over ? lookB : lookA, over ? slopeB : slopeA, colour, slope);
         return colour;
+    }
+
+    // Mud on loose ground: a long fade, in damp patches
+    if ((soilMud(a) && !growsB) || (soilMud(b) && !growsA)) {
+        float patchy = soilVisible(MUD_PATCHES.x, footprint) * (soilFourTurned(at, MUD_PATCHES.x, 155).r - 0.5)
+                     + 0.6 * soilVisible(MUD_PATCHES.y, footprint) * (soilFour(at, MUD_PATCHES.y, 156).r - 0.5);
+        share = clamp(share + (growsA ? -1.0 : 1.0) * MUD_PATCHY * 4.0 * share * (1.0 - share) * patchy, 0.0, 1.0);
+        slope = mix(slopeA, slopeB, share);
+        return mix(lookA, lookB, share);
     }
 
     // Something that grows: single blades, and an even fade from where they cannot be seen
@@ -868,7 +910,7 @@ Soil soilAt(SoilPlace at, vec3 n, float damp, float footprint) {
         soilAround(kinds, ring + 1, (vec2(uRingOrigins[ring].xy - 2 * uRingOrigins[ring + 1].xy) + cell) * 0.5, morph);
     }
 
-    soilWiden(kinds, ring, cell, morph);
+    soilWiden(kinds, ring, cell, morph, at.height);
 
     // ---- the mean colour of what is around, and the kinds there is most of
     Growth growth = soilGrowth(at, footprint);
