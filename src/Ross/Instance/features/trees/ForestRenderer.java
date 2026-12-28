@@ -3,7 +3,9 @@ package Ross.Instance.features.trees;
 import Ross.Modules.math.Vec3f;
 import Ross.Modules.render.FrameList;
 import Ross.Modules.render.GpuScope;
+import Ross.Modules.render.Hiding;
 import Ross.Modules.render.MeshPool;
+import Ross.Modules.render.PanoramaFrame;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.render.RenderFrame;
 import Ross.Modules.render.RenderStage;
@@ -18,10 +20,10 @@ import Ross.Modules.texture.Noise;
 import Ross.Modules.tree.Bark;
 import Ross.Modules.tree.Crown;
 import Ross.Modules.tree.Detail;
-import Ross.Modules.tree.JungleTree;
 import Ross.Modules.tree.Species;
 import Ross.Modules.tree.Stand;
 import Ross.Modules.tree.TreeMesh;
+import Ross.Modules.tree.TreeParts;
 import Ross.Modules.tree.TreeSquare;
 import org.lwjgl.system.MemoryUtil;
 
@@ -36,7 +38,8 @@ import static org.lwjgl.opengl.GL33.*;
  * Draws the trees of a world, which come in squares and are copies of a few shapes. All copies of a shape in one version
  * share one run of records, and each of its meshes is one command that draws them all, so any forest takes a handful of
  * calls. The further off a tree the simpler it is, see {@link Versions}, and towards the reach of its layer it dissolves.
- * No picture has more leaves than {@link #MOST}, see {@link Thinning}.
+ * No picture has more leaves than {@link #MOST}, see {@link Thinning}. On the screen those hidden behind others are left out by the
+ * graphics card, see {@link Hiding}.
  */
 final class ForestRenderer implements RenderFeature {
 
@@ -54,10 +57,10 @@ final class ForestRenderer implements RenderFeature {
     /** One version of a shape, not yet on the graphics card. The crown is null in all versions but {@link Detail#MIDDLE}. */
     record Grown(List<Buffers> wood, List<Buffers> lianas, List<Buffers> leaves, Crown crown) {
         /** @param level whether the ground is, so that fallen leaves can lie on it */
-        static Grown of(JungleTree tree, Detail detail, boolean level) {
-            List<TreeMesh> leaves = new ArrayList<>(tree.leaves);
-            if (level) leaves.addAll(tree.litter);
-            return new Grown(buffers(tree.wood, false), buffers(tree.lianas, false), buffers(leaves, true), detail == Detail.MIDDLE ? Crown.of(tree) : null);
+        static Grown of(TreeParts tree, Detail detail, boolean level) {
+            List<TreeMesh> leaves = new ArrayList<>(tree.leaves());
+            if (level) leaves.addAll(tree.litter());
+            return new Grown(buffers(tree.wood(), false), buffers(tree.lianas(), false), buffers(leaves, true), detail == Detail.MIDDLE ? Crown.of(tree) : null);
         }
 
         private static List<Buffers> buffers(List<TreeMesh> meshes, boolean thinned) {
@@ -119,7 +122,7 @@ final class ForestRenderer implements RenderFeature {
     private final Crown[] crowns = new Crown[shapes];
     private MeshPool.Range ground;
 
-    private TreeShader wood, fadingWood, leavesDepth, leaves, woodShadow, leavesShadow, plain;
+    private TreeShader wood, fadingWood, leavesDepth, leaves, woodShadow, leavesShadow, unspottedShadow, plain, woodPanorama, leavesPanorama;
     private MeshPool   pool;
 
     // ---- Of this frame -----------------------------------------------------
@@ -131,8 +134,8 @@ final class ForestRenderer implements RenderFeature {
     private record Picture(FrameList.Section section, Run[] runs) { }
     private static final int RUNS = 5, FADING = 3;
 
-    private final Picture[] pictures = new Picture[ShadowFrame.LAYERS + 1];
-    private static final int SCREEN = ShadowFrame.LAYERS;
+    private static final int SCREEN = ShadowFrame.LAYERS, PANORAMA = SCREEN + 1;
+    private final Picture[] pictures = new Picture[PANORAMA + 1];
 
     private float cameraX, cameraY, cameraZ;
     /** A square within reach, and where its corner is from the camera. */
@@ -159,7 +162,7 @@ final class ForestRenderer implements RenderFeature {
      */
     private final int[] buckets = new int[(2 * DETAILS + 1) * shapes * STEPS];
     private static final int STEPS = Thinning.STEPS;
-    private final Thinning[] thinnings = new Thinning[ShadowFrame.LAYERS + 1];
+    private final Thinning[] thinnings = new Thinning[pictures.length];
     /** Of what is being gathered for. */
     private Thinning thinning;
     // What is seen, in the order it was found: which of the squares, and in the low half which of its trees. One between
@@ -168,7 +171,15 @@ final class ForestRenderer implements RenderFeature {
     private float[] seenFrom   = new float[1024], seenTo = new float[1024];
     private int     seen;
     private int[]   commands = new int[5 * 256];
+    /** Whether the commands say the number of a bucket in place of how many there are, for {@link Hiding}. */
+    private boolean byBucket;
     private int     commandCount;
+
+    private final Hiding hiding = new Hiding();
+    /** Where the first record of each bucket is. */
+    private final int[] firsts = new int[buckets.length];
+    /** Round the tree last asked for, from the camera. */
+    private float x0, y0, z0, x1, y1, z1;
 
     ForestRenderer(Squares squares) {
         this.squares = squares;
@@ -188,10 +199,14 @@ final class ForestRenderer implements RenderFeature {
         leavesDepth  = gpu.own(TreeShader.leavesDepth(true), TreeShader::exit);
         leaves       = gpu.own(TreeShader.foremostLeaves(true), TreeShader::exit);
         woodShadow   = gpu.own(TreeShader.woodShadow(true), TreeShader::exit);
-        leavesShadow = gpu.own(TreeShader.leavesShadow(true), TreeShader::exit);
+        leavesShadow = gpu.own(TreeShader.leavesShadow(true, true), TreeShader::exit);
+        unspottedShadow = gpu.own(TreeShader.leavesShadow(true, false), TreeShader::exit);
         plain        = gpu.own(TreeShader.wood(false), TreeShader::exit);
+        woodPanorama   = gpu.own(TreeShader.woodPanorama(), TreeShader::exit);
+        leavesPanorama = gpu.own(TreeShader.leavesPanorama(), TreeShader::exit);
         pool         = gpu.own(new MeshPool(TreeMesh.STRIDE, TreeGalleryRenderer.LAYOUT), MeshPool::dispose);
         textures.init(gpu);
+        hiding.init(gpu);
     }
 
     void uploadGround(TreeMesh mesh) {
@@ -291,14 +306,14 @@ final class ForestRenderer implements RenderFeature {
             }
         }
         thinning.settle(MOST[SCREEN], true);
-        pictures[SCREEN] = write(list, false);
+        pictures[SCREEN] = write(list, true);
     }
 
     @Override
     public void listShadow(ShadowFrame shadow, FrameList list) {
         begin(shadow.layer());
         Vec3f sun = shadow.view().sunDir();
-        int casting = Versions.casting(shadow.layer()).ordinal() * shapes;
+        int casting = Versions.casting(shadow.radius()).ordinal() * shapes;
         for (int n = 0; n < near.size(); n++) {
             Near of = near.get(n);
             if (!of.inSight(shadow.sight())) continue;
@@ -319,8 +334,50 @@ final class ForestRenderer implements RenderFeature {
             }
         }
         thinning.settle(MOST[shadow.layer()], false);
-        // the widest layer is too coarse for spots of light
-        pictures[shadow.layer()] = write(list, shadow.layer() == ShadowFrame.LAYERS - 1);
+        pictures[shadow.layer()] = write(list, false);
+    }
+
+    /** Metres from water up to which trees are mirrored though they are not on the screen, and to which they are in each version but the finest. */
+    private static final float   MIRRORED = 400;
+    private static final float[] MIRRORED_TO = {0, 40, 80, 150, MIRRORED};
+    /** Metres from the place that the panorama is seen from within which nothing of a tree may be, or it would hide all others. */
+    private static final float   MIRRORED_FROM = 2, MIRRORED_TRUNK = 2.5f;
+
+    @Override
+    public void listPanorama(PanoramaFrame panorama, FrameList list) {
+        begin(PANORAMA);
+        for (int n = 0; n < near.size(); n++) {
+            Near of = near.get(n);
+            if (!of.inSight(panorama.sight())) continue;
+            for (int i = 0; i < of.square.count(); i++) {
+                Crown crown = crowns[of.square.kind()[i]];
+                if (crown == null) continue;
+                float[] place = of.square.place();
+                int     at    = i * Square.PLACE;
+                float   x = of.x + place[at] - panorama.x(), z = of.z + place[at + 2] - panorama.z(), foot = (float) Math.hypot(x, z);
+                if (foot > MIRRORED || foot < MIRRORED_TRUNK || !inSight(of, i, panorama.sight())) continue;
+                float   away  = crown.away(x, place[at + 1] - cameraY - panorama.y(), z, place[at + 3], number(of, i * TreeSquare.LOOK + TreeSquare.WIDE));
+                if (away < MIRRORED_FROM) continue;
+                int     version = 1;
+                while (version < DETAILS - 1 && away > MIRRORED_TO[version]) version++;
+                see(n << 16 | i, version * shapes + of.square.kind()[i], 0, 1);
+            }
+        }
+        pictures[PANORAMA] = write(list, false);
+    }
+
+    @Override
+    public void renderPanorama(PanoramaFrame panorama) {
+        Picture picture = pictures[PANORAMA];
+        if (picture == null) return;
+        textures.bind();
+        pool.bind();
+        glDisable(GL_CULL_FACE);
+        long offset = picture.section.bind(0);
+        drawWood(woodPanorama, picture.runs[0], picture.runs[1], offset);
+        draw(leavesPanorama, picture.runs[2], offset);
+        picture.section.unbind(0);
+        end();
     }
 
     private void begin(int picture) {
@@ -346,6 +403,12 @@ final class ForestRenderer implements RenderFeature {
     }
 
     private boolean inSight(Near of, int i, Sight sight) {
+        measure(of, i);
+        return sight.box(x0, y0, z0, x1, y1, z1);
+    }
+
+    /** Finds the box round a tree. */
+    private void measure(Near of, int i) {
         float[] place = of.square.place();
         int     at = i * Square.PLACE, s = of.square.kind()[i];
         float   x = of.x + place[at], y = place[at + 1] - cameraY, z = of.z + place[at + 2], tall = place[at + 3];
@@ -356,7 +419,12 @@ final class ForestRenderer implements RenderFeature {
         float   up = high[s] * tall, out = number(of, look + TreeSquare.BEND) * number(of, look + TreeSquare.STRAIGHT);
         float   asideX = Math.abs(number(of, look + TreeSquare.LEAN_X)) * up + Math.abs(number(of, look + TreeSquare.RISE_X)) * out;
         float   asideZ = Math.abs(number(of, look + TreeSquare.LEAN_Z)) * up + Math.abs(number(of, look + TreeSquare.RISE_Z)) * out;
-        return sight.box(x - r - asideX, y + low[s] * tall - LEANT * r, z - r - asideZ, x + r + asideX, y + up, z + r + asideZ);
+        x0 = x - r - asideX;
+        x1 = x + r + asideX;
+        y0 = y + low[s] * tall - LEANT * r;
+        y1 = y + up;
+        z0 = z - r - asideZ;
+        z1 = z + r + asideZ;
     }
 
     private static float number(Near of, int word) { return Float.intBitsToFloat(of.square.look()[word]); }
@@ -376,8 +444,12 @@ final class ForestRenderer implements RenderFeature {
         seenTo[seen++]   = to;
     }
 
-    /** Writes the records, bucket by bucket and nearest first in each, and the commands. */
-    private Picture write(FrameList list, boolean unspotted) {
+    /**
+     * Writes the records, bucket by bucket and nearest first in each, and the commands.
+     *
+     * @param hides whether {@link Hiding} is to pick from them
+     */
+    private Picture write(FrameList list, boolean hides) {
         if (seen == 0) return null;
         Arrays.fill(buckets, 0);
         for (int n = 0; n < seen; n++) {
@@ -385,6 +457,7 @@ final class ForestRenderer implements RenderFeature {
             buckets[seenBucket[n]]++;
         }
         commandCount = 0;
+        byBucket = hides;
         int   parted = DETAILS * shapes, hung = 2 * parted;
         Run[] runs   = new Run[RUNS];
         runs[0] = run(WOOD, 0, parted);
@@ -400,12 +473,15 @@ final class ForestRenderer implements RenderFeature {
         for (int k = 0; k < 5 * commandCount; k++) MemoryUtil.memPutInt(section.commands() + 4L * k, commands[k]);
 
         starts();
+        System.arraycopy(buckets, 0, firsts, 0, buckets.length);
+        if (hides) hiding.begin(list, seen, buckets.length + buckets.length / STEPS, commandCount);
         for (int n = 0; n < seen; n++) {
             Near       of     = near.get(seenTree[n] >>> 16);
             TreeSquare square = of.square;
             int        i      = seenTree[n] & 0xFFFF, at = i * Square.PLACE, look = i * TreeSquare.LOOK;
             float      wide   = Float.intBitsToFloat(square.look()[look + TreeSquare.WIDE]);
-            long       to     = section.records() + (long) RECORD * buckets[seenBucket[n]]++;
+            int        record = buckets[seenBucket[n]]++;
+            long       to     = section.records() + (long) RECORD * record;
             MemoryUtil.memPutFloat(to,      of.x + square.place()[at]);
             MemoryUtil.memPutFloat(to + 4,  square.place()[at + 1] - cameraY);
             MemoryUtil.memPutFloat(to + 8,  of.z + square.place()[at + 2]);
@@ -413,12 +489,17 @@ final class ForestRenderer implements RenderFeature {
             MemoryUtil.memPutFloat(to + 16, square.cos(i) * wide);
             MemoryUtil.memPutFloat(to + 20, square.sin(i) * wide);
             MemoryUtil.memPutInt(to + 24,   square.look()[look + TreeSquare.TONE]);
-            MemoryUtil.memPutFloat(to + 28, (unspotted ? -1 : 1) * kind(square.look()[look + TreeSquare.NUMBER], square.kind()[i]));
+            MemoryUtil.memPutFloat(to + 28, kind(square.look()[look + TreeSquare.NUMBER], square.kind()[i]));
             MemoryUtil.memPutFloat(to + 32, seenFrom[n]);
             MemoryUtil.memPutFloat(to + 36, seenTo[n]);
             MemoryUtil.memPutInt(to + 40,   square.look()[look + TreeSquare.RISE_X]);
             MemoryUtil.memPutInt(to + 44,   square.look()[look + TreeSquare.RISE_Z]);
             for (int k = 0; k < 4; k++) MemoryUtil.memPutInt(to + 48 + 4 * k, square.look()[look + TreeSquare.LEAN_X + k]);
+            if (hides) {
+                measure(of, i);
+                int bucket = seenBucket[n], wood = bucket / STEPS;
+                hiding.box(record, bucket, firsts[bucket], buckets.length + wood, seen + firsts[wood * STEPS], x0, y0, z0, x1, y1, z1);
+            }
         }
         return new Picture(section, runs);
     }
@@ -452,23 +533,25 @@ final class ForestRenderer implements RenderFeature {
             for (int step = 0; step < STEPS; step++) {
                 int count = buckets[b * STEPS + step];
                 if (count > 0 && version != null && material == LEAVES) {
-                    for (int m = 0; m < version.ends.length; m++) command(version.meshes[LEAVES][m], version.ends[m][step], count, start);
+                    for (int m = 0; m < version.ends.length; m++) command(version.meshes[LEAVES][m], version.ends[m][step], b * STEPS + step, count, start);
                 }
                 start += count;
             }
-            // all of them have the same wood
+            // all of them have the same wood, so for that they are in one bucket, after those for the leaves
             if (start > before && version != null && material != LEAVES) {
-                for (MeshPool.Range mesh : version.meshes[material]) command(mesh, mesh.indexCount(), start - before, before);
+                for (MeshPool.Range mesh : version.meshes[material]) {
+                    command(mesh, mesh.indexCount(), buckets.length + b, start - before, byBucket ? seen + before : before);
+                }
             }
         }
         return new Run(first, commandCount - first);
     }
 
-    private void command(MeshPool.Range mesh, int indices, int count, int start) {
+    private void command(MeshPool.Range mesh, int indices, int bucket, int count, int start) {
         int at = 5 * commandCount++;
         if (at + 5 > commands.length) commands = Arrays.copyOf(commands, 2 * commands.length);
         commands[at]     = indices;
-        commands[at + 1] = count;
+        commands[at + 1] = byBucket ? bucket : count;
         commands[at + 2] = mesh.firstIndex();
         commands[at + 3] = mesh.baseVertex();
         commands[at + 4] = start;
@@ -478,22 +561,28 @@ final class ForestRenderer implements RenderFeature {
 
     @Override
     public void draw(RenderFrame frame) {
+        Picture picture = pictures[SCREEN];
+        if (picture != null) hiding.first(frame, picture.section);
         textures.bind();
         pool.bind();
         // leaves have no back, and tubes are open at their ends
         glDisable(GL_CULL_FACE);
-        Picture picture = pictures[SCREEN];
         if (picture != null) {
-            long offset = picture.section.bind(0);
-            // Leaves twice, first their depth alone, so that only those in front are lit.
-            glColorMask(false, false, false, false);
-            draw(leavesDepth, picture.runs[2], offset);
-            glColorMask(true, true, true, true);
+            // Leaves twice, first their depth alone, so that only those in front are coloured, and only trees that have any there.
+            Hiding.onlyNumbers(true);
+            draw(leavesDepth, picture.runs[2], bind(picture, Hiding.Lot.FIRST));
+            hiding.second(frame, picture.section);
+            textures.bind();
+            draw(leavesDepth, picture.runs[2], bind(picture, Hiding.Lot.SECOND));
+            Hiding.onlyNumbers(false);
+            long offset = bind(picture, Hiding.Lot.BOTH);
             drawWood(wood, picture.runs[0], picture.runs[1], offset);
             drawWood(fadingWood, picture.runs[FADING], picture.runs[FADING + 1], offset);
+            hiding.shown(frame, picture.section);
+            textures.bind();
             glDepthMask(false);
             glDepthFunc(GL_EQUAL);
-            draw(leaves, picture.runs[2], offset);
+            draw(leaves, picture.runs[2], bind(picture, Hiding.Lot.SHOWN));
             glDepthFunc(GL_LESS);
             glDepthMask(true);
             picture.section.unbind(0);
@@ -518,9 +607,16 @@ final class ForestRenderer implements RenderFeature {
         long offset = picture.section.bind(0);
         draw(woodShadow, picture.runs[0], offset);
         draw(woodShadow, picture.runs[1], offset);
-        draw(leavesShadow, picture.runs[2], offset);
+        // the widest layer is too coarse for spots of light
+        draw(shadow.layer() == ShadowFrame.LAYERS - 1 ? unspottedShadow : leavesShadow, picture.runs[2], offset);
         picture.section.unbind(0);
         end();
+    }
+
+    /** Binds what is seen of the picture on the screen, and gives the offset of its commands. */
+    private long bind(Picture picture, Hiding.Lot lot) {
+        picture.section.bind(0);
+        return hiding.commands(lot);
     }
 
     private static void end() {

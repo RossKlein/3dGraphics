@@ -18,7 +18,9 @@ public enum Species {
     HEART    (Spray.HEART,     Bark.PEELING,   .45,  .5,   .95,  .94,  .96),
     /** Quick to fill a gap: a slender round pole with rings. */
     CECROPIA (Spray.CECROPIA,  Bark.PALM,      .22,  .1,  1.01,  .99,  .92),
-    RAIN_TREE(Spray.RAIN_TREE, Bark.CEDAR,     .6,   .7,   .92,  .95,  .92);
+    RAIN_TREE(Spray.RAIN_TREE, Bark.CEDAR,     .6,   .7,   .92,  .95,  .92),
+    COCONUT  (Spray.COCONUT_FROND, Bark.PALM,  0,    0,    1,    1,    1),
+    CANE     (Spray.CANE_FROND,    Bark.CANE,  0,    0,    1,    1,    1);
 
     /** The kind that trees of a habit are. */
     public static Species of(Habit habit) {
@@ -30,6 +32,8 @@ public enum Species {
             case PAGODA                       -> HEART;
             case CANDELABRA, SAPLING          -> CECROPIA;
             case UMBRELLA, PARASOL, FORKED    -> RAIN_TREE;
+            case COCONUT                      -> COCONUT;
+            case CANE                         -> CANE;
         };
     }
 

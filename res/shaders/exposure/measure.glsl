@@ -33,7 +33,7 @@ void main() {
         for (int x = 0; x < size.x; x += 2) {
             vec2  at   = vec2(x + 1, y + 1) / vec2(size);
             vec2  off  = at * 2.0 - 1.0;
-            float w    = mix(1.0, RIM, min(0.5 * dot(off, off), 1.0));
+            float w    = mix(1.0, CORNERS_COUNT, min(0.5 * dot(off, off), 1.0));
             vec4  four = textureGather(uSmall, at);
             vec4  into = clamp((log2(max(four, vec4(1e-4))) / STOPS + 1.0) * float(BINS - 1), 0.0, float(BINS - 1) - 0.001);
             for (int i = 0; i < 4; i++) {
@@ -47,7 +47,7 @@ void main() {
         }
     }
 
-    float from = DARKEST * total, to = (1.0 - BRIGHTEST) * total;
+    float from = IGNORE_DARKEST * total, to = (1.0 - IGNORE_BRIGHTEST) * total;
     float sum = 0.0, passed = 0.0, glare = 0.0;
     float glaring = (log2(GLARING) / STOPS + 1.0) * float(BINS - 1);
     for (int i = 0; i < BINS; i++) {

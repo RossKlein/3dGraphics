@@ -17,12 +17,14 @@ vec2 treeSway(vec2 pos, float up, float own) {
     return push * (uWind.z * up * up / 18000.0);
 }
 
-// What branches move besides, with their leaves: along with the gusts and up and down, more the further out they reach.  at
-// is on the tree, away from its middle, and pos where that stands.
-vec3 branchSway(vec2 pos, vec3 at, float own) {
-    float out_ = length(at.xz) * clamp(0.12 * at.y - 0.4, 0.0, 1.0);
+// How far out on a branch something is, metres, if the trunk stands upright.  at is on the tree, away from its middle.
+float branchReach(vec3 at) { return length(at.xz) * clamp(0.12 * at.y - 0.4, 0.0, 1.0); }
+
+// What branches move besides, with their leaves: along with the gusts and up and down, more the further out they reach, which
+// is reach metres.  at is on the tree, away from its middle, and pos where that stands.
+vec3 branchSway(vec2 pos, vec3 at, float reach, float own) {
     // none at the trunk, which is never quite straight
-    out_ = max(out_ - 2.0, 0.0);
+    float out_ = max(reach - 2.0, 0.0);
     float beat = 1.9 * uAirSeconds + dot(at, vec3(0.31, 0.17, 0.37)) + 6.2831853 * own;
     vec2  push = uWind.xy * (gustAt(pos) - 0.3 + 0.35 * sin(0.7 * beat + 1.0));
     return uWind.z * out_ * vec3(0.026 * push, 0.014 * sin(beat)).xzy;

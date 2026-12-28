@@ -103,6 +103,11 @@ public final class FrameList {
             return memory.offset() + start;
         }
 
+        /** Binds the commands as the storage block at {@code binding}, for a shader that makes others from them. */
+        public void bindCommands(int binding) {
+            glBindBufferRange(GL_SHADER_STORAGE_BUFFER, binding, memory.buffer, memory.offset() + start, Math.max(ALIGNMENT, commandBytes));
+        }
+
         public void unbind(int binding) {
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, binding, 0);
             glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);

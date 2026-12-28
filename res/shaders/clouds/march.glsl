@@ -6,18 +6,32 @@
 
 // Goes along the view ray of every pixel of a small picture, through the layers of cloud, and adds up what light comes
 // from there.  Steps begin somewhere else in every frame and every pixel; clouds/blend.glsl makes a smooth picture of it.
+// With MIRRORED it draws a part of the picture of common/cloudmirror.glsl instead, which it blends by itself.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(binding = 0, rgba16f) writeonly uniform image2D outLight;    // light, and the share of what is behind that is seen through
+layout(location = 0) uniform int frame;
+#ifdef MIRRORED
+#include "common/cloudmirror.glsl"
+layout(location = 1) uniform int   part;      // of PARTS, which rows of work groups are drawn
+layout(location = 2) uniform vec2  origin;    // metres in the air along x and z of the place that it is seen from
+layout(location = 3) uniform vec2  moved;     // metres from the place that the last picture was seen from to there
+layout(location = 4) uniform float share;     // of the new picture; the rest is of the last
+#else
 layout(binding = 1, r32f)    writeonly uniform image2D outAway;     // metres to about where the cloud is, 0 for none
 layout(binding = 3) uniform sampler2D sceneDepth;
-layout(location = 0) uniform int frame;
+#endif
 
 const float REACH      = 45000.0;    // metres to which low clouds are drawn
 const float FADE       = 22000.0;    // over which they fade into the sky
 const float HIGH_FADE  = 60000.0;    // the same of the high ones
-const float FINE_STEP  = 22.0;       // metres that steps are at best
+#ifdef MIRRORED
+const float FINE_STEP  = 60.0;       // metres that steps are at best
+const int   LEAST      = 12, MOST = 40;
+#else
+const float FINE_STEP  = 22.0;
 const int   LEAST      = 16, MOST = 96;
+#endif
 const float ENOUGH     = 0.01;       // share seen through under which nothing further counts
 
 // ---- Light ----------------------------------------------------------
@@ -36,6 +50,7 @@ const float SUNWARD[6] = float[](0.0, 25.0, 70.0, 160.0, 340.0, 760.0);
 // Light goes on mostly the way it came; 1 on average.
 float phase(float cosine, float g) { return (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * cosine, 1.5); }
 
+vec3  seenFrom;    // in the world
 vec3  sunColour, skyColour;
 float cosine;
 
@@ -66,7 +81,7 @@ void lay(inout Seen seen, vec3 light, float covers, float dist) {
     seen.through -= share;
 }
 
-// Where a ray is between two heights above the camera; nothing if the second is not above the first.
+// Where a ray is between two heights above its start; nothing if the second is not above the first.
 vec2 between(float upwards, float low, float high) {
     if (abs(upwards) < 1e-5) upwards = 1e-5;
     vec2 t = vec2(low, high) / upwards;
@@ -77,11 +92,11 @@ vec2 between(float upwards, float low, float high) {
 
 void low(inout Seen seen, vec3 ray, float start) {
     if (uClouds.x < 0.01) return;
-    vec2 t = between(ray.y, CLOUD_BASE - uCameraPos.y, CLOUD_BASE + highest() - uCameraPos.y);
+    vec2 t = between(ray.y, CLOUD_BASE - seenFrom.y, CLOUD_BASE + highest() - seenFrom.y);
     t.y = min(t.y, REACH);
     if (t.x >= t.y) return;
 
-    vec3 eye = uCameraPos - vec3(uDrift.x, CLOUD_BASE, uDrift.y);
+    vec3 eye = seenFrom - vec3(uDrift.x, CLOUD_BASE, uDrift.y);
     int  steps = clamp(int((t.y - t.x) / FINE_STEP), LEAST, MOST);
     // Longer ones the further away.
     float ratio = pow((t.y + 400.0) / (t.x + 400.0), 1.0 / float(steps));
@@ -165,14 +180,14 @@ float ripples(vec2 at, float dist) {
 
 void high(inout Seen seen, vec3 ray, float start, bool cirrus) {
     if ((cirrus ? uClouds.z : uClouds.w) < 0.01) return;
-    float from = (cirrus ? WISPS_AT : RIPPLES_AT) - uCameraPos.y, deep = cirrus ? WISPS_HIGH : RIPPLES_HIGH;
+    float from = (cirrus ? WISPS_AT : RIPPLES_AT) - seenFrom.y, deep = cirrus ? WISPS_HIGH : RIPPLES_HIGH;
     vec2  t = between(ray.y, from, from + deep);
     if (t.y <= t.x || t.x > 120000.0) return;
     t.y = min(t.y, t.x + 5.0 * deep);
     const int STEPS = 2;
     for (int i = 0; i < STEPS; i++) {
         float dist  = mix(t.x, t.y, (float(i) + start) / float(STEPS));
-        vec2  at    = uCameraPos.xz + ray.xz * dist - 1.6 * uDrift;
+        vec2  at    = seenFrom.xz + ray.xz * dist - 1.6 * uDrift;
         float thick = cirrus ? wisps(at, dist) : ripples(at, dist);
         float depth = thick * (t.y - t.x) / float(STEPS) * (cirrus ? 0.0011 : 0.0060);
         // the rim of a small cloud lets more light through than its middle
@@ -183,12 +198,42 @@ void high(inout Seen seen, vec3 ray, float start, bool cirrus) {
 
 // ---- Main -----------------------------------------------------------
 
+// All clouds along a ray: their light, and the share of what is behind that is seen through.
+vec4 cloudsAlong(vec3 ray, float start, out float away) {
+    away   = 0.0;
+    cosine = dot(ray, uSunDir);
+    vec3 tod  = skyFactors(uTimeOfDay);
+    sunColour = mix(SUN_LOW, SUN_HIGH, smoothstep(0.02, 0.42, uSunDir.y)) * (SUN * smoothstep(-0.12, 0.10, uSunDir.y));
+    skyColour = SKY_DAY * tod.x + SKY_DUSK * tod.y + SKY_NIGHT * tod.z;
+
+    Seen seen = Seen(vec3(0.0), 1.0, 0.0, 0.0);
+    if (ray.y >= 0.0) { low(seen, ray, start); high(seen, ray, start, false); high(seen, ray, start, true); }
+    else              { high(seen, ray, start, true); high(seen, ray, start, false); low(seen, ray, start); }
+    if (seen.all <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
+    away = seen.away / seen.all;
+    vec3 much   = seen.light / seen.all;
+    vec3 colour = pow(min(1.0 - exp(-much) + BEYOND_WHITE * much * much / (much + 2.0), BRIGHTEST), vec3(ENCODE));
+    return vec4(colour * seen.all, 1.0 - seen.all);
+}
+
+#ifdef MIRRORED
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.x, (gl_WorkGroupID.y * PARTS + part) * gl_WorkGroupSize.y + gl_LocalInvocationID.y);
+    vec3  ray   = mirrorDirection((vec2(pixel) + 0.5) / vec2(imageSize(outLight)));
+    seenFrom    = vec3(origin.x + uDrift.x, 0.0, origin.y + uDrift.y);
+    float away;
+    vec4  now   = cloudsAlong(ray, random(pixel), away);
+    if (share < 1.0) now = mix(textureLod(cloudMirror, mirrorPlace(mirrorTowards(ray, moved, 0.0)), 0.0), now, share);
+    imageStore(outLight, pixel, now);
+}
+#else
 void main() {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy), size = imageSize(outLight);
     if (any(greaterThanEqual(pixel, size))) return;
     vec2 uv  = (vec2(pixel) + 0.5) / vec2(size), ndc = uv * 2.0 - 1.0;
     vec3 viewRay = normalize(vec3(ndc.x / uProjection[0][0], ndc.y / uProjection[1][1], -1.0));
     vec3 ray     = transpose(mat3(uView)) * viewRay;
+    seenFrom     = uCameraPos;
 
     imageStore(outAway, pixel, vec4(0.0));
     imageStore(outLight, pixel, vec4(0.0, 0.0, 0.0, 1.0));
@@ -206,18 +251,10 @@ void main() {
         if (solid < (CLOUD_BASE - uCameraPos.y) / ray.y) return;
     }
 
-    cosine = dot(ray, uSunDir);
-    vec3 tod  = skyFactors(uTimeOfDay);
-    sunColour = mix(SUN_LOW, SUN_HIGH, smoothstep(0.02, 0.42, uSunDir.y)) * (SUN * smoothstep(-0.12, 0.10, uSunDir.y));
-    skyColour = SKY_DAY * tod.x + SKY_DUSK * tod.y + SKY_NIGHT * tod.z;
-
-    float start = random(pixel);
-    Seen  seen  = Seen(vec3(0.0), 1.0, 0.0, 0.0);
-    if (ray.y >= 0.0) { low(seen, ray, start); high(seen, ray, start, false); high(seen, ray, start, true); }
-    else              { high(seen, ray, start, true); high(seen, ray, start, false); low(seen, ray, start); }
-    if (seen.all <= 0.0) return;
-    vec3 much   = seen.light / seen.all;
-    vec3 colour = pow(min(1.0 - exp(-much) + BEYOND_WHITE * much * much / (much + 2.0), BRIGHTEST), vec3(ENCODE));
-    imageStore(outLight, pixel, vec4(colour * seen.all, 1.0 - seen.all));
-    imageStore(outAway, pixel, vec4(seen.away / seen.all));
+    float away;
+    vec4  clouds = cloudsAlong(ray, random(pixel), away);
+    if (clouds.a >= 1.0) return;
+    imageStore(outLight, pixel, clouds);
+    imageStore(outAway, pixel, vec4(away));
 }
+#endif

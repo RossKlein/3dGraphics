@@ -20,7 +20,7 @@ final class CoralRenderer extends ScatterRenderer<CoralSquare> {
     private static final double ERROR_PER_CELL = 0.35;
 
     private final DrawnGround ground;
-    private CoralShader shader, dissolving, depth, dissolvingDepth;
+    private CoralShader shader, dissolving, partlyDepth, depth, dissolvingDepth;
 
     CoralRenderer(Squares squares, DrawnGround ground) {
         super("corals", squares, CoralSize.values(), CoralKind.ALL.size(), ERROR_PER_CELL, CoralShader.INSTANCE_BYTES,
@@ -35,6 +35,7 @@ final class CoralRenderer extends ScatterRenderer<CoralSquare> {
         super.init(gpu);
         shader          = gpu.own(CoralShader.lit(false), CoralShader::exit);
         dissolving      = gpu.own(CoralShader.lit(true), CoralShader::exit);
+        partlyDepth     = gpu.own(CoralShader.dissolvingDepth(), CoralShader::exit);
         depth           = gpu.own(CoralShader.shadow(false), CoralShader::exit);
         dissolvingDepth = gpu.own(CoralShader.shadow(true), CoralShader::exit);
     }
@@ -58,12 +59,20 @@ final class CoralRenderer extends ScatterRenderer<CoralSquare> {
         MemoryUtil.memPutInt(to + 32, share);
     }
 
+    @Override protected int most() { return 600_000; }
+
     @Override protected void bind()   { ground.bind(); }
     @Override protected void unbind() { ground.unbind(); }
 
     @Override
-    protected void draw(MeshPool pool, boolean casting, boolean partly, long offset, int commands) {
-        CoralShader program = casting ? partly ? dissolvingDepth : depth : partly ? dissolving : shader;
+    protected void draw(MeshPool pool, Pass pass, long offset, int commands) {
+        CoralShader program = switch (pass) {
+            case WHOLE         -> shader;
+            case PARTLY        -> dissolving;
+            case PARTLY_DEPTH  -> partlyDepth;
+            case WHOLE_DEPTH   -> depth;
+            case PARTLY_SHADOW -> dissolvingDepth;
+        };
         program.startShader();
         pool.drawIndirect(offset, commands);
         program.stopShader();

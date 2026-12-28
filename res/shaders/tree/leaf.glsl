@@ -1,14 +1,12 @@
 #version 460 core
 #include "common/frame.glsl"
-#include "common/atmosphere.glsl"
-#include "common/light.glsl"
-#include "common/shadow.glsl"
 #include "common/dither.glsl"
 #include "common/hash.glsl"
 
 // Pictures of leaves with holes between them.  Defines supplied by TreeShader: LEAF_SLOPE that a full channel of the
-// slopes stands for; DEPTH for depth alone, and SPOTS too for the shadow map; FOREMOST if the depth of these leaves is
-// there already, so that only what is in front has to be lit.
+// slopes stands for; DEPTH for depth alone, and SPOTS too for the shadow map if some sun is to get through, with the
+// SPOTS_METRES that the picture of that covers; FOREMOST if the depth of these leaves is there already, so that only what is
+// in front has to be lit; PANORAMA for what water mirrors, see panorama/write.glsl; NUMBERED to write which tree it is beside the depth.
 
 #ifdef FOREMOST
 layout(early_fragment_tests) in;
@@ -27,10 +25,16 @@ flat in vec3 vTone;   // of this tree
 layout(binding = 2) uniform sampler2DArray leaves;       // and in the fourth channel whether there is one
 layout(binding = 3) uniform sampler2DArray leafSlopes;
 
-const vec3  THROUGH = vec3(0.95, 1.15, 0.30);    // the colour of sunlight that has come through a leaf
-const float GLOW    = 0.34;
+const float GLOW = 0.34;    // how much sunlight comes through a leaf
 
-out vec4 outColor;
+#include "common/surface.glsl"
+#ifdef PANORAMA
+#include "panorama/write.glsl"
+#endif
+
+#ifdef NUMBERED
+flat in int vNumber;
+#endif
 
 #ifndef DEPTH
 in vec3 vInTree;      // metres from the foot of the tree, without the wind
@@ -70,17 +74,14 @@ float farSpots(float pixel) {
 #endif
 
 #ifdef SPOTS
-// The middle of the crown, camera-relative, and a number of its own; that is 0 if the leaves are to cast as they are.
+// The middle of the crown, camera-relative, and a number of its own; that is 0 if the leaves are to cast as they are, which copies have a shader without SPOTS for.
 #ifdef COPIES
 flat in vec4 crown;
 #else
 layout(location = 5) uniform vec4 crown;
 #endif
 
-const float DAPPLE = 0.5;                        // metres across the spots of light in a canopy's shadow
-const vec2  OPENS  = vec2(0.54, 0.76);           // of the noise, from where on light gets through and where most does
-const float LIGHT  = 1.0;                        // share of it that does there
-const float SPECK  = 0.24;                       // metres across what breaks up the spots
+layout(binding = 4) uniform sampler2D sunSpots;    // how much sun gets through, SPOTS_METRES a side, see SunSpots
 
 // 0 to 1, in a weave of two by two texels: the filter in shadow.glsl evens out just that, and shows any wider one.
 float weave(vec2 texel) {
@@ -88,26 +89,16 @@ float weave(vec2 texel) {
     return (float((p.x ^ p.y) << 1 | p.y) + 0.5) / 4.0;
 }
 
-float spots(vec2 p, int seed) {
-    ivec2 i = ivec2(floor(p));
-    vec2  f = p - vec2(i);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(rockHash(ivec3(i, seed)),               rockHash(ivec3(i + ivec2(1, 0), seed)), f.x),
-               mix(rockHash(ivec3(i + ivec2(0, 1), seed)), rockHash(ivec3(i + ivec2(1, 1), seed)), f.x), f.y);
-}
-
 // Noise leaves are closer together than real ones and leave no gaps for the sun.  So some of their shadow is left out,
 // in a weave that the filter of the shadows blurs to a paler one.  The noise lies square to the sun, so that all the
 // leaves on a ray of light let it by together.  The edge of the shadow does not fade: that looked worse.
 bool letsBy() {
+#ifndef COPIES
     if (crown.w == 0.0) return false;
-    int   seed  = int(crown.w);
+#endif
     vec2  at    = (mat3(uView) * (vRelPos - crown.xyz)).xy;
-    vec2  p     = at / DAPPLE;
-    float noise = 0.65 * spots(p, seed) + 0.35 * spots(p * 2.3 + 7.0, seed + 1);
-    float share = LIGHT * smoothstep(OPENS.x, OPENS.y, noise);
-    // The weave has but four steps of brightness.  Specks hide them.
-    share += 0.5 * (spots(at / SPECK, seed + 2) - 0.5) * smoothstep(0.0, 0.2, share);
+    // Each tree begins somewhere else in the picture.
+    float share = textureLod(sunSpots, at / SPOTS_METRES + fract(crown.w * vec2(0.7548777, 0.5698403)), 0.0).r;
     return weave(gl_FragCoord.xy) < share;
 }
 #endif
@@ -125,10 +116,11 @@ void main() {
 #ifdef SPOTS
     if (letsBy()) discard;
 #endif
+#ifdef NUMBERED
+    writeNumber(vNumber);
+#endif
 #ifndef DEPTH
     vec3 n = normalize(vNormal);
-    // Its own faces are not asked: leaves let some light by, and the pieces of mesh are not to show.
-    sunReach = sunShadow(vRelPos, uSunDir);
 
     // which ways in space the picture's right and up go
     float det   = dx.x * dy.y - dx.y * dy.x;
@@ -153,13 +145,7 @@ void main() {
     colour *= farSpots(min(length(dpdx), length(dpdy)));
 
     float open = mix(0.35, 1.0, vMore.y);
-    vec3  lit  = sunAndSky(n, 1.0) * colour * open;
-    // Seen against the sun a leaf glows, and a little from any side that is turned from it.
-    float against = pow(max(dot(normalize(vRelPos), uSunDir), 0.0), 3.0);
-    float behind  = max(-dot(n, uSunDir), 0.0);
-    lit += colour * THROUGH * (GLOW * (0.9 * against + 0.45 * behind + 0.12) * sunReach * sunUp() * open);
-
-    float haze = hazeOver(length(vRelPos));
-    outColor = vec4(mix(lit, horizonColor(uTimeOfDay, vRelPos), clamp(haze, 0.0, 1.0)), hideableLight(haze));
+    // Its own faces are not asked for the shadow: leaves let some light by, and the pieces of mesh are not to show.
+    writeSurface(Surface(colour * open, n, uSunDir, AS_LEAF, GLOW, 1.0));
 #endif
 }

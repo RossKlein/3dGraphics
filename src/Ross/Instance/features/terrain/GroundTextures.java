@@ -25,7 +25,7 @@ import static org.lwjgl.opengl.GL45.glBindTextureUnit;
  * What {@code common/ground.glsl} reads: two array textures with a layer for each ring, heights with the climate's
  * dampness, the distance to the water and how well things grow ({@code RGBA32F}) and kinds of ground with rock ({@code RGBA8}: red the kind,
  * green the stone and how white it is, blue the direction of the water, alpha the rock), and a uniform block that says where each ring lies relative to the camera. With them go the table of the kinds of ground and a small
- * texture of random numbers for the noise of the soil, and what {@code common/stone.glsl} reads: the textures of the
+ * texture of random numbers for the noise of the soil, the kinds blended into each other, see {@link GroundShares}, and what {@code common/stone.glsl} reads: the textures of the
  * world's stones and a table of which are whose.
  */
 final class GroundTextures {
@@ -42,6 +42,7 @@ final class GroundTextures {
     private static final int WATER_UNIT   = 8;
     private static final int GRASS_UNIT   = 9;
     private static final int SWELL_UNIT   = 11;
+    private static final int SHARES_UNIT  = 17;
 
     /** As many stones as {@code common/stone.glsl} has room for, four numbers each. */
     private static final int STONES = 8;
@@ -77,6 +78,7 @@ final class GroundTextures {
     private ByteBuffer rings;
     private int        stoneBuffer;
     private final GrassViews grass = new GrassViews();
+    private final GroundShares shares = new GroundShares();
     private TexturePool soils;
     private TexturePool stones;     // null until there are any
     private final int[] stoneTable = new int[4 * STONES];
@@ -90,6 +92,7 @@ final class GroundTextures {
         kindBuffer = createKinds();
         soils      = new TexturePool(SoilRecipe.TEXELS, 2 * Soil.values().length);
         grass.init();
+        shares.init();
         stoneBuffer = glGenBuffers();
         for (int i = 0; i < stoneTable.length; i++) stoneTable[i] = i % 4 == 3 ? 0 : -1;
         writeStones();
@@ -116,6 +119,7 @@ final class GroundTextures {
 
     /** The table of {@link GroundType}s, which never changes. */
     private static int createKinds() {
+        if (GroundType.values().length > KINDS - 2) throw new IllegalStateException("too many kinds: the last two shares are taken, see shares.glsl");
         ByteBuffer table = MemoryUtil.memCalloc(LITTER_AT + KINDS * 16);
         for (GroundType type : GroundType.values()) {
             int at = type.ordinal() * 16;
@@ -131,6 +135,7 @@ final class GroundTextures {
         putColour(table, rest + 16, GroundType.SHINGLE_DAMP_SECOND, GroundType.SANDY);
         table.putFloat(rest + 32, GroundType.DRY_UP_TO);
         table.putFloat(rest + 36, GroundType.DAMP_FROM);
+        table.putFloat(rest + 40, GroundType.MUD.ordinal());
         putColour(table, rest + 48, GroundType.WITHERED, GroundType.GREEN_FROM);
         putColour(table, rest + 64, GroundType.WITHERED_SECOND, TreeSquare.Trees.TREES.reach());
         for (int at = SOILS_AT; at < GRASS_AT; at += Integer.BYTES) table.putInt(at, -1);
@@ -254,11 +259,22 @@ final class GroundTextures {
         glBindBuffer(GL_UNIFORM_BUFFER, 0);
     }
 
+    /** Notes that a rectangle of a ring has new kinds of ground, in its steps with exclusive ends. */
+    void changed(int lod, int x0, int z0, int x1, int z1) { shares.changed(lod, x0, z0, x1, z1); }
+
+    /** Blends the kinds of ground where they are new. After {@link #place}. */
+    void blend(TerrainRing[] placed) {
+        bind();
+        shares.update(placed);
+        unbind();
+    }
+
     /** Binds what the shader reads. */
     void bind() {
         textures(heightTex, colourTex, latticeTex);
         glBindTextureUnit(WATER_UNIT, waterTex);
         glBindTextureUnit(SWELL_UNIT, swellTex);
+        glBindTextureUnit(SHARES_UNIT, shares.texture());
         glBindBufferBase(GL_UNIFORM_BUFFER, RINGS_BLOCK, ringBuffer);
         glBindBufferBase(GL_UNIFORM_BUFFER, KINDS_BLOCK, kindBuffer);
         glBindBufferBase(GL_UNIFORM_BUFFER, STONES_BLOCK, stoneBuffer);
@@ -277,6 +293,7 @@ final class GroundTextures {
         glBindTextureUnit(GRASS_UNIT, 0);
         glBindTextureUnit(WATER_UNIT, 0);
         glBindTextureUnit(SWELL_UNIT, 0);
+        glBindTextureUnit(SHARES_UNIT, 0);
     }
 
     /** Leaves unit 0 active. */
@@ -302,6 +319,7 @@ final class GroundTextures {
         if (stones != null) stones.dispose();
         soils.dispose();
         grass.dispose();
+        shares.dispose();
         MemoryUtil.memFree(rings);
     }
 }

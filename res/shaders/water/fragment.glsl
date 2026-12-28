@@ -9,6 +9,9 @@
 
 layout(binding = 5) uniform sampler2D uSceneDepth;
 #include "common/water.glsl"
+#include "common/cloudmirror.glsl"
+#include "common/mirrored.glsl"
+#include "common/panorama.glsl"
 
 // ---- Tunables -------------------------------------------------------
 
@@ -78,7 +81,8 @@ const float FOAM_EVEN       = 0.60;
 
 const float FRESNEL_BASE   = 0.06;    // more than water has, or it could hardly be seen in the shade
 const float FRESNEL_MOST   = 0.85;
-// Of the sky, what the water mirrors in the shade: there the trees hide most of it, and it mirrors them.
+// Of the sky, what the water mirrors in the shade wherever neither common/mirrored.glsl nor common/panorama.glsl knows: there the trees hide most of it, and it mirrors
+// them.
 const float MIRRORED_SHADE = 0.40;
 const float SHADED         = 0.25;    // of the sun, what counts in the shade
 // What these turn into towards the sea, along with the colour, and how much is left of the slope of ripples there.
@@ -328,7 +332,19 @@ void main() {
     vec3  mirrored = reflect(ray, n);
     mirrored.y     = abs(mirrored.y) + (1.0 - river) * sqrt(asSea) * (1.0 - facing);
     mirrored       = normalize(mirrored);
-    added     = mix(added, mix(LEAVES * daylight, skyGradient(mirrored, uTimeOfDay), mix(mix(1.0, MIRRORED_SHADE, river), 1.0, lit)), fresnel);
+    vec3     sky    = withClouds(skyGradient(mirrored, uTimeOfDay), vRelPos, mirrored, mix(asSea, rough, river));
+    vec3     seen   = mix(LEAVES * daylight, sky, mix(mix(1.0, MIRRORED_SHADE, river), 1.0, lit));
+    // The sea mirrors no land, so towards that it goes.
+    if (river > 0.0) {
+        Mirrored land = mirroredAt(vRelPos, mirrored, rough);
+        if (land.solid + land.sky < 0.99) {
+            Around around = panoramaAt(vRelPos, mirrored, rough, mirrorStart(gl_FragCoord.yx));
+            seen = mix(seen, sky * (1.0 - around.light.a) + around.light.rgb, around.known * river);
+        }
+        seen = mix(seen, sky, land.sky * river);
+        seen = mix(seen, land.light, land.solid * river);
+    }
+    added     = mix(added, seen, fresnel);
     filtered *= 1.0 - fresnel;
     // ripples too small to be seen spread the mirrored sun
     float power = 1.0 / (1.0 / GLINT_POWER + 4.0 * rough);

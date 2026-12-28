@@ -56,6 +56,12 @@ built up in three sizes, each made from the one before, so that a kind of tree l
 - **Fewer clumps have to be larger ones,** so that the crown stays equally full. Otherwise trees go thin with distance.
 - **Distant leaves blur into one even green,** as the gaps in their pictures are smaller than a pixel. `farSpots` in `tree/leaf.glsl` gives them
   lighter and darker spots instead, in sizes of a few pixels, fixed to the tree. `FAR_CONTRAST` is how strong.
+- **Spots of sun under a crown** come from a picture that `SunSpots` paints while loading (30 by 30 m, 1 MB), which each tree reads from another place.
+  Leaves lie a dozen deep in the shadow map, so working the noise out for each cost about a millisecond a layer. The widest layer has a shader
+  without spots, as it is too coarse to show them.
+- **Near sprays bend in 2 and 3 pieces,** not in 5 (`SPRAY_BENDS`, `END_BENDS` in `JungleTree`): 84 triangles to a bunch and not 148, with all leaves
+  still there. Saves 0.3 to 0.5 ms below the canopy.
+- **Do not shorten the dissolves** to save time, though trees between two versions have most of the leaf triangles: that they are not noticed matters more.
 - **Distant clumps are solid,** not pictures with holes: overlapping holes have the same pixels worked on many times, and pixels
   are what the graphics card is short of.
 - **The shared shapes:** 10 to 20, stretched and tinted to the tree's height, width of crown and colour. Nobody can tell which
@@ -106,7 +112,7 @@ texel of the widest is about 1.5 m, so it cannot show leaves anyway.
 | Shadows cost too much | simpler trees in the shadow pictures than on the screen; no small branches there |
 | Trees change shape on the way in | derive the clumps from the plan's leaf outlines; a longer dissolve |
 | Repeats can be seen | more branches in the kit, more bend and scale, tint |
-| Trees hidden behind hills cost time | leave out whole groups on the workers, against a small depth picture of the ground |
+| Trees hidden behind hills cost time | measured: hills hide at most 1% of the leaf triangles. Crowns hide more, see [gpu-plan.md](gpu-plan.md), step 4 |
 | Making the plans is slow | keep them on disk (`MadeStore`), or a set of plans that trees share |
 | Outlines on ridges look crude | flat pictures for lone trees against the sky |
 

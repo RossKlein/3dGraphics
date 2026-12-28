@@ -24,6 +24,9 @@ layout(std430, binding = 0) readonly buffer Instances {
     Instance instances[];
 };
 
+// All is drawn twice, first its depth alone: that has to come out the same.
+invariant gl_Position;
+
 out vec3  vRelPos;      // camera-relative, world axes
 out vec3  vNormal;
 out vec3  vLocal;       // metres in the coral's own space

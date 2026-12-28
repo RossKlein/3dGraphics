@@ -3,12 +3,13 @@ package Ross.Modules.render;
 import java.nio.ByteBuffer;
 import static org.lwjgl.opengl.GL33.*;
 import static org.lwjgl.opengl.GL43.glCopyImageSubData;
+import static org.lwjgl.opengl.GL45.*;
 
 /**
  * Offscreen OpenGL framebuffer with one color texture and a depth renderbuffer.
  *
  * The color texture is sampled by {@link PostProcessChain} and its passes. A shader may not read the depth buffer it is
- * drawing with, so {@link #copyDepth} provides a copy of it.
+ * drawing with, so {@link #copyDepth} provides a copy of it, and {@link #copySmaller} one of the picture.
  *
  * Must be created on the GL thread.
  */
@@ -19,7 +20,11 @@ final class Framebuffer implements RenderTarget {
     private final int depthRenderbuffer;
     private final int width;
     private final int height;
-    private int depthCopy;   // 0 until first asked for, since most framebuffers never are
+    private int depthCopy;   // 0 until first asked for, since most framebuffers never are, as are these two
+    private int smaller, smallerTarget;
+
+    /** Levels of the smaller copy. */
+    private static final int LEVELS = 4;
 
     /**
      * With floating point numbers, which hold light brighter than white for {@link EyeAdaptation} to map to the screen, and
@@ -72,6 +77,9 @@ final class Framebuffer implements RenderTarget {
     /** GL texture ID of the color attachment — pass to post-process shaders. */
     int getColorTexture() { return colorTexture; }
 
+    /** GL renderbuffer ID of the depth, for another framebuffer that is to share it. */
+    int getDepthBuffer() { return depthRenderbuffer; }
+
     /**
      * Copies the depth buffer as it is now into a texture and returns that texture's ID. The texture is the same every
      * call.
@@ -81,6 +89,27 @@ final class Framebuffer implements RenderTarget {
         glCopyImageSubData(depthRenderbuffer, GL_RENDERBUFFER, 0, 0, 0, 0,
                            depthCopy, GL_TEXTURE_2D, 0, 0, 0, 0, width, height, 1);
         return depthCopy;
+    }
+
+    /**
+     * Copies the picture as it is now into a texture half as wide and high, whose further levels are ever smaller, and returns that
+     * texture's ID. The texture is the same every call. Leaves the bound framebuffer as it is.
+     */
+    int copySmaller() {
+        int w = Math.max(width / 2, 1), h = Math.max(height / 2, 1);
+        if (smaller == 0) {
+            smaller = glCreateTextures(GL_TEXTURE_2D);
+            glTextureStorage2D(smaller, Math.min(LEVELS, 32 - Integer.numberOfLeadingZeros(Math.max(w, h))), GL_R11F_G11F_B10F, w, h);
+            glTextureParameteri(smaller, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            glTextureParameteri(smaller, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTextureParameteri(smaller, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTextureParameteri(smaller, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            smallerTarget = glCreateFramebuffers();
+            glNamedFramebufferTexture(smallerTarget, GL_COLOR_ATTACHMENT0, smaller, 0);
+        }
+        glBlitNamedFramebuffer(fboId, smallerTarget, 0, 0, width, height, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        glGenerateTextureMipmap(smaller);
+        return smaller;
     }
 
     private int createDepthTexture() {
@@ -101,7 +130,9 @@ final class Framebuffer implements RenderTarget {
     void dispose() {
         glDeleteFramebuffers(fboId);
         glDeleteTextures(colorTexture);
-        glDeleteTextures(depthCopy);   // ignores 0
+        glDeleteTextures(depthCopy);   // ignores 0, as do these
+        glDeleteTextures(smaller);
+        glDeleteFramebuffers(smallerTarget);
         glDeleteRenderbuffers(depthRenderbuffer);
     }
 }

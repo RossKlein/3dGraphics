@@ -32,17 +32,15 @@ SoilPlace soilPlace(int ring, vec2 cell, float height, vec2 dx, vec2 dy) {
 // ---- Strength --------------------------------------------------------
 
 const vec2  FAR         = vec2(0.35, 1.2);   // metres to a pixel over which borders turn into blended mean colours
-const int   FADE_RING   = 2;                 // the finest ring whose points set the borders: kinds fade over two cells of it
+const int   FADE_RING   = 2;                 // the finest ring whose points set the borders: kinds fade over two cells of it.  FIRST in GroundShares
 // Loose ground, as pebbles on sand
 const vec3  LOOSE_CLUMPS = vec3(1.6, 0.55, 0.14); // metres across: clumps, the clusters in them, and their frayed edges
 const float LOOSE_CLUMPY = 1.9;              // how strongly it gathers in them
 const vec2  BLADES_END  = vec2(0.5, 1.4);    // widths of a blade to a pixel over which blades turn into an even fade
 const vec2  STONES_END  = vec2(0.4, 1.0);    // the same for scattered pebbles
 const float GROWN_TIGHT = 1.5;               // how many times shorter the fade of something that grows is, which has no specks
-const int   GROWN_WIDER = 2;                 // rings coarser from which two that grow take their shares: twice as far for each
-// Mud runs out into sand and shingle as far as into what grows
+// Mud runs out into sand and shingle as far as into what grows, see terrain/shares.glsl
 const vec2  MUD_LOW     = vec2(2.0, 5.0);    // metres above the sea over which it no longer does: higher up there are only narrow strips of it
-const vec2  MUD_BROAD   = vec2(0.20, 0.45);  // share of the wider ground around that is mud, over which it thins out itself: narrow strips stay whole
 const vec2  MUD_PATCHES = vec2(9.0, 2.3);    // metres across the damp patches in between, large and small
 const float MUD_PATCHY  = 0.9;               // how strongly it gathers in them
 const float PATCHES     = 0.6;               // of a kind's share: how much more or less of it a patch has
@@ -631,92 +629,59 @@ vec3 soilLook(SoilPlace at, int kind, float damp, Growth growth, float footprint
 
 // ---- Which kind -------------------------------------------------------
 
-// How much of the ground around a place is of each kind, which comes to 1 in all.
+layout(binding = 17) uniform sampler2DArray groundShares;
+
+// The four kinds that there is most of around a place, most first, and how much of the ground is of each.
 struct Kinds {
-    float share[GROUND_TYPES];
-    int   first;        // one that is there
-    bool  mixed;        // whether there are others
+    ivec4 kind;
+    vec4  share;
+    float fifth;    // how much there is of the next, so that it can take the place of the fourth without a jump
 };
 
-// Adds what a ring has around a place: its sixteen nearest points, weighted by a cubic B-spline, which leaves neither
-// corners nor lines where one cell ends.
-void soilAround(inout Kinds kinds, int ring, vec2 cell, float weight) {
-    vec2 low = clamp(floor(cell), vec2(1.0), vec2(NQ - 2));
-    vec2 f   = clamp(cell - low, 0.0, 1.0), g = 1.0 - f;
-    vec2 w[4] = vec2[4](g * g * g / 6.0, (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0,
-                        (4.0 - 6.0 * g * g + 3.0 * g * g * g) / 6.0, f * f * f / 6.0);
+bool soilMud(int kind) { return kind == int(uClimate.z); }
+
+// Adds what a ring has at a place, blended already by terrain/shares.glsl, which says how it is laid out.
+void soilShares(inout float share[GROUND_TYPES], int ring, vec2 cell, float height, float weight) {
+    // Two texels to a cell, and not over the ring's side, where the texture goes on with its other one
+    vec2  texel = (vec2(uRingOrigins[ring].xy & (NV - 1)) + clamp(cell, vec2(0.0), vec2(NQ))) * 2.0 + 0.5;
+    // Only ever by constant numbers: an array that is asked for a place not known beforehand is slow
+    float part[GROUND_TYPES];
     for (int k = 0; k < 4; k++) {
-        ivec2 o    = 2 * ivec2(k & 1, k >> 1);
-        ivec2 step = (uRingOrigins[ring].xy + ivec2(low) + o - 1) & (NV - 1);
-        ivec4 four = ivec4(textureGather(groundColour, vec3(vec2(step + 1) / float(NV), ring), 0) * 255.0 + 0.5);
-        if (kinds.first < 0) kinds.first = four.x;
-        kinds.mixed = kinds.mixed || four != ivec4(kinds.first);
-        vec4  part = weight * vec4(w[o.x].x * w[o.y + 1].y, w[o.x + 1].x * w[o.y + 1].y,
-                                   w[o.x + 1].x * w[o.y].y, w[o.x].x * w[o.y].y);
-        for (int i = 0; i < 4; i++) kinds.share[four[i]] += part[i];
+        vec4 four = textureLod(groundShares, vec3(texel / float(2 * NV), 4 * (ring - FADE_RING) + k), 0.0);
+        for (int i = 0; i < 4; i++) part[4 * k + i] = four[i];
     }
+    float much = mix(part[GROUND_TYPES - 1], part[GROUND_TYPES - 2], smoothstep(MUD_LOW.x, MUD_LOW.y, height)), rest = 0.0;
+    for (int i = 0; i < GROUND_TYPES - 2; i++) rest += part[i];
+    if (rest <= 0.0) much = 1.0;
+    float each = rest > 0.0 ? weight * (1.0 - much) / rest : 0.0;
+    for (int i = 0; i < GROUND_TYPES - 2; i++) share[i] += part[i] * each + (soilMud(i) ? weight * much : 0.0);
 }
 
-// Whether a kind is mud: the only one that is neither loose nor any different under water.
-bool soilMud(int kind) { return uLooks[kind].y < 0.5 && uBeds[kind].w < 0.0; }
-
-// Lets mud run out over a wider stretch, whatever lies beside it.  around is what there is in that, height metres above the sea.
-void soilMudOut(inout Kinds kinds, Kinds around, float height) {
-    float here = 0.0, wide = 0.0, rest = 0.0;
-    int   mud  = -1;
-    for (int i = 0; i < GROUND_TYPES; i++) {
-        if (soilMud(i)) {
-            mud  = i;
-            here = kinds.share[i];
-            wide = around.share[i];
+// The most of them, out of all.  Every share is asked for by a constant number here, and nowhere else.
+Kinds soilMost(float share[GROUND_TYPES]) {
+    Kinds most = Kinds(ivec4(0), vec4(0.0), 0.0);
+    for (int i = 0; i < GROUND_TYPES - 2; i++) {
+        float s = share[i];
+        if (s <= most.share.w) {
+            most.fifth = max(most.fifth, s);
+            continue;
+        }
+        most.fifth = most.share.w;
+        if (s > most.share.x) {
+            most.share = vec4(s, most.share.xyz);
+            most.kind  = ivec4(i, most.kind.xyz);
+        } else if (s > most.share.y) {
+            most.share = vec4(most.share.x, s, most.share.yz);
+            most.kind  = ivec4(most.kind.x, i, most.kind.yz);
+        } else if (s > most.share.z) {
+            most.share = vec4(most.share.xy, s, most.share.z);
+            most.kind  = ivec4(most.kind.xy, i, most.kind.z);
         } else {
-            // A little of what is around, for where there is nothing but mud here
-            around.share[i] = kinds.share[i] + 0.05 * around.share[i];
-            rest += around.share[i];
+            most.share.w = s;
+            most.kind.w  = i;
         }
     }
-    float share = mix(here, wide, here < wide ? 1.0 - smoothstep(MUD_LOW.x, MUD_LOW.y, height) : smoothstep(MUD_BROAD.x, MUD_BROAD.y, wide));
-    if (mud < 0 || rest <= 0.0 || abs(share - here) < 0.001) return;
-    for (int i = 0; i < GROUND_TYPES; i++) kinds.share[i] = i == mud ? share : (1.0 - share) * around.share[i] / rest;
-    kinds.mixed = true;
-}
-
-// Shares out what of a place grows among the kinds that do as it is over a wider stretch around, so that they run
-// into each other over a longer way than into bare ground, and mud into that as well.  ring and cell are those of the
-// kinds, morph how far that ring has turned into the next, height the metres above the sea.
-void soilWiden(inout Kinds kinds, int ring, vec2 cell, float morph, float height) {
-    float grown = 0.0;
-    for (int i = 0; i < GROUND_TYPES; i++) if (uLooks[i].y < 0.5) grown += kinds.share[i];
-    if (grown <= 0.0 && height > MUD_LOW.y) return;
-
-    int wide = min(ring + GROWN_WIDER, LOD_COUNT - 1);
-    for (int finer = ring; finer < wide; finer++) {
-        cell = (vec2(uRingOrigins[finer].xy - 2 * uRingOrigins[finer + 1].xy) + cell) * 0.5;
-    }
-    Kinds around;
-    for (int i = 0; i < GROUND_TYPES; i++) around.share[i] = 0.0;
-    around.first = -1;
-    around.mixed = false;
-    if (wide + 1 >= LOD_COUNT) morph = 0.0;
-    if (morph < 1.0) soilAround(around, wide, cell, 1.0 - morph);
-    if (morph > 0.0) {
-        soilAround(around, wide + 1, (vec2(uRingOrigins[wide].xy - 2 * uRingOrigins[wide + 1].xy) + cell) * 0.5, morph);
-    }
-    if (!kinds.mixed && !around.mixed && kinds.first == around.first) return;
-    Kinds all = around;
-
-    // A little of what is here, for where nothing around grows
-    float sum = 0.0;
-    for (int i = 0; i < GROUND_TYPES; i++) {
-        if (uLooks[i].y >= 0.5) continue;
-        around.share[i] += 0.05 * kinds.share[i];
-        sum += around.share[i];
-    }
-    if (grown > 0.0) {
-        for (int i = 0; i < GROUND_TYPES; i++) if (uLooks[i].y < 0.5) kinds.share[i] = grown * around.share[i] / sum;
-        kinds.mixed = true;
-    }
-    soilMudOut(kinds, all, height);
+    return most;
 }
 
 // Loose ground that lies on other loose ground: in clumps, and pebbles one by one beyond them.  share is that of the
@@ -754,15 +719,14 @@ void soilScattered(SoilPlace at, int over, float damp, float share, float footpr
     soilCobbles(at, size, 0.7 * loose, first, second, footprint, colour, slope);
 }
 
-// The colour of a kind from too far off to tell its pieces apart.
-vec3 soilMean(SoilPlace at, int type, float damp, Growth growth, float footprint) {
+// The colour of a kind from too far off to tell its pieces apart.  beach is of soilBeach: asked for once, not for every kind.
+vec3 soilMean(int type, float damp, Growth growth, float beach) {
     vec3 first, second;
     groundColours(type, damp, first, second);
     float share = uColours[type].w;
-    if (uLooks[type].y == 1.0) return soilWet(mix(first, second, share), soilBeach(at, footprint));
+    if (uLooks[type].y == 1.0) return soilWet(mix(first, second, share), beach);
     if (uLooks[type].y > 1.5) {
-        float beach = soilBeach(at, footprint);
-        vec3  stone = mix(first, second, mix(share, soilShare(share, growth), STONE_BLOTCH)) * soilStoneWet(beach);
+        vec3 stone = mix(first, second, mix(share, soilShare(share, growth), STONE_BLOTCH)) * soilStoneWet(beach);
         return mix(stone, soilShingleSand(beach), uShingleDampSecond.w);
     }
     vec3 whole = mix(first, second, soilShare(share, growth));
@@ -901,57 +865,33 @@ Soil soilAt(SoilPlace at, vec3 n, float damp, float footprint) {
         vec2 off = abs(uRings[ring].xy / uRings[ring].z + cell - float(NV / 2));
         morph = smoothstep(MORPH_START, MORPH_END, max(off.x, off.y));
     }
-    Kinds kinds;
-    for (int i = 0; i < GROUND_TYPES; i++) kinds.share[i] = 0.0;
-    kinds.first = -1;
-    kinds.mixed = false;
-    if (morph < 1.0) soilAround(kinds, ring, cell, 1.0 - morph);
+    float shares[GROUND_TYPES];
+    for (int i = 0; i < GROUND_TYPES; i++) shares[i] = 0.0;
+    if (morph < 1.0) soilShares(shares, ring, cell, at.height, 1.0 - morph);
     if (morph > 0.0) {
-        soilAround(kinds, ring + 1, (vec2(uRingOrigins[ring].xy - 2 * uRingOrigins[ring + 1].xy) + cell) * 0.5, morph);
+        soilShares(shares, ring + 1, (vec2(uRingOrigins[ring].xy - 2 * uRingOrigins[ring + 1].xy) + cell) * 0.5, at.height, morph);
     }
-
-    soilWiden(kinds, ring, cell, morph, at.height);
-
-    // ---- the mean colour of what is around, and the kinds there is most of
-    Growth growth = soilGrowth(at, footprint);
-    float far     = smoothstep(FAR.x, FAR.y, footprint);
-    int   winner = kinds.first, runner = kinds.first, last = kinds.first;
-    float best   = 1.0, second = 0.0, third = 0.0, fourth = 0.0;
-    vec3  mean   = vec3(0.0);
-    float grows[GRASSES];
-    for (int i = 0; i < GRASSES; i++) grows[i] = kinds.mixed ? 0.0 : uGrass[2 * winner + i / 4][i % 4];
+    Kinds kinds = soilMost(shares);
     // Nearly everywhere there is but one kind around
-    if (!kinds.mixed) {
-        mean = soilMean(at, winner, damp, growth, footprint);
-    } else {
-        best = 0.0;
-        for (int type = 0; type < GROUND_TYPES; type++) {
-            float share = kinds.share[type];
-            if (share <= 0.0) continue;
-            mean  += share * soilMean(at, type, damp, growth, footprint);
-            for (int i = 0; i < GRASSES; i++) grows[i] += share * uGrass[2 * type + i / 4][i % 4];
-            if (share > best) {
-                fourth = third;
-                third  = second;
-                last   = runner;
-                second = best;
-                runner = winner;
-                best   = share;
-                winner = type;
-            } else if (share > second) {
-                fourth = third;
-                third  = second;
-                last   = runner;
-                second = share;
-                runner = type;
-            } else if (share > third) {
-                fourth = third;
-                third  = share;
-                last   = type;
-            } else {
-                fourth = max(fourth, share);
-            }
-        }
+    if (kinds.share.x >= 0.998) kinds = Kinds(kinds.kind, vec4(1.0, 0.0, 0.0, 0.0), 0.0);
+    int   winner = kinds.kind.x, runner = kinds.kind.y, last = kinds.kind.z;
+    float best = kinds.share.x, second = kinds.share.y, third = kinds.share.z, fourth = kinds.share.w;
+    // What each of the four counts for, 1 in all
+    vec4 counts = kinds.share - 0.999 * kinds.fifth;
+    counts /= counts.x + counts.y + counts.z + counts.w;
+
+    // ---- the mean colour of what is around
+    Growth growth = soilGrowth(at, footprint);
+    float beach   = soilBeach(at, footprint);
+    float far     = smoothstep(FAR.x, FAR.y, footprint);
+    vec3  mean    = vec3(0.0);
+    float grows[GRASSES];
+    for (int i = 0; i < GRASSES; i++) grows[i] = 0.0;
+    for (int n = 0; n < 4; n++) {
+        if (counts[n] <= 0.0) break;
+        int type = kinds.kind[n];
+        mean += counts[n] * soilMean(type, damp, growth, beach);
+        for (int i = 0; i < GRASSES; i++) grows[i] += counts[n] * uGrass[2 * type + i / 4][i % 4];
     }
 
     vec3 colour = mean;
@@ -990,9 +930,11 @@ Soil soilAt(SoilPlace at, vec3 n, float damp, float footprint) {
     if (under > 0.0) {
         vec4  bed = vec4(0.0), other = vec4(0.0);
         float has = 0.0;
-        for (int type = 0; type < GROUND_TYPES; type++) {
-            float share = kinds.share[type];
-            if (share <= 0.0 || uBeds[type].w < 0.0) continue;
+        for (int n = 0; n < 4; n++) {
+            float share = counts[n];
+            if (share <= 0.0) break;
+            int type = kinds.kind[n];
+            if (uBeds[type].w < 0.0) continue;
             has   += share;
             bed   += share * uBeds[type];
             other += share * uBedSeconds[type];

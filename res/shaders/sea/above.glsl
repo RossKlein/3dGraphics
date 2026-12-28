@@ -12,11 +12,11 @@ layout(binding = 5) uniform sampler2D uSceneDepth;
 #include "common/waves.glsl"
 #include "common/breakers.glsl"
 #include "common/cloudshade.glsl"
+#include "common/cloudmirror.glsl"
 
 // ---- Tunables -------------------------------------------------------
 
 const float CLOUDY    = 0.60;                     // of the sun, what gets to water under a cloud
-const vec3  CLOUD_RGB = vec3(0.66, 0.69, 0.73);   // what a sky full of clouds looks like in it
 
 const float GLITTER     = 0.030;                  // strength of the mirrored sun
 const float GLITTER_MOST = 3.0;                   // brightest it gets; 1 is white
@@ -186,9 +186,7 @@ void main() {
     vec3 mirrored = reflect(ray, n);
     mirrored.y    = abs(mirrored.y) + sigma * (1.0 - facing);
     mirrored      = normalize(mirrored);
-    vec3 sky  = mix(skyGradient(mirrored, uTimeOfDay), CLOUD_RGB * min(0.35 + daylight, 1.0) * smoothstep(-0.2, 0.25, uSunDir.y),
-                    uWind.w * uClouds.x * uClouds.x);
-    added     = mix(added, sky, fresnel);
+    added     = mix(added, withClouds(skyGradient(mirrored, uTimeOfDay), vRel, mirrored, rough), fresnel);
     filtered *= 1.0 - fresnel;
 
     // The sun, by the share of the waves that lean just so that they mirror it

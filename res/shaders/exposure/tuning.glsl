@@ -2,8 +2,8 @@
 // Brightness is that of the picture as it is drawn, from 0 to 1.
 
 // ---- How far the eye opens ----
-const float ENOUGH_DAY   = 0.30;  // mean brightness from which on the picture is shown as drawn; open land has 0.4 to 0.6
-const float ENOUGH_NIGHT = 0.20;  // the same at night and mostly at dusk, which then keep their mood; there it has 0.07 and 0.24
+const float ENOUGH_DAY   = 0.28;  // mean brightness from which on the picture is shown as drawn; open land has 0.4 to 0.6
+const float ENOUGH_NIGHT = 0.18;  // the same at night and mostly at dusk, which then keep their mood; there it has 0.07 and 0.24
 const float FOLLOWS      = 0.9;  // how much of what is missing to that is made up for: 0 nothing, 1 all of it
 const float MOST_DAY     = 2.8;   // times brighter that a picture gets at most by day
 const float MOST_NIGHT   = 1.5;   // and at night, which is to stay night
@@ -18,10 +18,11 @@ const vec2  GLARE_SHARE = vec2(0.01, 0.06);     // with it at which that begins 
 const float OPENING = 0.9;        // into the dark
 const float CLOSING = 0.6;        // into the light
 
-// ---- What counts ----
-const float DARKEST   = 0.20;     // share of the picture, its darkest, that is left out of the mean
-const float BRIGHTEST = 0.22;     // and its brightest, such as the sun and the sky between leaves
-const float RIM       = 0.45;     // how much the corners count, against 1 in the middle
+// ---- Which pixels the eye measures, to find how bright the picture is (the mean brightness above) ----
+// The first two together have to stay below 1.  Neither makes those pixels themselves darker or brighter.
+const float IGNORE_DARKEST   = 0.23;  // 0.23: the darkest 23 % of the pixels are not measured.  Higher: dark places are brightened less
+const float IGNORE_BRIGHTEST = 0.22;  // 0.22: nor are the brightest 22 %, such as sky between leaves.  Higher: dark places are brightened more
+const float CORNERS_COUNT    = 0.45;  // how much a pixel in the corners counts: 1 as much as one in the middle, 0 not at all
 
 // ---- How it is shown, all of it only as far as the eye has opened ----
 const float CONTRAST    = 0.30;   // more contrast for every doubling of the brightness

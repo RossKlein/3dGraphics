@@ -10,6 +10,7 @@ import Ross.Modules.view.FrameSnapshot;
  * @param view   the frame's own, of the camera: levels of detail are chosen by it as when drawing to the screen
  * @param height of the screen's frame in pixels, for the same reason
  * @param sight  the layer's box as the sun sees it, endless towards it: what is behind the camera casts shadows too.
+ *               It ends away from the sun, where the layer's depth does.
  *               Good for this frame only: it is reused
  * @param radius metres from the middle of the box to its sides
  * @param texel  metres across one texel of the layer

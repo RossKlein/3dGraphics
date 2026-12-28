@@ -4,12 +4,10 @@ package Ross.Modules.shaders;
 public class OcclusionShader extends Shader {
 
     public enum Step {
-        /** Of the depth on texture unit 0, how near every second pixel is. */
+        /** Of the depth on texture unit 0, how near the nearest of every two by two pixels is. */
         SHRINK("shrink"),
         /** Of that on unit 0 and the depth on unit 1, how open each of those is. */
-        GATHER("gather"),
-        /** Darkens the picture on unit 3, by the openness on unit 0, the nearness on unit 1 and the depth on unit 2. */
-        LAY("lay");
+        GATHER("gather");
 
         private final String file;
 

@@ -36,6 +36,8 @@ cloud or tall cloud.
 To change: the amounts in `Weather.wanted` and `Sky`, how lands differ by `LANDS`, `NONE_TO`, `MUCH`, `SLOPE`, `GROUPS` in `clouds/field.glsl`, shapes and heights in `clouds/field.glsl` (`common/cloudshade.glsl` shares four numbers
 with `CloudRenderer`), light at the top of `clouds/march.glsl`.
 
+Water mirrors them from a small picture of their own, see "What water mirrors" in `water.md`.
+
 ## Shade
 
 A map of 1024 x 1024 says how much sun gets through, for every place in the air at the height of the undersides, along the way to the sun. It
@@ -83,5 +85,4 @@ Under cumulus nothing was saved there, as few blocks of 200 m are wholly dark.
 ## Not done
 
 - Rain, fog over the whole land, lightning.
-- Clouds do not show one by one in water, only as a grey tint.
 - `TemporalBlend` takes the sky to be endlessly far, so clouds near by may smear a little in fast flight.

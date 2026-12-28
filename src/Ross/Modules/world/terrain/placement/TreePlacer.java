@@ -48,6 +48,8 @@ public final class TreePlacer implements Scatter {
     private static final int    AROUND = 8;
     /** Share of the trees on slopes that stand straight all the same, and metres over which the others turn upwards, for full size. */
     private static final double STRAIGHT = .25, TURN_LEAST = 2.5, TURN_MOST = 6.5;
+    /** Share of the coconut palms that lean towards the sea, and radians that those stray from it to either side. */
+    private static final double SEAWARD = .8, ASTRAY = .9;
     /** Metres that a foot is sunk in the ground. */
     private static final double SUNK = .12;
 
@@ -85,16 +87,20 @@ public final class TreePlacer implements Scatter {
     }
 
     private void stand(TreeSquare.Builder out, SurfaceProbe probe, RockCover cover, Woods woods, Stand.Tree tree, long dice, double x, double z) {
+        boolean palm = woods.palm();
+        if (palm && !woods.likely(seed, x, z)) return;
         probe.moveTo(x, z);
         double height = probe.height(), shore = probe.shore();
-        if (height < LOWEST || shore < ASHORE || probe.bare() > BARE || probe.water() < ASIDE * woods.size || Woods.at(probe, seed, x, z) != woods) return;
+        if (height < LOWEST || shore < ASHORE || probe.bare() > BARE || probe.water() < ASIDE * woods.size) return;
+        // the wind by the sea and the wet of a bank are what palms are made for
+        double size = woods.size * (palm ? 1 : 1 - STUNTED * (1 - smoothstep(ASHORE, SHELTERED, shore))), far = Math.min(WIDEST, FOOT * size);
+        double lush = palm ? 0 : 1 - smoothstep(LUSH, DRY, probe.water(DRY));
+        if (palm ? !woods.palms(probe, seed, x, z) : Woods.at(probe, seed, x, z) != woods) return;
 
-        double size = woods.size * (1 - STUNTED * (1 - smoothstep(ASHORE, SHELTERED, shore))), far = FOOT * size;
-        double lush = 1 - smoothstep(LUSH, DRY, probe.water(DRY));
         double west = height(probe, x - far, z), east = height(probe, x + far, z);
         double north = height(probe, x, z - far), south = height(probe, x, z + far);
         double riseX = (east - west) / (2 * far), riseZ = (south - north) / (2 * far), mean = (west + east + north + south) / 4;
-        if (Math.hypot(riseX, riseZ) > STEEP || Math.abs(mean - height) > ROUGH * size) return;
+        if (Math.hypot(riseX, riseZ) > STEEP || Math.abs(mean - height) > ROUGH * far / FOOT) return;
         if (cover.covers(x, height, z) || cover.covers(x - far, west, z) || cover.covers(x + far, east, z)
                 || cover.covers(x, north, z - far) || cover.covers(x, south, z + far)) return;
 
@@ -110,7 +116,14 @@ public final class TreePlacer implements Scatter {
         long   leans = Hash.mix(tones + 2);
         double much  = Hash.unit(leans), way = 2 * Math.PI * Hash.unit(Hash.mix(leans + 1));
         double leanX = LEAN * much * Math.cos(way), leanZ = LEAN * much * Math.sin(way);
-        if (!woods.open()) {
+        double turn = tree.turn() + 2 * Math.PI * Hash.unit(dice);
+        if (palm) {
+            // coconut palms lean over the water, but for a few
+            double seaX = shore(probe, x - EDGE, z) - shore(probe, x + EDGE, z), seaZ = shore(probe, x, z - EDGE) - shore(probe, x, z + EDGE);
+            if (woods == Woods.COCONUTS && Math.hypot(seaX, seaZ) > 1 && Hash.unit(Hash.mix(leans + 4)) < SEAWARD) {
+                turn = Math.atan2(-seaZ, seaX) + ASTRAY * (2 * Hash.unit(Hash.mix(leans + 5)) - 1);
+            }
+        } else if (!woods.open()) {
             double openX = 0, openZ = 0;
             for (int k = 0; k < AROUND; k++) {
                 double a = k * 2 * Math.PI / AROUND, toX = Math.cos(a), toZ = Math.sin(a);
@@ -131,8 +144,13 @@ public final class TreePlacer implements Scatter {
         double bend     = smoothstep(STRAIGHT, 1, Hash.unit(Hash.mix(leans + 2)));
         double straight = size * (TURN_LEAST + (TURN_MOST - TURN_LEAST) * Hash.unit(Hash.mix(leans + 3)));
         out.add(shape, x, Math.min(height, mean) - SUNK * size, z,
-                tree.turn() + 2 * Math.PI * Hash.unit(dice), tree.wide() * grown * (1 + BROADER * lush), tree.tall() * grown * TALL * (1 + TALLER * lush),
+                turn, tree.wide() * grown * (1 + BROADER * lush), tree.tall() * grown * TALL * (1 + TALLER * lush),
                 tone, riseX, riseZ, leanX, leanZ, bend, straight, (int) (more & 0xFFFF));
+    }
+
+    private static double shore(SurfaceProbe probe, double x, double z) {
+        probe.moveTo(x, z);
+        return probe.shore();
     }
 
     private static double height(SurfaceProbe probe, double x, double z) {

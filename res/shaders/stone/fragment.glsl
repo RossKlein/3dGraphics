@@ -1,8 +1,5 @@
 #version 460 core
 #include "common/frame.glsl"
-#include "common/atmosphere.glsl"
-#include "common/light.glsl"
-#include "common/shadow.glsl"
 #include "common/rock.glsl"
 #include "common/sandstone.glsl"
 
@@ -31,7 +28,7 @@ layout(location = 4) uniform ivec3 layers;   // along the beds, across them, lar
 layout(location = 5) uniform vec2  look;     // 0 for a white stone, 1 for a red one; 1 if the textures may be turned
 layout(location = 6) uniform uint  seed;
 
-out vec4 outColor;
+#include "common/surface.glsl"
 
 float hashed(uint n) {
     n = (n ^ (n >> 16u)) * 2246822519u;
@@ -70,7 +67,6 @@ void main() {
     vec3 n     = normalize(vStoneNormal);
     vec3 dpdx  = dFdx(vStonePos), dpdy = dFdy(vStonePos);
     vec3 facet = normalize(cross(dFdx(vRelPos), dFdy(vRelPos)));
-    sunReach   = sunShadow(vRelPos, dot(facet, vRelPos) > 0.0 ? -facet : facet);
 
     float large = mix(CLOSE_KEPT, 1.0, smoothstep(CLOSE.x, CLOSE.y, length(vRelPos)));
     vec3  facing = abs(n);
@@ -114,7 +110,5 @@ void main() {
                                    length(vRelPos));
     colour *= 1.0 + tone;
 
-    vec3  lit  = sunAndSky(normal, 1.0) * colour;
-    float haze = hazeOver(length(vRelPos));
-    outColor = vec4(mix(lit, horizonColor(uTimeOfDay, vRelPos), clamp(haze, 0.0, 1.0)), hideableLight(haze));
+    writeSurface(Surface(colour, normal, dot(facet, vRelPos) > 0.0 ? -facet : facet, AS_PLAIN, 0.0, 1.0));
 }

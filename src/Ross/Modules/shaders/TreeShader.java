@@ -12,8 +12,11 @@ import org.lwjgl.opengl.GL20;
  */
 public final class TreeShader extends Shader {
 
-    /** Texture units: arrays of the barks and of the leaves, each with their slopes. */
-    public static final int BARKS = 0, BARK_SLOPES = 1, LEAVES = 2, LEAF_SLOPES = 3;
+    /** Texture units: arrays of the barks and of the leaves, each with their slopes, and for shadows how much sun gets through a crown. */
+    public static final int BARKS = 0, BARK_SLOPES = 1, LEAVES = 2, LEAF_SLOPES = 3, SUN_SPOTS = 4;
+
+    /** Metres a side that the picture at {@link #SUN_SPOTS} covers, after which it repeats. */
+    public static final int SPOTS_METRES = 30;
 
     private static final String VERT  = "/shaders/tree/vertex.glsl";
     private static final String BARK  = "/shaders/tree/bark.glsl";
@@ -29,12 +32,12 @@ public final class TreeShader extends Shader {
     }
 
     // For each: whether it draws many copies at once, whose records are bound as the storage block at 0 and say what
-    // loadOrigin, loadShare and loadCrown say otherwise.
+    // loadOrigin, loadShare and loadCrown say otherwise. Copies on the screen are those that Hiding has picked.
 
-    public static TreeShader wood(boolean copies) { return new TreeShader(BARK, bark(copies)); }
+    public static TreeShader wood(boolean copies) { return new TreeShader(BARK, picked(bark(copies), copies)); }
 
     /** As {@link #wood}, for trees that are only partly there, see {@link #loadShare}. */
-    public static TreeShader fadingWood(boolean copies) { return new TreeShader(BARK, bark(copies).put("FADING", 1)); }
+    public static TreeShader fadingWood(boolean copies) { return new TreeShader(BARK, picked(bark(copies), copies).put("FADING", 1)); }
 
     private static ShaderDefines bark(boolean copies) {
         return defines(copies).put("BARK_METRES", Bark.METRES).put("BARK_SLOPE", BarkRecipe.MAX_SLOPE);
@@ -46,24 +49,39 @@ public final class TreeShader extends Shader {
 
     /**
      * As {@link #leaves}, but depth alone, for {@link #foremostLeaves} to go by. Leaves hide each other many times over, and
-     * lighting them is most of the work.
+     * lighting them is most of the work. Copies write their number too, see {@code Hiding.shown}.
      */
     public static TreeShader leavesDepth(boolean copies) {
-        return new TreeShader(LEAF, defines(copies).put("LEAVES", 1).put("DEPTH", 1));
+        ShaderDefines defines = picked(defines(copies), copies).put("LEAVES", 1).put("DEPTH", 1);
+        return new TreeShader(LEAF, copies ? defines.put("NUMBERED", 1) : defines);
     }
 
     /** As {@link #leaves}, for depth that is there already and is compared for being equal. */
     public static TreeShader foremostLeaves(boolean copies) {
-        return new TreeShader(LEAF, defines(copies).put("LEAVES", 1).put("LEAF_SLOPE", 1f).put("FOREMOST", 1));
+        return new TreeShader(LEAF, picked(defines(copies), copies).put("LEAVES", 1).put("LEAF_SLOPE", 1f).put("FOREMOST", 1));
+    }
+
+    /** As {@link #wood}, for copies in the panorama that water mirrors, all of which are drawn; and {@link #leavesPanorama} their leaves. */
+    public static TreeShader woodPanorama() { return new TreeShader(BARK, bark(true).put("PANORAMA", 1)); }
+
+    public static TreeShader leavesPanorama() {
+        return new TreeShader(LEAF, defines(true).put("LEAVES", 1).put("LEAF_SLOPE", 1f).put("PANORAMA", 1));
     }
 
     /** As {@link #wood}, but depth alone, for the shadow map. */
     public static TreeShader woodShadow(boolean copies) { return new TreeShader(DEPTH, defines(copies)); }
 
-    /** As {@link #leaves}, but depth alone, and with spots of light. It needs the pictures all the same. */
-    public static TreeShader leavesShadow(boolean copies) {
-        return new TreeShader(LEAF, defines(copies).put("LEAVES", 1).put("DEPTH", 1).put("SPOTS", 1));
+    /**
+     * As {@link #leaves}, but depth alone. It needs the pictures all the same.
+     *
+     * @param spotted whether some sun gets through, in spots
+     */
+    public static TreeShader leavesShadow(boolean copies, boolean spotted) {
+        ShaderDefines defines = defines(copies).put("LEAVES", 1).put("DEPTH", 1);
+        return new TreeShader(LEAF, spotted ? defines.put("SPOTS", 1).put("SPOTS_METRES", (float) SPOTS_METRES) : defines);
     }
+
+    private static ShaderDefines picked(ShaderDefines defines, boolean copies) { return copies ? defines.put("PICKED", 1) : defines; }
 
     private static ShaderDefines defines(boolean copies) {
         ShaderDefines defines = new ShaderDefines();
@@ -86,7 +104,7 @@ public final class TreeShader extends Shader {
     }
 
     /**
-     * Lets some sun through the shadow of the next leaves, in spots. Only for {@link #leavesShadow}.
+     * Lets some sun through the shadow of the next leaves, in spots. Only for a spotted {@link #leavesShadow}.
      *
      * @param x    of the middle of the crown, from the camera, as are {@code y} and {@code z}
      * @param seed another for every tree, more than 0

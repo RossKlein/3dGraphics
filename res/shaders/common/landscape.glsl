@@ -1,5 +1,5 @@
 // How the terrain colours and lights its ground, shared with what has to run into it without a seam.
-// Needs common/frame.glsl, common/light.glsl, common/rock.glsl, common/sandstone.glsl, common/stone.glsl,
+// Needs common/frame.glsl, common/rock.glsl, common/sandstone.glsl, common/stone.glsl,
 // common/bare.glsl and common/ground.glsl.
 
 #include "common/wetrock.glsl"
@@ -72,17 +72,22 @@ vec4 groundRockFace(GroundRock rock, vec3 rel, vec3 n, vec3 dpdx, vec3 dpdy) {
 
 // ---- The ground -----------------------------------------------------
 
-// The colour of a point of ground in the light, before haze.
-//
+// What a point of ground is made of.  Where soil runs out over stone it is something between the two, which is then lit as one.
+struct Land {
+    vec3 colour;
+    vec3 normal;    // that is lit
+    float bare;     // 0 to 1: how much of it is stone
+};
+
 // world is in metres, y above sea level; n is the smooth normal and facet that of the triangle; soil and soilNormal are
 // those of common/soil.glsl and rock is how bare the ground is; pixel is the metres of map that one pixel covers; ring and
 // cell say where on the rings of common/ground.glsl it is; rel is the point from the camera, and dpdx and dpdy how that changes from pixel to pixel.
-vec3 landscape(vec3 world, vec3 n, vec3 facet, vec3 soil, vec3 soilNormal, float rock, float damp, float pixel,
+Land landscape(vec3 world, vec3 n, vec3 facet, vec3 soil, vec3 soilNormal, float rock, float damp, float pixel,
                int ring, vec2 cell, vec3 rel, vec3 dpdx, vec3 dpdy) {
     float rockAmount = bareRock(world, n, rock, pixel);
 
     float grain = landGrain(world.xz);
-    vec3  lit   = sunAndSky(soilNormal, 1.0) * soil;
+    Land  land  = Land(soil, soilNormal, rockAmount);
 
     if (rockAmount > 0.0) {
         // Of the same stone, colour and light as the rocks that lie on it, its beds level here.
@@ -93,7 +98,8 @@ vec3 landscape(vec3 world, vec3 n, vec3 facet, vec3 soil, vec3 soilNormal, float
         vec3  broken = normalize(hard - face.xyz + dot(face.xyz, hard) * hard);
         vec3  colour = sandstoneColour(here.white, world, smoothstep(0.75, 0.45, hard.y), face.w, 0.0, damp,
                                        length(rel)) * rockWet(ring, cell, rel, world);
-        lit = mix(lit, sunAndSky(broken, 1.0) * colour * (1.0 + face.w), rockAmount);
+        land.colour = mix(soil, colour * (1.0 + face.w), rockAmount);
+        land.normal = normalize(mix(soilNormal, broken, rockAmount));
     }
-    return lit;
+    return land;
 }

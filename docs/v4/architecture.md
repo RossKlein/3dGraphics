@@ -76,7 +76,7 @@ Rules
 **Renderer** - OpenGL 4.6, GLSL
 - `RenderFeature` interface: `stage`, `init`, `draw`; implementations `SkyRenderer`, `TerrainRenderer`, `RockRenderer`,
   `SeaRenderer`, `TeapotRenderer`, `RockGalleryRenderer`
-- `Renderer`: the frame function. World buffer (solid things -> ambient occlusion -> water, clouds) -> smoothing -> post passes -> eye adaptation -> screen -> UI
+- `Renderer`: the frame function. World buffer (solid things -> ambient occlusion -> light -> water, which mirrors a copy of all that and near by the `Panorama`, clouds) -> smoothing -> post passes -> eye adaptation -> screen -> UI
 - `ScatterRenderer`: draws any number of copies of what a `Scatter` placed, see section 3
 - `TerrainRing`, `GroundTextures`, shaders, `MeshPool`, `FrameList`, `ModelBuilder`, `Framebuffer`, `PostProcessChain`, `EyeAdaptation`
 - `DrawnGround`: lets another feature read the ground exactly as it is drawn
@@ -163,15 +163,16 @@ Built in `EyeAdaptation`; every number to tune is in `res/shaders/exposure/tunin
 
 ### Ambient occlusion
 Where things stand close together they keep the light of the sky off each other: at the foot of trunks and rocks, in bushes, under ledges.
-Built in `AmbientOcclusion` as GTAO, from the depth of the picture; on and off in the settings menu (`ambientOcclusion`).
+Built in `AmbientOcclusion` and `LightPass` as GTAO, from the depth of the picture; on and off in the settings menu (`ambientOcclusion`).
 
-- **Three steps** in `res/shaders/occlusion`: `shrink` takes the distance of every second pixel across and up, `gather` finds how open
-  each of those is, `lay` darkens the picture. Each of 4 by 4 pixels looks in other directions, and `lay` takes the mean of those on the same surface.
-- **Only light from around is taken**, never that of the sun. For that each solid thing writes the share of it into the alpha of
-  the picture: `hideableLight(haze)` in `common/light.glsl`. **A new shader for solid things has to do so too**: with an alpha of 1 it is darkened in full.
-- **Order:** after the solid things and before water and clouds, which are not to be darkened by what is behind them.
+- **Three steps** in `res/shaders/occlusion`: `shrink` takes the distance of the nearest of every two by two pixels, `gather` finds how open
+  each of those is, and `around`, a part of the light pass, takes that off. Each of 4 by 4 pixels looks in other directions, and `around` takes the
+  mean of those on the same surface.
+- **Only light from around is taken**, never that of the sun. A solid thing says in `darkens` of `common/surface.glsl` how far it may be darkened;
+  the rock of mountains says 0. One that lights itself writes `hideableLight(haze)` of `common/light.glsl` into the alpha instead.
+- **Order:** after the solid things, whose depth it needs, and before their light. Water and clouds come later and are not darkened by what is behind them.
 - **From high up** it reaches further (`REACH_LEAST`), so that whole crowns and rocks darken each other. It ends at 900 to 1,500 m.
-- **How strong** is `STRENGTH` and `DARKEST` in `lay.glsl`. 1.5 and 0.12 were too strong: leaves and grass have dark gaps of their own.
+- **How strong** is `STRENGTH` and `DARKEST` in `around.glsl`. 1.5 and 0.12 were too strong: leaves and grass have dark gaps of their own.
 
 ### Tonemapping
 What is drawn may be brighter than white (1), and AgX (`common/agx.glsl`) makes of it what a screen can show: bright light is pressed

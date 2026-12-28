@@ -13,6 +13,8 @@ import Ross.Modules.tree.Bark;
 import Ross.Modules.tree.Detail;
 import Ross.Modules.tree.Growth;
 import Ross.Modules.tree.JungleTree;
+import Ross.Modules.tree.Palm;
+import Ross.Modules.tree.PalmTree;
 import Ross.Modules.tree.Species;
 import Ross.Modules.tree.TreeGallery;
 import Ross.Modules.tree.TreeMesh;
@@ -22,13 +24,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Where trees are developed: every bark on a pole with its leaves before it, behind them whole trees of five sizes, and
- *  before them a small forest of trees of every habit, and beyond it a grove of close trees in three versions. */
+ *  before them a small forest of trees of every habit, and beyond it a grove of close trees in three versions. Palms stand at the right. */
 public final class TreeGalleryFeature implements SceneFeature {
 
     /** Metres behind the poles from which on the trees are what is looked at. */
     private static final float BEHIND = 6f;
     /** And before them from which on it is the forest. */
     private static final float FOREST = 35f;
+    /** Metres to the right from which on it is the palms, and how far before and behind the poles. */
+    private static final float PALMS = 40f, PALMS_DEEP = 45f;
     /** And from which on it is the grove. */
     private static final float GROVE = 170f;
 
@@ -56,6 +60,14 @@ public final class TreeGalleryFeature implements SceneFeature {
     /** What the pole or the tree nearest to a point is. */
     public static String nearest(Vec3f camera) {
         int nearest = 0;
+        if (camera.x() > PALMS && Math.abs(camera.z()) < PALMS_DEEP) {
+            List<TreeGallery.PlantedPalm> palms = TreeGallery.PALMS;
+            for (int i = 1; i < palms.size(); i++) {
+                if (Math.hypot(palms.get(i).x() - camera.x(), palms.get(i).z() - camera.z())
+                        < Math.hypot(palms.get(nearest).x() - camera.x(), palms.get(nearest).z() - camera.z())) nearest = i;
+            }
+            return palms.get(nearest).palm().title;
+        }
         if (camera.z() > GROVE) {
             List<TreeGallery.Neighbour> grove = TreeGallery.GROVE;
             for (int i = 1; i < grove.size(); i++) {
@@ -100,6 +112,10 @@ public final class TreeGalleryFeature implements SceneFeature {
             loader.load("tree:" + one.habit(), cancelled -> whole(Species.of(one.habit()), one.habit().roll(one.seed()), one.seed(), one.x(), one.z()),
                     renderer::uploadPieces);
         }
+        for (int i = 0; i < TreeGallery.PALMS.size(); i++) {
+            TreeGallery.PlantedPalm one = TreeGallery.PALMS.get(i);
+            loader.load("tree:palm-" + (i + 1), cancelled -> palm(new PalmTree(one.palm(), one.seed()), one.palm(), one.x(), one.z()), renderer::uploadPieces);
+        }
         for (int i = 0; i < TreeGallery.GROVE.size(); i++) {
             int                   which = i;
             TreeGallery.Neighbour one   = TreeGallery.GROVE.get(i);
@@ -121,8 +137,12 @@ public final class TreeGalleryFeature implements SceneFeature {
         return out;
     }
 
+    private static List<Piece> palm(PalmTree tree, Palm kind, double x, double z) {
+        return List.of(Piece.of(tree.wood, new Cover(kind.bark, 0, .1f, true)).at(x, z), Piece.of(tree.leaves, null).at(x, z));
+    }
+
     private static List<Piece> whole(Species species, Growth growth, long seed, double x, double z) {
-        return pieces(species, new JungleTree(species.spray, growth, seed, x, z), null, x, z);
+        return pieces(species, new JungleTree(species.spray, growth, seed, 0, 0), null, 0, 0).stream().map(piece -> piece.at(x, z)).toList();
     }
 
     /** @param detail null for a tree that has no versions */

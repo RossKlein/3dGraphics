@@ -26,7 +26,7 @@ final class AccentRenderer extends ScatterRenderer<AccentSquare> {
     private static final double ERROR_PER_CELL = .75;
 
     private final AccentTextures textures = new AccentTextures();
-    private AccentShader lit, dissolving, depth, dissolvingDepth;
+    private AccentShader lit, dissolving, partlyDepth, depth, dissolvingDepth;
 
     AccentRenderer(Squares squares) {
         super("accents", squares, AccentSize.values(), Accents.ALL.size() * Accent.VARIANTS, ERROR_PER_CELL, AccentShader.INSTANCE_BYTES,
@@ -42,6 +42,7 @@ final class AccentRenderer extends ScatterRenderer<AccentSquare> {
         super.init(gpu);
         lit             = gpu.own(AccentShader.copies(false), AccentShader::exit);
         dissolving      = gpu.own(AccentShader.copies(true), AccentShader::exit);
+        partlyDepth     = gpu.own(AccentShader.dissolvingDepth(), AccentShader::exit);
         depth           = gpu.own(AccentShader.copiesShadow(false), AccentShader::exit);
         dissolvingDepth = gpu.own(AccentShader.copiesShadow(true), AccentShader::exit);
         textures.init(gpu);
@@ -69,6 +70,8 @@ final class AccentRenderer extends ScatterRenderer<AccentSquare> {
         MemoryUtil.memPutInt(to + 28, share);
     }
 
+    @Override protected int most() { return 300_000; }
+
     /** Leaves have no back. */
     @Override
     protected void bind() {
@@ -79,8 +82,14 @@ final class AccentRenderer extends ScatterRenderer<AccentSquare> {
     @Override protected void unbind() { glEnable(GL_CULL_FACE); }
 
     @Override
-    protected void draw(MeshPool pool, boolean casting, boolean partly, long offset, int commands) {
-        AccentShader program = casting ? partly ? dissolvingDepth : depth : partly ? dissolving : lit;
+    protected void draw(MeshPool pool, Pass pass, long offset, int commands) {
+        AccentShader program = switch (pass) {
+            case WHOLE         -> lit;
+            case PARTLY        -> dissolving;
+            case PARTLY_DEPTH  -> partlyDepth;
+            case WHOLE_DEPTH   -> depth;
+            case PARTLY_SHADOW -> dissolvingDepth;
+        };
         program.startShader();
         pool.drawIndirect(offset, commands);
         program.stopShader();

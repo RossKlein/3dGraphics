@@ -1,5 +1,6 @@
 package Ross.Modules.render;
 
+import Ross.Modules.math.Vec3f;
 import Ross.Modules.profile.Profiler;
 import Ross.Modules.view.FrameSnapshot;
 
@@ -15,7 +16,10 @@ import java.util.List;
  *   upload the {@link FrameSnapshot} for the shaders
  *   features prepare, then write what they draw by instances, for every picture, into the {@link FrameList}
  *   features cast their shadows into the {@link ShadowMap}
- *   BACKGROUND, OPAQUE, TRANSPARENT features → world buffer → smoothing → post-process passes → eye adaptation → screen
+ *   near water, features draw into a side of the {@link Panorama}, now and then
+ *   BACKGROUND features, OPAQUE ones, which write what they are
+ *   {@link AmbientOcclusion} from their depth, then the {@link LightPass}, which lights them
+ *   TRANSPARENT features → world buffer → smoothing → post-process passes → eye adaptation → screen
  *   UI features → screen (drawn on top of the finished world, and so as bright as they are made)
  * </pre>
  *
@@ -27,10 +31,12 @@ public final class Renderer {
     private final ScreenTarget     screen;
     private final PostProcessChain postProcessChain;
     private final Smoothing        smoothing;
+    private final LightPass        light;
     private final AmbientOcclusion occlusion;
     private final EyeAdaptation    eye;
     private final FrameUniforms    frameUniforms;
     private final ShadowMap        shadows;
+    private final Panorama         panorama;
     private final FrameList        list  = new FrameList();
     private final GpuTimer         timer = new GpuTimer();
     private boolean                shadowsOn = true;
@@ -52,10 +58,12 @@ public final class Renderer {
         screen           = new ScreenTarget(width, height);
         postProcessChain = new PostProcessChain();
         smoothing        = new Smoothing();
+        light            = new LightPass();
         occlusion        = new AmbientOcclusion();
         eye              = new EyeAdaptation();
         frameUniforms    = new FrameUniforms();
         shadows          = new ShadowMap(shadowResolution, shadowDistance);
+        panorama         = new Panorama();
     }
 
     /** Times what is drawn; a frame has to be opened on it before {@link #draw}. */
@@ -106,8 +114,10 @@ public final class Renderer {
     public void draw(FrameSnapshot view, List<RenderFeature> features, List<PostProcessPass> passes, double seconds) {
         fitWorld();
         Sight       sight      = Sight.of(view);
-        RenderFrame worldFrame = new RenderFrame(view, sight, world.getWidth(), world.getHeight(), seconds, 0);
-        SunShade shade = SunShade.NONE;
+        RenderFrame worldFrame = new RenderFrame(view, sight, world.getWidth(), world.getHeight(), seconds, 0, world::copyDepth,
+                                                 world::copySmaller, light::kinds);
+        SunShade shade      = SunShade.NONE;
+        float    groundAway = 0;
         for (int i = 0; i < features.size(); i++) if (features.get(i).shade() != null) shade = features.get(i).shade();
         frameUniforms.setClouded(shade != SunShade.NONE);
         frameUniforms.upload(view);
@@ -118,13 +128,20 @@ public final class Renderer {
                 }
             }
         }
-        shadows.place(view, world.getHeight(), shadowsOn, shade);
+        for (int i = 0; i < features.size(); i++) groundAway = Math.max(groundAway, features.get(i).groundAway());
+        shadows.place(view, world.getHeight(), shadowsOn, shade, groundAway);
+        Vec3f water = null;
+        for (int i = 0; i < features.size(); i++) if (features.get(i).mirrors() != null) water = features.get(i).mirrors();
+        panorama.place(view, water, seconds);
         try (Profiler.Scope s = Profiler.scope("instances")) {
             list.begin();
             fill(features, worldFrame);
         }
         try (Profiler.Scope s = timer.scope("shadows")) {
             shadows.draw(view, features, frameUniforms, timer);
+        }
+        try (Profiler.Scope s = timer.scope("panorama")) {
+            panorama.draw(view, features, frameUniforms, timer);
         }
 
         smoothing.upload(view, frameUniforms, world.getWidth(), world.getHeight());
@@ -135,20 +152,24 @@ public final class Renderer {
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         drawStage(RenderStage.BACKGROUND, features, worldFrame);
+        light.begin(world);
         if (wireframe) glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
         drawStage(RenderStage.OPAQUE, features, worldFrame);
         if (wireframe) glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-        // The copy costs bandwidth, so it is made only if something reads it.
         boolean seenThrough = uses(RenderStage.TRANSPARENT, features);
-        int     depth       = seenThrough || occluded || smoothing.mode() != Smoothing.Mode.OFF ? world.copyDepth() : 0;
+        int     depth       = world.copyDepth();
         if (occluded) {
             try (Profiler.Scope s = timer.scope("ambient occlusion")) {
                 occlusion.run(world, depth);
             }
         }
+        try (Profiler.Scope s = timer.scope("light")) {
+            light.run(world, depth, occluded ? occlusion : null);
+        }
         if (seenThrough) {
             drawStage(RenderStage.TRANSPARENT, features,
-                      new RenderFrame(view, sight, world.getWidth(), world.getHeight(), seconds, depth));
+                      new RenderFrame(view, sight, world.getWidth(), world.getHeight(), seconds, depth, world::copyDepth,
+                                      world::copySmaller, light::kinds));
             // The sea has written its own, or its waves would be taken for the ground under them and smear as the camera moves.
             if (smoothing.mode() != Smoothing.Mode.OFF) depth = world.copyDepth();
         }
@@ -174,7 +195,7 @@ public final class Renderer {
         screen.bind();
         glViewport(0, 0, screen.getWidth(), screen.getHeight());
         drawStage(RenderStage.UI, features,
-                  new RenderFrame(view, sight, screen.getWidth(), screen.getHeight(), seconds, 0));
+                  new RenderFrame(view, sight, screen.getWidth(), screen.getHeight(), seconds, 0, () -> 0, () -> 0, () -> 0));
         list.end();
     }
 
@@ -185,6 +206,11 @@ public final class Renderer {
             if (shadow == null) continue;
             try (Profiler.Scope s = Profiler.scope(ShadowMap.LAYER_NAMES[layer])) {
                 for (int i = 0; i < features.size(); i++) features.get(i).listShadow(shadow, list);
+            }
+        }
+        if (panorama.due() != null) {
+            try (Profiler.Scope s = Profiler.scope("panorama")) {
+                for (int i = 0; i < features.size(); i++) features.get(i).listPanorama(panorama.due(), list);
             }
         }
         try (Profiler.Scope s = Profiler.scope("screen")) {
@@ -208,6 +234,7 @@ public final class Renderer {
         world = new Framebuffer(width, height);
         postProcessChain.resize();
         smoothing.resize();
+        light.resize();
         occlusion.resize();
     }
 
@@ -241,6 +268,14 @@ public final class Renderer {
             stage.begin();
             try (Profiler.Scope f = timer.scope(name(feature))) {
                 feature.draw(frame);
+            }
+        }
+        for (int i = 0; i < features.size(); i++) {
+            RenderFeature feature = features.get(i);
+            if (feature.stage() != stage || !feature.drawsLast()) continue;
+            stage.begin();
+            try (Profiler.Scope s = timer.scope("last"); Profiler.Scope f = timer.scope(name(feature))) {
+                feature.drawLast(frame);
             }
         }
     }

@@ -21,8 +21,11 @@ public final class CoralShader extends Shader {
 
     private CoralShader(String fragment, ShaderDefines defines) { super(VERT, fragment, defines); }
 
-    /** @param fading for the copies that are only partly there */
+    /** @param fading for the copies that are only partly there, whose depth {@link #dissolvingDepth} has to have drawn */
     public static CoralShader lit(boolean fading) { return new CoralShader(FRAG, defines(fading)); }
+
+    /** Depth alone, on the screen, of the copies that are only partly there. */
+    public static CoralShader dissolvingDepth() { return new CoralShader(DEPTH, defines(true)); }
 
     /** As {@link #lit}, but depth alone, for the shadow map. */
     public static CoralShader shadow(boolean fading) {

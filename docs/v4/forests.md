@@ -240,6 +240,13 @@ tree.
 
 ## Missing kinds
 
+**Palms are begun:** a coconut palm and a cane palm (`Palm`, `PalmTree`, `PalmFrond`) stand in the tree gallery (F7), at the right of the poles. They are grown at the scale of
+the shapes in `Stand`, which the worlds stretch: coconut palms then stand 54 to 85 m tall, most of them below the canopy, and cane palms 27 to 59 m (`Woods.CANES` is 1.9 times as large as the shapes, as they were lost among the trees). Their trunks only sway as the whole tree does (`TreeMesh.stiffen`),
+as the wind otherwise takes a trunk that leans for a branch. They are
+shapes of `Stand` like all trees, in five versions: a cane palm has some 25,000 triangles close up, then 7,500, 3,400, 1,150 and 340. Two stands of `Woods` lie over those of the
+other trees: `COCONUTS`, groves with gaps up to 35 to 115 m from the sea that mostly lean over the water, and `CANES`, thickets on banks and a broken wall round dense jungle. Noise
+says where; the numbers are at the top of `Woods`. Next: a tall river palm for swamps, groves of palms alone, then dead fronds, coconuts and seedlings on the ground.
+
 By how much they are missed: 1. **palms** (swamp, beach, understorey), 2. big-leaved undergrowth for gaps, 3. tree ferns (cloud forest),
 4. strangler figs, 5. bamboo.
 

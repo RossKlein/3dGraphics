@@ -35,11 +35,14 @@ const float SKY_SHADED = 0.62;
 // looks it up, before anything is lit, so that every kind of surface at that pixel is in the same shadow.
 float sunReach = 1.0;
 
+// The share of the light from around, of the sky and the ground, that things close by let through to that pixel.  Set as sunReach is.
+float aroundReach = 1.0;
+
 // Of the light that sunAndSky last gave, the share that came from the sky and the ground around, and not from the sun.
 float shareFromAround = 1.0;
 
-// What a surface writes as the alpha of the picture: the share of its light that things close by can keep off, see occlusion/lay.glsl.
-// That of the sun is left to the shadow map, and haze lies in front of them.
+// What a surface that lights itself writes as the alpha of the picture: the share of its light that things close by can keep off, which the
+// light pass then does.  That of the sun is left to the shadow map, and haze lies in front of them.
 float hideableLight(float haze) { return shareFromAround * (1.0 - clamp(haze, 0.0, 1.0)); }
 
 // How much of the sun there is, by its height: none once its shadows go, which ShadowMap fades out below SUN_GONE.  Were
@@ -67,6 +70,8 @@ vec3 sunAndSky(vec3 n, float lit) {
     sky *= 1.0 - (1.0 - SKY_SHADED) * up * (1.0 - lit * smoothstep(-SUN_WRAP, SUN_WRAP, facing));
     vec3 sun  = warm * (SUN_STRENGTH * direct * up * lit);
     vec3 back = GROUND_LIGHT * ((1.0 - 0.5 * n.y) * up * day * mix(GROUND_LIGHT_SHADED, 1.0, lit));
+    sky  *= aroundReach;
+    back *= aroundReach;
     const vec3 BRIGHT = vec3(0.30, 0.59, 0.11);
     shareFromAround = dot(sky + back, BRIGHT) / max(dot(sky + sun + back, BRIGHT), 1e-5);
     return pow(sky + sun + back, vec3(LIGHT_ENCODE));

@@ -40,25 +40,31 @@ final class TreeGalleryRenderer implements RenderFeature {
      */
     record Version(Detail detail, double x, double z, boolean vines) { }
 
-    /** A piece at its place in the gallery, not yet on the GPU. {@code cover} is null for leaves, {@code version} if there is but one. */
-    record Piece(ByteBuffer vertices, ByteBuffer indices, Cover cover, Version version) {
+    /**
+     * A piece of the gallery, not yet on the GPU. {@code cover} is null for leaves, {@code version} if there is but one.
+     *
+     * @param x where its origin stands, as is {@code z}: the middle of its tree, or the wind would take all of it for the end of a branch
+     */
+    record Piece(ByteBuffer vertices, ByteBuffer indices, Cover cover, Version version, double x, double z) {
         static Piece of(TreeMesh mesh, Cover cover) { return of(mesh, cover, null); }
 
         static Piece of(TreeMesh mesh, Cover cover, Version version) {
-            return new Piece(mesh.vertices(), mesh.indices(), cover, version);
+            return new Piece(mesh.vertices(), mesh.indices(), cover, version, 0, 0);
         }
+
+        Piece at(double x, double z) { return new Piece(vertices, indices, cover, version, x, z); }
     }
 
-    private record Shown(MeshPool.Range mesh, Cover cover, Version version) {
+    private record Shown(MeshPool.Range mesh, Cover cover, Version version, float x, float z) {
         Share share(Vec3f camera) {
             return version == null ? Share.ALL : Versions.share(version.detail, version.x, version.z, camera);
         }
 
         /** Whether it is of what its tree casts a shadow with, into a layer of the shadow map. */
-        boolean casts(int layer, Vec3f camera) {
-            if (version == null || version.detail == Versions.casting(layer)) return true;
+        boolean casts(ShadowFrame shadow, Vec3f camera) {
+            if (version == null || version.detail == Versions.casting(shadow.radius())) return true;
             // Vines hang by themselves, so their shadows are missed, up close.
-            return version.vines && layer == 0 && share(camera).all();
+            return version.vines && shadow.layer() == 0 && share(camera).all();
         }
     }
 
@@ -90,7 +96,7 @@ final class TreeGalleryRenderer implements RenderFeature {
         fadingWoodShader = gpu.own(TreeShader.fadingWood(false), TreeShader::exit);
         leafShader = gpu.own(TreeShader.leaves(false), TreeShader::exit);
         woodShadow = gpu.own(TreeShader.woodShadow(false), TreeShader::exit);
-        leafShadow = gpu.own(TreeShader.leavesShadow(false), TreeShader::exit);
+        leafShadow = gpu.own(TreeShader.leavesShadow(false, true), TreeShader::exit);
         pool          = gpu.own(new MeshPool(TreeMesh.STRIDE, LAYOUT), MeshPool::dispose);
         textures.init(gpu);
     }
@@ -98,7 +104,7 @@ final class TreeGalleryRenderer implements RenderFeature {
     void uploadPieces(List<Piece> pieces) {
         if (pieces == null) return;
         for (Piece piece : pieces) {
-            (piece.cover() == null ? leaves : wood).add(new Shown(pool.add(piece.vertices(), piece.indices()), piece.cover(), piece.version()));
+            (piece.cover() == null ? leaves : wood).add(new Shown(pool.add(piece.vertices(), piece.indices()), piece.cover(), piece.version(), (float) piece.x(), (float) piece.z()));
         }
     }
 
@@ -114,12 +120,12 @@ final class TreeGalleryRenderer implements RenderFeature {
         drawWood(woodShader, camera, sight, false);
         drawWood(fadingWoodShader, camera, sight, true);
 
-        start(leafShader, camera);
+        leafShader.startShader();
         for (Shown piece : leaves) {
             Share share = piece.share(camera);
             if (share.none()) continue;
             leafShader.loadShare(share.from(), share.to());
-            draw(piece, camera, sight);
+            draw(leafShader, piece, camera, sight);
         }
         leafShader.stopShader();
         end();
@@ -131,20 +137,20 @@ final class TreeGalleryRenderer implements RenderFeature {
         Sight sight  = shadow.sight();
         begin();
 
-        start(woodShadow, camera);
-        for (Shown piece : wood) if (piece.cover().casts() && piece.casts(shadow.layer(), camera)) draw(piece, camera, sight);
+        woodShadow.startShader();
+        for (Shown piece : wood) if (piece.cover().casts() && piece.casts(shadow, camera)) draw(woodShadow, piece, camera, sight);
         woodShadow.stopShader();
 
-        start(leafShadow, camera);
+        leafShadow.startShader();
         leafShadow.loadShare(0, 1);
         for (Shown piece : leaves) {
-            if (!piece.casts(shadow.layer(), camera)) continue;
+            if (!piece.casts(shadow, camera)) continue;
             Version of = piece.version();
             // the widest layer is too coarse for spots of light
             if (of == null || shadow.layer() == ShadowFrame.LAYERS - 1) leafShadow.loadNoCrown();
             else leafShadow.loadCrown((float) of.x() - camera.x(), CROWN - camera.y(), (float) of.z() - camera.z(),
                     1 + (Objects.hash(of.x(), of.z()) & 0xFFFF));
-            draw(piece, camera, sight);
+            draw(leafShadow, piece, camera, sight);
         }
         leafShadow.stopShader();
         end();
@@ -164,25 +170,22 @@ final class TreeGalleryRenderer implements RenderFeature {
 
     /** @param fading whether to draw what is partly there, or what is all there: throwing pixels away slows down the rest */
     private void drawWood(TreeShader shader, Vec3f camera, Sight sight, boolean fading) {
-        start(shader, camera);
+        shader.startShader();
         for (Shown piece : wood) {
             Cover cover = piece.cover();
             Share share = piece.share(camera);
             if (share.none() || share.all() == fading) continue;
             if (fading) shader.loadShare(share.from(), share.to());
             shader.loadBark(cover.bark() == null ? -1 : textures.layer(cover.bark()), cover.plain(), cover.moss());
-            draw(piece, camera, sight);
+            draw(shader, piece, camera, sight);
         }
         shader.stopShader();
     }
 
-    private void draw(Shown piece, Vec3f camera, Sight sight) {
-        pool.draw(piece.mesh(), sight, -camera.x(), -camera.y(), -camera.z(), 1);
-    }
-
     /** Positions are relative to the camera, so the pieces move instead of the view. */
-    private static void start(TreeShader shader, Vec3f camera) {
-        shader.startShader();
-        shader.loadOrigin(-camera.x(), -camera.y(), -camera.z());
+    private void draw(TreeShader shader, Shown piece, Vec3f camera, Sight sight) {
+        float x = piece.x() - camera.x(), y = -camera.y(), z = piece.z() - camera.z();
+        shader.loadOrigin(x, y, z);
+        pool.draw(piece.mesh(), sight, x, y, z, 1);
     }
 }

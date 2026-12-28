@@ -329,6 +329,12 @@ public final class JungleTree {
 
     // ---- Leaves -----------------------------------------------------------
 
+    /**
+     * Of how many straight pieces the loose sprays round a bunch are, and the ends of branches. There are six of these to a bunch, so they
+     * are most of the triangles of a near tree.
+     */
+    private static final int SPRAY_BENDS = 2, END_BENDS = 3;
+
     private void foliage() {
         List<Tip> all = new ArrayList<>();
         for (List<Tip> ends : tips) all.addAll(ends);
@@ -357,14 +363,14 @@ public final class JungleTree {
                 for (int k = 0; k < 4; k++) {
                     V to = out.plus(new V(range(-1, 1), range(-.7, .5), range(-1, 1)), 1.1).unit();
                     Leaves.frond(mesh, loose, tip.at().plus(to, .22 * s), to, V.UP.plus(chance, .3), Species.SPRAY * range(.85, 1.25),
-                            range(.5, 1.2), .08, lit);
+                            range(.5, 1.2), .08, lit, SPRAY_BENDS);
                 }
                 if (growth.strands > 0) strand(mesh, loose, tip.at(), lit);
                 V way = tip.way().plus(out, .6).plus(chance, .3).unit();
                 for (int k = 0; k < 2; k++) {
                     V face = V.UP.plus(way.cross(V.UP).unit(), k == 0 ? .75 : -.75);
                     Leaves.frond(mesh, end, tip.at().plus(way, -.30 * s), way.plus(way.cross(V.UP), k == 0 ? .3 : -.3), face,
-                            s * range(.85, 1.05), range(.35, .8), .10, lit);
+                            s * range(.85, 1.05), range(.35, .8), .10, lit, END_BENDS);
                 }
             }
             leaves.add(mesh);
@@ -397,7 +403,7 @@ public final class JungleTree {
             for (double down = 0; down < length; down += .55 * Species.SPRAY) {
                 V way = new V(.22 * Math.cos(a + 2.4 * down), -1, .22 * Math.sin(a + 2.4 * down));
                 Leaves.frond(mesh, layer, at.plus(V.UP, -down), way, V.towards(a + GOLDEN * down, 0),
-                        Species.SPRAY * (1.05 - .45 * down / length), .15, .12, lit);
+                        Species.SPRAY * (1.05 - .45 * down / length), .15, .12, lit, SPRAY_BENDS);
             }
         }
     }

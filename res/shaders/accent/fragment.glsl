@@ -1,8 +1,5 @@
 #version 460 core
 #include "common/frame.glsl"
-#include "common/atmosphere.glsl"
-#include "common/light.glsl"
-#include "common/shadow.glsl"
 #include "common/hash.glsl"
 #ifdef FADING
 #include "common/dither.glsl"
@@ -10,7 +7,12 @@
 
 // Every kind of skin in one shader, so that a bush with its wood and leaves is one draw.
 // Defines supplied by AccentShader: BARK_METRES that a bark covers, BARK_SLOPE and LEAF_SLOPE that a full channel of the
-// slopes stands for; DEPTH for depth alone.
+// slopes stands for; DEPTH for depth alone; FADING for those that are only partly there.
+
+#if defined(FADING) && !defined(DEPTH)
+// The depth of these is there already, so only what is in front is lit.
+layout(early_fragment_tests) in;
+#endif
 
 // As Skin.Kind has them.
 const int BARK = 0, PICTURE = 1, PLAIN = 2, GRAIN = 3, MOSS = 4;
@@ -39,12 +41,11 @@ layout(binding = 1) uniform sampler2DArray barkSlopes;
 layout(binding = 2) uniform sampler2DArray pictures;    // and in the fourth channel whether there is anything
 layout(binding = 3) uniform sampler2DArray pictureSlopes;
 
-const vec3  THROUGH = vec3(0.95, 1.15, 0.30);    // as in tree/leaf.glsl
 const float GLOW    = 0.30;
 const vec3  GREEN   = vec3(0.29, 0.37, 0.14);    // of moss on wood
 const vec3  PARCHED = vec3(1.14, 1.01, 0.72), LUSH = vec3(0.86, 0.98, 0.88);
 
-out vec4 outColor;
+#include "common/surface.glsl"
 
 float noise3(vec3 p, int seed) {
     ivec3 i = ivec3(floor(p)) + seed * 57;
@@ -72,6 +73,7 @@ void main() {
     vec3  dpdx = dFdx(vRelPos), dpdy = dFdy(vRelPos);
     float footprint = max(length(dpdx), length(dpdy));
     vec3  n = normalize(vNormal), facet = normalize(cross(dpdx, dpdy));
+    if (dot(facet, vRelPos) > 0.0) facet = -facet;
     float open = vColour.a, glow = 0.0, grown = 0.0;
     vec3  colour = vColour.rgb;
 
@@ -79,7 +81,7 @@ void main() {
         vec4 leaf  = textureGrad(pictures, vec3(vUv, layer), dx, dy);
         vec2 slope = (textureGrad(pictureSlopes, vec3(vUv, layer), dx, dy).rg * (255.0 / 127.5) - 1.0) * LEAF_SLOPE;
         if (leaf.a < 0.5) discard;
-        sunReach  = sunShadow(vRelPos, uSunDir);
+        facet     = uSunDir;    // as in tree/leaf.glsl
         float det = dx.x * dy.y - dx.y * dy.x;
         if (abs(det) > 1e-14) {
             vec3 right = normalize((dpdx * dy.y - dpdy * dx.y) * sign(det));
@@ -93,7 +95,6 @@ void main() {
         glow   = GLOW * (1.0 - 0.6 * vMore.x);
         open   = mix(0.30, 1.0, open);
     } else {
-        sunReach = sunShadow(vRelPos, dot(facet, vRelPos) > 0.0 ? -facet : facet);
         open     = mix(0.25, 1.0, open);
         float mossy = vMore.x * (1.0 + 0.35 * damp), low = 0.5;    // low: how high the wood is there, moss begins in its hollows
         if (kind == BARK) {
@@ -145,16 +146,10 @@ void main() {
 #ifdef COPIES
     colour *= 1.0 + TONE * vTone;
 #endif
-    vec3 lit = sunAndSky(n, 1.0) * colour * open;
-    if (glow > 0.0) {
-        float against = pow(max(dot(normalize(vRelPos), uSunDir), 0.0), 3.0);
-        lit += colour * THROUGH * (glow * (0.9 * against + 0.45 * max(-dot(n, uSunDir), 0.0) + 0.12) * sunReach * sunUp() * open);
-    }
 #ifdef FADING
-    // Last, as what is above compares neighbouring pixels.
+    // Of the two levels that a thing is drawn in, one is not to cover pixels of the other where both are as far off.
     if (!ditheredIn(vShare, gl_FragCoord.xy)) discard;
 #endif
-    float haze = hazeOver(length(vRelPos));
-    outColor = vec4(mix(lit, horizonColor(uTimeOfDay, vRelPos), clamp(haze, 0.0, 1.0)), hideableLight(haze));
+    writeSurface(Surface(colour * open, n, facet, glow > 0.0 ? AS_LEAF : AS_PLAIN, glow, 1.0));
 #endif
 }

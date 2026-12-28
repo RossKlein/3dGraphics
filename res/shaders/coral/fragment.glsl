@@ -1,8 +1,5 @@
 #version 460 core
 #include "common/frame.glsl"
-#include "common/atmosphere.glsl"
-#include "common/light.glsl"
-#include "common/shadow.glsl"
 #include "common/hash.glsl"
 #ifdef FADING
 #include "common/dither.glsl"
@@ -12,6 +9,11 @@
 
 // Corals.  Low down all of them turn into the same overgrown rock, and sand lies against their feet, so that many that
 // stand in and on each other are one reef.  Skins are those of CoralKind.
+
+#ifdef FADING
+// The depth of these is there already, so only what is in front is lit.
+layout(early_fragment_tests) in;
+#endif
 
 // ---- Strength --------------------------------------------------------
 
@@ -44,7 +46,7 @@ flat in float vOwn;
 flat in float vUnit;
 flat in vec2  vShare;
 
-out vec4 outColor;
+#include "common/surface.glsl"
 
 float lump(vec3 p) {
     vec3  corner = floor(p);
@@ -141,7 +143,6 @@ void main() {
     float footprint = max(length(dpdx.xz), length(dpdy.xz));
     vec3  facet = normalize(cross(dpdx, dpdy));
     if (dot(facet, vRelPos) > 0.0) facet = -facet;
-    sunReach = sunShadow(vRelPos, facet);
 
     // ---- Skin ------------------------------------------------------------
     vec3  own   = normalize(vOwnNormal);
@@ -173,9 +174,8 @@ void main() {
         if (dot(n, vRelPos) > 0.0) n = normalize(n - 1.02 * dot(n, vRelPos) / dot(vRelPos, vRelPos) * vRelPos);
     }
 
-    float open = mix(SHUT, 1.0, vOpen);
-    vec3  lit  = sunAndSky(n, 1.0) * colour * open;
-    lit += colour * ((vSkin == REEF ? 0.0 : GLOW) * vTip * open * sunReach * sunUp());
+    colour *= mix(SHUT, 1.0, vOpen);
+    float glow = (vSkin == REEF ? 0.0 : GLOW) * vTip;
 
     // ---- Sand at its foot --------------------------------------------------
     float reach = (vSkin == REEF ? 0.045 : SAND_UP) * vUnit;
@@ -185,7 +185,7 @@ void main() {
         float steep;
         float above = vRelPos.y + uCameraPos.y - patchHeight(under, steep);
         // near the bed there is less light, too
-        lit *= mix(0.62, 1.0, smoothstep(0.0, 2.2 * reach, above));
+        colour *= mix(0.62, 1.0, smoothstep(0.0, 2.2 * reach, above));
         float share = 1.0 - smoothstep(0.35 * reach, 0.35 * reach + max(0.25 * reach, 2.0 * pixel), above - reach * 0.9 * (lump(place / 0.6) - 0.5) - 0.3 * reach * n.y);
         if (share > 0.0) {
             vec3   groundFacet;
@@ -194,14 +194,16 @@ void main() {
             SoilPlace at = soilPlace(under.ring, (vRelPos.xz - uRings[under.ring].xy) / uRings[under.ring].z + float(NV / 2),
                                      vRelPos.y + uCameraPos.y, dpdx.xz, dpdy.xz);
             Soil soil = soilAt(at, ground.normal, ground.damp, footprint);
-            lit = mix(lit, sunAndSky(soil.normal, 1.0) * soil.colour, share);
+            // What is between coral and sand is something between the two, which is then lit as one.
+            colour = mix(colour, soil.colour, share);
+            n      = normalize(mix(n, soil.normal, share));
+            glow  *= 1.0 - share;
         }
     }
 
 #ifdef FADING
-    // Last, as what is above compares neighbouring pixels.
+    // Of the two levels that a coral is drawn in, one is not to cover pixels of the other where both are as far off.
     if (!ditheredIn(vShare, gl_FragCoord.xy)) discard;
 #endif
-    float haze = hazeOver(length(vRelPos));
-    outColor = vec4(mix(lit, horizonColor(uTimeOfDay, vRelPos), clamp(haze, 0.0, 1.0)), hideableLight(haze));
+    writeSurface(Surface(colour, n, facet, AS_CORAL, glow, 1.0));
 }

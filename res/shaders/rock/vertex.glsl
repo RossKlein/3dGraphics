@@ -28,7 +28,6 @@ out vec3  vNormal;
 out vec3  vBedPos;      // metres in the mesh's own space, so that detail stays on the rock; beds taken as level here
 out vec3  vBedNormal;
 out vec3  vWorld;       // metres from the anchor, which is the origin here; y above sea level
-out float vDepth;
 
 out float vAbove;       // metres over the ground, very many where there is none to be had
 out float vMoved;       // 0 to 1: how far the surface has left the shape that its normals are of
@@ -56,7 +55,6 @@ void main() {
     vBedPos    = local;
     vBedNormal = normal;
     vWorld   = uCameraPos + rel + vec3(0.0, ABOVE_SEA, 0.0);
-    vDepth   = length(viewPos.xyz);
 
     vAbove    = 1e9;
     vMoved    = 0.0;

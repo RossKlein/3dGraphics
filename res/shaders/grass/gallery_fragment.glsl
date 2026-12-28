@@ -19,7 +19,7 @@ const vec3 WATER = vec3(0.10, 0.17, 0.13);
 in vec3 vRelPos;
 in vec2 vAt;
 
-out vec4 outColor;
+#include "common/surface.glsl"
 
 void main() {
     float footprint = max(length(dFdx(vAt)), length(dFdy(vAt)));
@@ -59,5 +59,5 @@ void main() {
         shaded = mix(shaded, mix(WATER, skyGradient(vec3(ray.x, abs(ray.y), ray.z), uTimeOfDay), 0.75 * fresnel + 0.06), pool);
     }
     float haze = smoothstep(350.0, 690.0, length(vRelPos.xz));
-    outColor = vec4(mix(shaded, horizonColor(uTimeOfDay, vRelPos), haze), hideableLight(haze));
+    writeFinished(vec4(mix(shaded, horizonColor(uTimeOfDay, vRelPos), haze), hideableLight(haze)));
 }

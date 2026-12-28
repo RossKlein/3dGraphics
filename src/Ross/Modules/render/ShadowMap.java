@@ -19,6 +19,8 @@ import static org.lwjgl.opengl.GL45.*;
  * so a layer that is a frame old still lies where its casters are. A box is moved by two whole texels at a time,
  * reckoned from the world's origin, so that edges do not crawl as the camera flies, nor what casts in a weave of two.
  *
+ * <p>High above the ground the middle layer is wider: nothing is near enough to show how fine it is otherwise.
+ *
  * <p>Lives as long as the {@link Renderer}, like the frame's uniforms. GL thread only.
  */
 final class ShadowMap {
@@ -35,6 +37,13 @@ final class ShadowMap {
     /** Of the distance that the widest layer reaches, what each reaches. */
     private static final float[] SHARE = { 1f / 25, 1f / 5, 1 };
 
+    /**
+     * How many times as wide the middle layer is from high up, and the metres to the nearest ground from which on it is
+     * and below which it no longer is. It changes at once, as edges would crawl if it grew, and so seldom.
+     */
+    private static final float WIDER = 2, WIDER_FROM = 420, WIDER_UNTIL = 350;
+    private static final int   MIDDLE = 1;
+
     /** Metres beyond its box that a layer's depth takes in toward and away from the sun: hills around, peaks below. */
     private static final float DEPTH_MARGIN = 500f;
 
@@ -45,7 +54,8 @@ final class ShadowMap {
     private static final float SUN_LOW = 0f, SUN_HIGH = 0.02f;
 
     private final int resolution;
-    private final float[] radius = new float[LAYERS];
+    private final float   distance;
+    private final float[] radius = new float[LAYERS];    // may change only if the layer is then drawn anew
     private final int texture;
     private final int[] framebuffers = new int[LAYERS];
     private final int block;
@@ -62,7 +72,7 @@ final class ShadowMap {
     private final ShadowFrame[] due         = new ShadowFrame[LAYERS];
     private final Mat4f[]       views       = new Mat4f[LAYERS];
     private final Mat4f[]       projections = new Mat4f[LAYERS];
-    private final float[][]     planes      = new float[LAYERS][16];
+    private final float[][]     planes      = new float[LAYERS][20];
     private float strength;
 
     /**
@@ -71,6 +81,7 @@ final class ShadowMap {
      */
     ShadowMap(int resolution, float distance) {
         this.resolution = resolution;
+        this.distance   = distance;
         for (int i = 0; i < LAYERS; i++) radius[i] = distance * SHARE[i];
 
         texture = glCreateTextures(GL_TEXTURE_2D_ARRAY);
@@ -108,8 +119,16 @@ final class ShadowMap {
      * @param frameHeight pixels of the screen's frame
      * @param enabled     if not, nothing is due and nothing is in shadow
      * @param shade       of clouds
+     * @param groundAway  metres from the camera to the ground nearest to it
      */
-    void place(FrameSnapshot frame, int frameHeight, boolean enabled, SunShade shade) {
+    void place(FrameSnapshot frame, int frameHeight, boolean enabled, SunShade shade, float groundAway) {
+        float middle = distance * SHARE[MIDDLE];
+        boolean wide = groundAway > (radius[MIDDLE] > middle ? WIDER_UNTIL : WIDER_FROM);
+        if (wide) middle *= WIDER;
+        if (radius[MIDDLE] != middle) {
+            radius[MIDDLE] = middle;
+            drawn[MIDDLE]  = false;
+        }
         Vec3f sun = frame.sunDir();
         strength = enabled ? Math.max(0, Math.min(1, (sun.y() - SUN_LOW) / (SUN_HIGH - SUN_LOW))) : 0;
         int other = 1 + (strength > 0 ? turn++ & 1 : 0);
@@ -184,6 +203,8 @@ final class ShadowMap {
         plane(p, 1, a, 0, -1, r - ox);
         plane(p, 2, a, 1, 1, r + oy);
         plane(p, 3, a, 1, -1, r - oy);
+        // What lies deeper would be behind the map's far face, and shades nothing that is looked up in it.
+        plane(p, 4, a, 2, 1, deep + oz);
         return new ShadowFrame(layer, frame, frameHeight, new Sight(p), r, (float) texel, shade);
     }
 

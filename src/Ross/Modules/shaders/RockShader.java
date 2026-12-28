@@ -84,11 +84,16 @@ public class RockShader extends Shader {
     }
 
     /**
-     * As {@link #instanced}, for the copies that are only partly there. It discards pixels, which keeps the GPU from
-     * skipping hidden ones early, so the rest are not drawn with it.
+     * As {@link #instanced}, for the copies that are only partly there. It lights only what is as far off as the depth there
+     * says already, which {@link #dissolvingDepth} has to have drawn.
      */
     public static RockShader dissolving() {
         return new RockShader(FRAG, inGround().put("FADING", 1));
+    }
+
+    /** Depth alone, on the screen, for {@link #dissolving}. */
+    public static RockShader dissolvingDepth() {
+        return new RockShader(DEPTH, inGround().put("FADING", 1));
     }
 
     /**

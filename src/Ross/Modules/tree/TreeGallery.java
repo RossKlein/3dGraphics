@@ -62,6 +62,25 @@ public final class TreeGallery {
             new Planted(Habit.UMBRELLA,   56,  -6, 135),
             new Planted(Habit.ANCIENT,    57,  85, 125));
 
+    /** A palm and where it stands. */
+    public record PlantedPalm(Palm palm, long seed, double x, double z) { }
+
+    /** At the right of the poles, as one comes in: coconut palms, and before them cane palms, first a row that closes like the edge of a jungle, then single ones. */
+    public static final List<PlantedPalm> PALMS = List.of(
+            new PlantedPalm(Palm.COCONUT, 81,  66,  -4),
+            new PlantedPalm(Palm.COCONUT, 82,  88, -20),
+            new PlantedPalm(Palm.COCONUT, 83,  94,   8),
+            new PlantedPalm(Palm.COCONUT, 84, 116,  -8),
+            new PlantedPalm(Palm.COCONUT, 85, 122,  20),
+            new PlantedPalm(Palm.CANE,    91,  56,  26),
+            new PlantedPalm(Palm.CANE,    92,  62,  29),
+            new PlantedPalm(Palm.CANE,    93,  69,  27),
+            new PlantedPalm(Palm.CANE,    94,  75,  31),
+            new PlantedPalm(Palm.CANE,    95,  82,  28),
+            new PlantedPalm(Palm.CANE,    96,  88,  31),
+            new PlantedPalm(Palm.CANE,    97,  47,  12),
+            new PlantedPalm(Palm.CANE,    98,  51, -16));
+
     /** A tree of the grove. @param radius metres that its crown lays claim to about it */
     public record Neighbour(Habit habit, long seed, double x, double z, double radius) { }
 

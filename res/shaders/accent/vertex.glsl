@@ -48,6 +48,9 @@ layout(location = 0) uniform vec4 place;  // camera-relative position of its foo
 layout(location = 1) uniform vec2 turn;   // cosine and sine
 #endif
 
+// All is drawn twice, first its depth alone: that has to come out the same.
+invariant gl_Position;
+
 out vec3 vRelPos;     // camera-relative, world axes
 out vec3 vAt;         // from its foot, not turned
 out vec3 vNormal;

@@ -2,6 +2,7 @@ package Ross.Modules.tree;
 
 import Ross.Modules.texture.Painting;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
@@ -23,8 +24,23 @@ public record LeafRecipe(Spray spray, Sort sort) implements TreeTextureRecipe {
 
     private static final int SEED = 12;
 
-    /** The number of the picture among all there are, by which shaders know it. */
-    public static int layer(Spray spray, Sort sort) { return spray.ordinal() * Sort.values().length + sort.ordinal(); }
+    /** The first of the sprays that are whole fronds, of which there is no picture but {@link Sort#SPRAY}. */
+    private static final int FRONDS = Spray.COCONUT_FROND.ordinal();
+
+    /** The number of the picture among {@link #all}, by which shaders know it. */
+    public static int layer(Spray spray, Sort sort) {
+        int sorts = Sort.values().length, which = spray.ordinal();
+        return which < FRONDS ? which * sorts + sort.ordinal() : FRONDS * sorts + which - FRONDS;
+    }
+
+    /** Every picture there is, by its {@link #layer}. */
+    public static List<LeafRecipe> all() {
+        List<LeafRecipe> all = new ArrayList<>();
+        for (Spray spray : Spray.values()) {
+            for (Sort sort : Sort.values()) if (spray.ordinal() < FRONDS || sort == Sort.SPRAY) all.add(new LeafRecipe(spray, sort));
+        }
+        return all;
+    }
 
     /** Metres across the picture. */
     public static float metres(Spray spray, Sort sort) { return sort == Sort.SPRAY ? spray.metres : Clump.metres(spray); }
@@ -36,7 +52,12 @@ public record LeafRecipe(Spray spray, Sort sort) implements TreeTextureRecipe {
     /** To be raised whenever what is painted changes. */
     @Override public int version() { return 1; }
 
-    @Override public Object settings() { return List.of(spray, sort, SEED, TEXELS, metres(spray, sort)); }
+    @Override
+    public Object settings() {
+        List<Object> all = new ArrayList<>(List.of(spray, sort, SEED, TEXELS, metres(spray, sort)));
+        if (spray.ordinal() >= FRONDS) all.add(PalmFrond.look(spray));
+        return all;
+    }
 
     @Override
     public TreeTexture make(BooleanSupplier cancelled) {

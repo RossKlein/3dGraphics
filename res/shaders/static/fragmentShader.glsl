@@ -3,7 +3,7 @@
 in vec3 outnormals;
 in vec3 outposition;
 
-out vec4 outColor;
+#include "common/surface.glsl"
 
 const vec3 LIGHT_POSITION = vec3(-200, 200, 300);
 
@@ -19,5 +19,5 @@ void main(void) {
 
     vec3 color = normal * 0.5 + 0.5;
     vec3 result = (ambient + diffuse)* vec3(color);
-    outColor = vec4(result, 1);
+    writeFinished(vec4(result, 1));
 }

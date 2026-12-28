@@ -3,21 +3,18 @@ package Ross.Modules.render;
 import Ross.Modules.shaders.OcclusionShader;
 
 import static org.lwjgl.opengl.GL33.*;
-import static org.lwjgl.opengl.GL45.glTextureBarrier;
 
 /**
- * Darkens the solid world where things stand close together and keep each other's light off: at the foot of rocks and trunks, in
- * bushes, under ledges ("GTAO", see {@code occlusion/gather.glsl}). Only the light of the sky and the ground is taken, which every
- * surface writes the share of into the picture's alpha. All but the last step is done on half the pixels across and up.
+ * Finds where things stand close together and keep each other's light off: at the foot of rocks and trunks, in bushes, under ledges
+ * ("GTAO", see {@code occlusion/gather.glsl}). Works on half the pixels across and up, from the depth of the solid world alone. The
+ * {@link LightPass} then takes that much off the light of the sky and the ground.
  *
- * <p>Goes between the solid world and what is seen through, so that water and clouds are not darkened by what is behind them.
- * Lives as long as the {@link Renderer}. GL thread only.
+ * <p>Lives as long as the {@link Renderer}. GL thread only.
  */
 final class AmbientOcclusion {
 
     private final OcclusionShader shrink = new OcclusionShader(OcclusionShader.Step.SHRINK);
     private final OcclusionShader gather = new OcclusionShader(OcclusionShader.Step.GATHER);
-    private final OcclusionShader lay    = new OcclusionShader(OcclusionShader.Step.LAY);
     private final FullscreenQuad  quad   = new FullscreenQuad();
     /** Half the size of the picture; null until needed. */
     private Framebuffer nearness, open;
@@ -30,8 +27,14 @@ final class AmbientOcclusion {
         nearness = open = null;
     }
 
+    /** How near the world is, for every two by two pixels, as 1 / metres. A texture that {@link #run} fills. */
+    int nearness() { return nearness.getColorTexture(); }
+
+    /** How much of the light from around reaches each of those, 0 to 1. As {@link #nearness}. */
+    int open() { return open.getColorTexture(); }
+
     /**
-     * Leaves {@code world} bound. The {@code FrameData} block has to hold the camera that it was drawn with.
+     * Leaves a buffer and a viewport of its own set. The {@code FrameData} block has to hold the camera that it was drawn with.
      *
      * @param depth a texture with the depth of what is in {@code world}
      */
@@ -45,11 +48,6 @@ final class AmbientOcclusion {
         glDisable(GL_BLEND);
         draw(shrink, nearness, depth);
         draw(gather, open, nearness.getColorTexture(), depth);
-        // The last step reads the picture that it draws to, which is allowed for a pixel's own colour after this.
-        glTextureBarrier();
-        draw(lay, world, open.getColorTexture(), nearness.getColorTexture(), depth, world.getColorTexture());
-        glActiveTexture(GL_TEXTURE3);
-        glBindTexture(GL_TEXTURE_2D, 0);
         glActiveTexture(GL_TEXTURE0);
     }
 

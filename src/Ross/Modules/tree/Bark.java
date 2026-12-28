@@ -32,7 +32,9 @@ public enum Bark {
     /** The stubs of old fronds, some broken off and some gone. */
     FROND_STUBS(10, "Palm stubs", Bark::stubs),
     /** Satin copper that peels in broad sheets, olive below. */
-    PEELING(12, "Peeling copper", Bark::peeling);
+    PEELING(12, "Peeling copper", Bark::peeling),
+    /** Smooth, green and golden, with a pale ring wherever a leaf was. */
+    CANE(13, "Golden cane", Bark::cane);
 
     /** Metres across the square. */
     public static final float METRES = 4f;
@@ -259,6 +261,23 @@ public enum Bark {
                     lift, lift, .004f, 0, .3f, colour, colour);
         });
         Ground.grain(p, .12f, .0008f, 0);
+    }
+
+    private static void cane(Painting p) {
+        Fractal hue = new Fractal(p.next(), p.cells(.7f), p.texels, .5), sway = new Fractal(p.next(), p.cells(.6f), p.texels, .5);
+        Fibre   grain = fibre(p, .3f, 14);
+        int     rings = whole(p, 7), seed = p.next();
+        p.everywhere((i, u, v) -> {
+            float at = rings * v + .10f * sway.fbm(u, v), f = at - Noise.floor(at), own = Noise.unit(Math.floorMod(Noise.floor(at), rings), 0, seed);
+            float ring = 1 - smooth(.03f, .07f, Math.min(f, 1 - f)), g = grain.fbm(u, v);
+            // young wood below a ring is waxy and pale, and yellows further down
+            int   c = Painting.mix(0x7F9A3E, 0xD9B44A, .30f + .55f * own + 1.1f * hue.fbm(u, v) + .25f * (1 - f));
+            c = Painting.mix(c, 0xDCD9B0, .45f * smooth(.72f, .93f, f));
+            c = Painting.mix(c, 0x9C8E62, .85f * ring);
+            p.height[i] = .004f * ring + .0007f * g;
+            p.paint(i, light(c, .16f * g), 1);
+        });
+        Ground.grain(p, .05f, .0002f, 0);
     }
 
     private static void peeling(Painting p) {

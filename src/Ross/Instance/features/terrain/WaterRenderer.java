@@ -1,5 +1,6 @@
 package Ross.Instance.features.terrain;
 
+import Ross.Modules.math.Vec3f;
 import Ross.Modules.render.GpuScope;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.render.RenderFrame;
@@ -14,12 +15,14 @@ import static org.lwjgl.opengl.GL46.*;
  * The water of streams and ponds: the same grid as the ground's, as much higher as the water stands, in only those
  * squares of it that have any. It is as fine as the ground, so the two meet at the same place in every ring.
  *
- * <p>A picture of running water, painted once, is laid over it along the current and carried on by it.
+ * <p>A picture of running water, painted once, is laid over it along the current and carried on by it. It mirrors the clouds and,
+ * from a copy of the picture so far, the land and the trees around, see {@code common/mirrored.glsl}; those that are not in it come from
+ * the panorama, see {@code common/panorama.glsl}.
  */
 final class WaterRenderer implements RenderFeature {
 
     // Fixed by layout qualifiers in the GLSL.
-    private static final int DEPTH_UNIT = 5, WATER_UNIT = 8, CURRENT_UNIT = 15;
+    private static final int DEPTH_UNIT = 5, WATER_UNIT = 8, CURRENT_UNIT = 15, LIT_UNIT = 19;
 
     /** Texels along a side of the picture of running water, and of the groups that paint it. */
     private static final int PICTURE = 1024, GROUP = 8;
@@ -32,6 +35,14 @@ final class WaterRenderer implements RenderFeature {
     private WaterShader shader;
     private int         vao, corners, instances, current;
     private double      seconds;
+
+    /** Metres to which water is looked for, and that the camera moves until it is looked for again. */
+    private static final float LOOKED = 60, LOOKED_ANEW = 2;
+    /** Frames after which it is in any case, as tiles come in. */
+    private static final int   LASTS = 30;
+
+    private Vec3f nearest, lookedFrom;
+    private int   lookedAgo;
 
     WaterRenderer(TerrainRenderer terrain) { this.terrain = terrain; }
 
@@ -83,6 +94,18 @@ final class WaterRenderer implements RenderFeature {
     }
 
     @Override
+    public void prepare(RenderFrame frame) {
+        Vec3f camera = frame.view().cameraPos();
+        if (lookedFrom != null && ++lookedAgo < LASTS && Math.abs(camera.x() - lookedFrom.x()) + Math.abs(camera.y() - lookedFrom.y())
+                                                         + Math.abs(camera.z() - lookedFrom.z()) < LOOKED_ANEW) return;
+        lookedAgo  = 0;
+        lookedFrom = new Vec3f(camera.x(), camera.y(), camera.z());
+        nearest    = terrain.waterNear(camera, LOOKED);
+    }
+
+    @Override public Vec3f mirrors() { return nearest; }
+
+    @Override
     public void draw(RenderFrame frame) {
         seconds = (seconds + frame.seconds()) % WaterShader.AGAIN;
         int count = 0;
@@ -99,6 +122,7 @@ final class WaterRenderer implements RenderFeature {
         glBindTextureUnit(DEPTH_UNIT, frame.depthTexture());
         glBindTextureUnit(WATER_UNIT, terrain.waterTexture());
         glBindTextureUnit(CURRENT_UNIT, current);
+        glBindTextureUnit(LIT_UNIT, frame.litNow().getAsInt());
         shader.startShader();
         shader.loadSeconds((float) seconds);
         // the sea, drawn before, hides it where it stands higher
@@ -112,6 +136,7 @@ final class WaterRenderer implements RenderFeature {
         glBindTextureUnit(DEPTH_UNIT, 0);
         glBindTextureUnit(WATER_UNIT, 0);
         glBindTextureUnit(CURRENT_UNIT, 0);
+        glBindTextureUnit(LIT_UNIT, 0);
         terrain.unbind();
     }
 }

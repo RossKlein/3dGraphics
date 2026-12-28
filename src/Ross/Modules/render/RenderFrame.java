@@ -2,6 +2,8 @@ package Ross.Modules.render;
 
 import Ross.Modules.view.FrameSnapshot;
 
+import java.util.function.IntSupplier;
+
 /**
  * What a {@link RenderFeature} needs to draw one frame.
  *
@@ -12,5 +14,11 @@ import Ross.Modules.view.FrameSnapshot;
  * @param height       as {@code width}
  * @param seconds      since the previous frame
  * @param depthTexture depth of the solid world, for {@link RenderStage#TRANSPARENT} features; 0 in other stages
+ * @param depthNow     copies the depth of what is drawn by now into a texture and gives that, for {@link RenderStage#OPAQUE}
+ *                     features; it is always the same one
+ * @param litNow       makes a smaller copy of the picture as it is by now and gives that texture, for {@link RenderStage#TRANSPARENT}
+ *                     features that mirror it; its levels are ever smaller and softer, and it is always the same one
+ * @param kinds        the last of the textures that {@link RenderStage#OPAQUE} features draw to, see {@code common/surface.glsl}
  */
-public record RenderFrame(FrameSnapshot view, Sight sight, int width, int height, double seconds, int depthTexture) { }
+public record RenderFrame(FrameSnapshot view, Sight sight, int width, int height, double seconds, int depthTexture, IntSupplier depthNow,
+                          IntSupplier litNow, IntSupplier kinds) { }

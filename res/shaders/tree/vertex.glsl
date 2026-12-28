@@ -3,10 +3,11 @@
 #include "common/wind.glsl"
 
 // Wood and leaves alike, see TreeMesh for what a vertex holds.
-// Defines supplied by TreeShader: COPIES for trees that are copies of a shape, each with a record; LEAVES for leaves.
+// Defines supplied by TreeShader: COPIES for trees that are copies of a shape, each with a record; LEAVES for leaves; PICKED for
+// copies of which only some are drawn, whose numbers are in a list, see hiding/test.glsl; NUMBERED to pass that number on.
 
 layout(location = 0) in vec3 aPosition;   // metres from the mesh's origin
-layout(location = 1) in vec4 aNormal;
+layout(location = 1) in vec4 aNormal;     // w: 1 for what is on a trunk that leans, see TreeMesh.stiffen
 layout(location = 2) in vec2 aUv;
 layout(location = 3) in vec3 aMore;
 
@@ -14,12 +15,18 @@ layout(location = 3) in vec3 aMore;
 struct Tree {
     vec4 place;    // camera-relative position of its foot, times its height
     vec4 turn;     // cosine and sine of its turn, both times its width; tone of its leaves; 1 and more: in 16 bits a
-                   // number of its own, above them the layer of its bark; below 0 the same without spots of light
+                   // number of its own, above them the layer of its bark
     vec4 share;    // xy: from and to which threshold of the dither it has the pixels; zw: how the ground rises along x and z
     vec4 lean;     // xy: metres over along x and z to a metre of height; z: how far its foot stands out from the slope;
                    // w: metres up over which it then turns upwards
 };
 layout(std430, binding = 0) readonly buffer Trees { Tree trees[]; };
+#ifdef PICKED
+layout(std430, binding = 1) readonly buffer Seen { uint seen[]; };
+#endif
+#ifdef NUMBERED
+flat out int vNumber;
+#endif
 
 flat out vec4 crown;    // as leaf.glsl has it
 flat out vec3 vTone;    // what the leaves' colour is multiplied with
@@ -31,6 +38,8 @@ const float ROOTS = 9.0;     // and up to which a tree leans on the slope that i
 layout(location = 0) uniform vec3 origin;    // camera-relative position of the mesh's origin
 layout(location = 4) uniform vec2 share;     // from and to which threshold of the dither it has the pixels
 #endif
+
+const float FULL_REACH = 64.0;    // metres, as TreeMesh.REACH
 
 // Two shaders have to put a leaf at the very same depth, see leaf.glsl.
 invariant gl_Position;
@@ -45,8 +54,15 @@ flat out int vOwn;     // a number of the tree's own
 
 void main() {
 #ifdef COPIES
+#ifdef PICKED
+    Tree tree   = trees[seen[gl_BaseInstance + gl_InstanceID]];
+#else
     Tree tree   = trees[gl_BaseInstance + gl_InstanceID];
-    int  kind   = int(abs(tree.turn.w)) - 1;
+#endif
+#ifdef NUMBERED
+    vNumber     = int(seen[gl_BaseInstance + gl_InstanceID]);
+#endif
+    int  kind   = int(tree.turn.w) - 1;
     vec2 turn   = tree.turn.xy;
     mat2 level  = mat2(turn.x, -turn.y, turn.y, turn.x);
     vec3 rel    = tree.place.xyz + vec3(0.0, aPosition.y * tree.place.w, 0.0);
@@ -63,7 +79,7 @@ void main() {
     rel.xz     += tree.lean.xy * up + out_ * tree.lean.w * (1.0 - still);
     normal.y   -= dot(tree.lean.xy + out_ * still, normal.xz);
     vec2  over  = tree.lean.xy * high + out_ * tree.lean.w * (1.0 - exp(-high / tree.lean.w));
-    crown       = vec4(tree.place.xyz + vec3(over.x, high, over.y), tree.turn.w < 0.0 ? 0.0 : float((kind & 0xFFFF) + 1));
+    crown       = vec4(tree.place.xyz + vec3(over.x, high, over.y), float((kind & 0xFFFF) + 1));
     float own   = float(kind & 255) / 255.0;
     vec2  foot  = tree.place.xz + uCameraPos.xz;
     rel.xz     += treeSway(foot, up, own);
@@ -78,7 +94,12 @@ void main() {
     vec2  foot  = origin.xz + uCameraPos.xz;
     rel.xz     += treeSway(foot, max(aPosition.y, 0.0), own);
 #endif
-    rel        += branchSway(foot, aPosition, own);
+#ifdef LEAVES
+    float reach = aNormal.w < 0.5 ? branchReach(aPosition) : FULL_REACH * fract(aMore.x);
+#else
+    float reach = aNormal.w < 0.5 ? branchReach(aPosition) : 0.0;
+#endif
+    rel        += branchSway(foot, aPosition, reach, own);
 #ifdef LEAVES
     rel        += flutter(aPosition);
 #endif

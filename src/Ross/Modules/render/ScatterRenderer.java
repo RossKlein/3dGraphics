@@ -14,7 +14,7 @@ import org.lwjgl.system.MemoryUtil;
 import java.util.Arrays;
 import java.util.List;
 
-import static org.lwjgl.opengl.GL33.glBindVertexArray;
+import static org.lwjgl.opengl.GL33.*;
 
 /**
  * Draws everything of one kind that is strewn over the ground, such as the rocks: all that is in sight with two calls,
@@ -50,6 +50,13 @@ public abstract class ScatterRenderer<S extends Square> implements RenderFeature
     private record Kind(MeshPool.Range[] levels, float[] cells, float x, float y, float z, float radius, float bend) { }
 
     private static final double MAX_ERROR_PIXELS = 2.5;
+
+    /** Coarser levels come nearer while there are more triangles than {@link #most}, at the most to this share of their distance. */
+    private static final float NEAREST_SHARE = 0.4f;
+    /** By how much of it they do so in a second. Slowly, as all of them change at once. */
+    private static final float LIMIT_SPEED = 0.25f;
+    /** Share of {@link #most} below which they go back. In between nothing moves. */
+    private static final float ROOM = 0.8f;
 
     /** The last share of a layer's reach over which its things dissolve. */
     private static final float FADE_SHARE = 0.2f;
@@ -143,6 +150,9 @@ public abstract class ScatterRenderer<S extends Square> implements RenderFeature
     private double cameraX, cameraY, cameraZ;
     private float  errorDistance;   // metres at which one metre of error is as small as is allowed
 
+    private float  share = 1;       // of their distance at which the levels change now, because of the limit
+    private long   triangles;       // of the picture last written
+
     /**
      * @param name         of the things, for profiles
      * @param layers       biggest first, which makes the outline of the land
@@ -181,12 +191,19 @@ public abstract class ScatterRenderer<S extends Square> implements RenderFeature
     // ---- What a subclass says ----------------------------------------------
 
     /**
-     * Draws commands with one of its programs, whose storage block of records is bound at binding 0.
-     *
-     * @param casting for the shadow map: depth alone
-     * @param partly  whether some of the copies are only partly there, and the program has to look at their share
+     * What a program is for. On the screen all is drawn twice: first its depth alone, then lit, so that only what is in front
+     * has to be. The copies of those called partly are only partly there, and the program has to look at their share.
      */
-    protected abstract void draw(MeshPool pool, boolean casting, boolean partly, long offset, int commands);
+    protected enum Pass {
+        WHOLE, PARTLY,
+        /** Depth alone; of the whole ones for the shadow map too. */
+        WHOLE_DEPTH, PARTLY_DEPTH,
+        /** Depth alone, for the shadow map. */
+        PARTLY_SHADOW
+    }
+
+    /** Draws commands with one of its programs, whose storage block of records is bound at binding 0. */
+    protected abstract void draw(MeshPool pool, Pass pass, long offset, int commands);
 
     /** Binds whatever else its programs read. */
     protected abstract void bind();
@@ -209,6 +226,9 @@ public abstract class ScatterRenderer<S extends Square> implements RenderFeature
 
     /** The most that any model of a layer may be bent. */
     protected float bend(Layer layer) { return 0; }
+
+    /** Triangles on the screen above which all of it slowly goes over to simpler levels. Nothing is ever left out. */
+    protected abstract int most();
 
     /** Whether the things of a layer cast shadows at all. */
     protected boolean casts(Layer layer) { return true; }
@@ -263,7 +283,10 @@ public abstract class ScatterRenderer<S extends Square> implements RenderFeature
         long now = System.nanoTime();
         step = Math.min(LONGEST_STEP, (now - frameTime) * 1e-9f);
         frameTime = now;
+        triangles = 0;
         pictures[SCREEN] = gatherAll(list);
+        if (triangles > most())             share = Math.max(NEAREST_SHARE, share * (1 - LIMIT_SPEED * step));
+        else if (triangles < ROOM * most()) share = Math.min(1, share * (1 + LIMIT_SPEED * step));
     }
 
     /** As {@link #list}, for what casts into one layer of the shadow map. */
@@ -287,7 +310,7 @@ public abstract class ScatterRenderer<S extends Square> implements RenderFeature
         cameraX = camera.x();
         cameraY = camera.y();
         cameraZ = camera.z();
-        errorDistance = (float) (errorPerCell / MAX_ERROR_PIXELS * view.projection().m11() * frameHeight / 2.0);
+        errorDistance = (float) (share * errorPerCell / MAX_ERROR_PIXELS * view.projection().m11() * frameHeight / 2.0);
     }
 
     private Picture gatherAll(FrameList list) {
@@ -315,15 +338,28 @@ public abstract class ScatterRenderer<S extends Square> implements RenderFeature
         if (picture == null) return;
         bind();
         pool.bind();
-        long offset  = picture.section.bind(0);
-        int  dissolving = picture.commands - picture.solid;
-        if (picture.solid > 0) draw(pool, casting, false, offset, picture.solid);
-        if (dissolving > 0) {
-            draw(pool, casting, true, offset + (long) picture.solid * FrameList.COMMAND_BYTES, dissolving);
+        long offset = picture.section.bind(0);
+        if (casting) {
+            draw(picture, offset, Pass.WHOLE_DEPTH, Pass.PARTLY_SHADOW);
+        } else {
+            glColorMask(false, false, false, false);
+            draw(picture, offset, Pass.WHOLE_DEPTH, Pass.PARTLY_DEPTH);
+            glColorMask(true, true, true, true);
+            glDepthMask(false);
+            glDepthFunc(GL_EQUAL);
+            draw(picture, offset, Pass.WHOLE, Pass.PARTLY);
+            glDepthFunc(GL_LESS);
+            glDepthMask(true);
         }
         picture.section.unbind(0);
         glBindVertexArray(0);
         unbind();
+    }
+
+    private void draw(Picture picture, long offset, Pass whole, Pass partly) {
+        int dissolving = picture.commands - picture.solid;
+        if (picture.solid > 0) draw(pool, whole, offset, picture.solid);
+        if (dissolving > 0) draw(pool, partly, offset + (long) picture.solid * FrameList.COMMAND_BYTES, dissolving);
     }
 
     // ---- Culling ----------------------------------------------------------
@@ -534,6 +570,7 @@ public abstract class ScatterRenderer<S extends Square> implements RenderFeature
             int count = buckets[b];
             if (count == 0) continue;
             MeshPool.Range mesh = kinds[b % kinds.length].levels[b / kinds.length % levelCount];
+            triangles += (long) mesh.indexCount() / 3 * count;
             MemoryUtil.memPutInt(command, mesh.indexCount());
             MemoryUtil.memPutInt(command + 4, count);
             MemoryUtil.memPutInt(command + 8, mesh.firstIndex());

@@ -49,7 +49,10 @@ public final class Stand {
             new Kind(Habit.FORKED,     2, 14.8, 30),
             new Kind(Habit.WEEPING,    2, 11.8, 38),
             new Kind(Habit.SAPLING,    2,  6.3, 24),
-            new Kind(Habit.ANCIENT,    3, 28.1, 71));
+            new Kind(Habit.ANCIENT,    3, 28.1, 71),
+            // for palms the radius is less than they reach, as they stand close with their fronds between each other
+            new Kind(Habit.COCONUT,    4,  5.5, 40),
+            new Kind(Habit.CANE,       4,  3.6, 15));
 
     /**
      * What grows in a stand: habits and what part of its trees each is, which need not add up to anything. The ground is
@@ -97,8 +100,10 @@ public final class Stand {
     /** One of the shapes. */
     public record Shape(Habit habit, long seed, double radius, double height) {
 
-        /** Grows it, standing at the origin. */
-        public JungleTree grow(Detail detail) {
+        /** Grows it, standing at the origin. Coconut palms lean towards +x. */
+        public TreeParts grow(Detail detail) {
+            if (habit == Habit.COCONUT) return TreeParts.of(new PalmTree(Palm.COCONUT, seed, 0., detail));
+            if (habit == Habit.CANE)    return TreeParts.of(new PalmTree(Palm.CANE, seed, null, detail));
             SplittableRandom random = new SplittableRandom(seed);
             // Somewhere of its own, as the noise that bends its outline goes by the place.
             double x = random.nextDouble(-500, 500), z = random.nextDouble(-500, 500), first = random.nextDouble(Math.PI);
@@ -114,7 +119,7 @@ public final class Stand {
             for (List<TreeMesh> meshes : List.of(tree.wood, tree.lianas, tree.leaves, tree.litter)) {
                 for (TreeMesh mesh : meshes) mesh.move(-x, -z);
             }
-            return tree;
+            return TreeParts.of(tree);
         }
     }
 

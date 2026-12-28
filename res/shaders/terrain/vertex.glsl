@@ -23,7 +23,9 @@ out float vDamp;
 out float vLush;
 out vec2  vWorldXZ;     // metres
 out float vHeight;      // metres above sea level
-out float vDepth;
+
+// The ground is drawn a second time where its depth is the very same.
+invariant gl_Position;
 
 // ---- Main ------------------------------------------------------------
 
@@ -49,5 +51,4 @@ void main() {
     // From whole steps, so that a point has the same value however the ring has scrolled.
     vWorldXZ = vec2(step) * uRings[ring].z;
     vHeight  = ground.height;
-    vDepth   = length(viewPos.xyz);
 }

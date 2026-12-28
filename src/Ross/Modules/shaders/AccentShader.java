@@ -30,8 +30,11 @@ public final class AccentShader extends Shader {
     /** Depth alone, for the shadow map. It needs the pictures all the same, for their holes. */
     public static AccentShader shadow() { return new AccentShader(defines().put("DEPTH", 1)); }
 
-    /** Many copies. {@code fading} for those that are only partly there. */
+    /** Many copies. {@code fading} for those that are only partly there, whose depth {@link #dissolvingDepth} has to have drawn. */
     public static AccentShader copies(boolean fading) { return new AccentShader(copied(defines(), fading)); }
+
+    /** Depth alone, on the screen, of the copies that are only partly there. */
+    public static AccentShader dissolvingDepth() { return new AccentShader(copied(defines().put("DEPTH", 1), true)); }
 
     /** As {@link #copies}, but depth alone, for the shadow map. */
     public static AccentShader copiesShadow(boolean fading) {

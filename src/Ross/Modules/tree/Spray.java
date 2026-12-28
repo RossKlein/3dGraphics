@@ -29,7 +29,12 @@ public enum Spray {
     /** A haze of tiny leaflets, as in the wide flat crowns. */
     RAIN_TREE("Rain tree", .60f, Spray::rainTree),
     /** One arching frond. */
-    PALM("Palm frond", 1.60f, Spray::palm);
+    PALM("Palm frond", 1.60f, Spray::palm),
+
+    // Whole fronds of palms, which have no bunches. They come last, see LeafRecipe.layer. Their metres only say how large they are painted.
+
+    COCONUT_FROND("Coconut frond", 2f, p -> PalmFrond.paint(p, PalmFrond.COCONUT)),
+    CANE_FROND("Cane palm frond", 2f, p -> PalmFrond.paint(p, PalmFrond.CANE));
 
     /** Height of a texel on which nothing lies. */
     public static final float NOTHING = -1f;

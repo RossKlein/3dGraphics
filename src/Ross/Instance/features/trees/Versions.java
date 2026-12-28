@@ -14,8 +14,8 @@ public final class Versions {
     /** Metres above its foot that a tree is measured to. */
     private static final float HEIGHT = 40;
 
-    /** What a tree casts shadows with, by the layer of the shadow map, however it is drawn itself. Twigs would not show. */
-    private static final Detail[] CASTING = {Detail.MIDDLE, Detail.DISTANT, Detail.FURTHEST};
+    /** Metres to the sides of a layer of the shadow map up to which trees cast into it with a finer version. Twigs would never show. */
+    private static final float CASTING_MIDDLE = 100, CASTING_DISTANT = 450;
 
     /** What all trees are drawn in, or null for each by its distance. */
     private static volatile Detail forced;
@@ -52,7 +52,10 @@ public final class Versions {
         return only == null ? Noise.smooth(FROM[version], TO[version], away) : only.ordinal() >= version ? 1 : 0;
     }
 
-    static Detail casting(int layer) { return CASTING[layer]; }
+    /** What a tree casts shadows with, however it is drawn itself, by the metres to the sides of the shadow map's layer. */
+    static Detail casting(float radius) {
+        return radius <= CASTING_MIDDLE ? Detail.MIDDLE : radius <= CASTING_DISTANT ? Detail.DISTANT : Detail.FURTHEST;
+    }
 
     /** For the player. */
     public static String title() {

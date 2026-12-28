@@ -1,8 +1,5 @@
 #version 460 core
 #include "common/frame.glsl"
-#include "common/atmosphere.glsl"
-#include "common/light.glsl"
-#include "common/shadow.glsl"
 #include "common/rock.glsl"
 #include "common/sandstone.glsl"
 #include "common/stone.glsl"
@@ -11,8 +8,9 @@
 #include "common/landscape.glsl"
 #include "common/soil.glsl"
 #include "grass/noise.glsl"
-#include "grass/glow.glsl"
 #include "grass/crest.glsl"
+// Measured: here a loop over the kinds of grass is 2 ms faster than all of them written out, while on rocks it is 2 ms slower.
+#define GRASS_LOOPED
 #include "grass/cover.glsl"
 
 // Defines supplied by TerrainShader:
@@ -28,34 +26,28 @@ in float vDamp;         // of the climate, 0 to 1
 in float vLush;         // how well things grow, 0 to 1
 in vec2  vWorldXZ;      // metres
 in float vHeight;       // metres above sea level
-in float vDepth;
 
-out vec4 outColor;
+#include "common/surface.glsl"
 
 // ---- Main -----------------------------------------------------------
 
 void main() {
-    vec3 n = normalize(vNormal);
+    vec3 n     = normalize(vNormal);
 
     // Metres of ground that one pixel covers: noise finer than a few pixels would only sparkle.
     float pixel = length(fwidth(vWorldXZ));
     vec3 facet = normalize(cross(dFdx(vRelPos), dFdy(vRelPos)));
-    sunReach = sunShadow(vRelPos, dot(facet, vRelPos) > 0.0 ? -facet : facet);
     float footprint = max(length(dFdx(vRelPos.xz)), length(dFdy(vRelPos.xz)));
     lushHere = vLush;
     awayHere = length(vRelPos);
     SoilPlace place = soilPlace(vRing, vCell, vHeight, dFdx(vRelPos.xz), dFdy(vRelPos.xz));
     Soil  soil  = soilAt(place, n, vDamp, footprint);
     float grass = grassOver(soil, place, n, vRelPos, footprint);
-    vec3 lit   = landscape(vec3(vWorldXZ.x, vHeight, vWorldXZ.y), n, dot(facet, n) < 0.0 ? -facet : facet,
+    Land  land  = landscape(vec3(vWorldXZ.x, vHeight, vWorldXZ.y), n, dot(facet, n) < 0.0 ? -facet : facet,
                            soil.colour, soil.normal, vRock, vDamp, pixel,
                            vRing, vCell, vRelPos, dFdx(vRelPos), dFdy(vRelPos));
     // as much of the blades as is open and thin, on the whole
-    if (grass > 0.0) lit += soil.colour * grassGlow(vRelPos) * (0.42 * grass * (1.0 - vRock));
-
-    // ---- Atmospheric haze -----------------------------------------------
-    float haze   = hazeOver(vDepth);
-    vec3  result = mix(lit, horizonColor(uTimeOfDay, vRelPos), clamp(haze, 0.0, 1.0));
-
-    outColor = vec4(result, hideableLight(haze));
+    float glow  = 0.42 * grass * (1.0 - vRock);
+    // Bare rock is not darkened by what is close, as the rocks of mountains are not, see rock/fragment.glsl.
+    writeSurface(Surface(land.colour, land.normal, dot(facet, vRelPos) > 0.0 ? -facet : facet, AS_GRASS, glow, 1.0 - land.bare));
 }

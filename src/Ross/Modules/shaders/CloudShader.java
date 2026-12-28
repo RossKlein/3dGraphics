@@ -9,8 +9,12 @@ public final class CloudShader extends Shader {
     /** Texels along a side of the blocks that {@link #lightest} takes together. */
     public static final int BLOCK = 8;
 
+    /** Frames that it takes to draw the picture of {@link #mirrored} once. */
+    public static final int MIRROR_PARTS = 8;
+
     // Fixed by layout qualifiers in the GLSL.
     private static final int FIRST = 0, ZOOM_BEFORE = 1, MOVED = 2, ANY_BEFORE = 3;
+    private static final int PART = 1, ORIGIN = 2, MIRROR_MOVED = 3, SHARE = 4;
 
     private CloudShader(String file, ShaderDefines defines) { super("/shaders/clouds/" + file, defines); }
 
@@ -33,14 +37,35 @@ public final class CloudShader extends Shader {
     /** What is seen of the clouds in this frame, roughly. */
     public static CloudShader march() { return new CloudShader("march.glsl", ShaderDefines.NONE); }
 
+    /** A part of the small picture of the whole sky that water mirrors, see {@code common/cloudmirror.glsl}. */
+    public static CloudShader mirrored() {
+        return new CloudShader("march.glsl", new ShaderDefines().put("MIRRORED", 1).put("PARTS", MIRROR_PARTS));
+    }
+
     /** The same blended with the frames before. */
     public static CloudShader blend() { return new CloudShader("blend.glsl", ShaderDefines.NONE); }
 
     /** Lays it over the world. */
     public static CloudShader show() { return new CloudShader(); }
 
-    /** For {@link #shade} the first row, for {@link #march} the number of the frame. The shader has to be started, as for the others. */
+    /** For {@link #shade} the first row, for {@link #march} the number of the frame, for {@link #mirrored} that of the picture. The shader has to be started, as for the others. */
     public void setFirst(int first) { GL20.glUniform1i(FIRST, first); }
+
+    /** For {@link #mirrored}: which of the {@link #MIRROR_PARTS} is drawn. */
+    public void setPart(int part) { GL20.glUniform1i(PART, part); }
+
+    /**
+     * For {@link #mirrored}.
+     *
+     * @param x      metres in the air of the place that it is seen from, as is {@code z}
+     * @param movedX metres from the place that the last picture was seen from to there, as is {@code movedZ}
+     * @param share  of the new picture, 0 to 1; the rest is of the last
+     */
+    public void setMirror(float x, float z, float movedX, float movedZ, float share) {
+        GL20.glUniform2f(ORIGIN, x, z);
+        GL20.glUniform2f(MIRROR_MOVED, movedX, movedZ);
+        GL20.glUniform1f(SHARE, share);
+    }
 
     /** For {@link #blend}: there is nothing to blend with. */
     public void setNoneBefore() { GL20.glUniform1i(ANY_BEFORE, 0); }

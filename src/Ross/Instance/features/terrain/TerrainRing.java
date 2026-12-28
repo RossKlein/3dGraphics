@@ -320,6 +320,7 @@ final class TerrainRing {
             GL44.glClearTexSubImage(ground.swellTex(), 0, tx, tz, lod, x1 - x0, z1 - z0, 1, GL11.GL_RGB, GL11.GL_FLOAT, NO_SWELL);
         }
         GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, 0);
+        ground.changed(lod, x0, z0, x1, z1);
     }
 
     /** Notes which kind of ground a texel has now. */

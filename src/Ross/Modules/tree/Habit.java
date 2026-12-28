@@ -155,6 +155,13 @@ public enum Habit {
             g.bough = .42; g.dense = .85; g.stem = 12; g.tint = -.25; g.lianas = 2.2; g.vines = 90; g.climbing = 600; g.ferns = 4;
             return g;
         }
+    },
+    // Palms have no branches and so no Growth: PalmTree makes them.
+    COCONUT("Coconut palm") {
+        @Override Growth roll(Dice d) { throw new UnsupportedOperationException(title); }
+    },
+    CANE("Cane palm") {
+        @Override Growth roll(Dice d) { throw new UnsupportedOperationException(title); }
     };
 
     public final String title;

@@ -20,17 +20,25 @@ public class TerrainShader extends Shader {
     private static final String VERT = "/shaders/terrain/vertex.glsl";
     private static final String FRAG = "/shaders/terrain/fragment.glsl";
     private static final String DEPTH = "/shaders/common/depth.glsl";
+    private static final String PANORAMA = "/shaders/terrain/panorama.glsl";
 
     public TerrainShader() {
         this(FRAG);
     }
 
     private TerrainShader(String fragment) {
-        super(VERT, fragment, defines());
+        this(fragment, defines());
     }
 
-    /** As the ground is drawn, but its depth alone, for the shadow map. */
-    public static TerrainShader shadow() {
+    private TerrainShader(String fragment, ShaderDefines defines) {
+        super(VERT, fragment, defines);
+    }
+
+    /** The ground in the panorama that water mirrors. */
+    public static TerrainShader panorama() { return new TerrainShader(PANORAMA, defines().put("PANORAMA", 1)); }
+
+    /** As the ground is drawn, but its depth alone. */
+    public static TerrainShader depth() {
         return new TerrainShader(DEPTH);
     }
 

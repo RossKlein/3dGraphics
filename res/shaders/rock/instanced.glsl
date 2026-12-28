@@ -70,13 +70,15 @@ layout(location = 4) uniform ivec3 anchor;            // whole metres, a multipl
 
 // ---- Outputs ---------------------------------------------------------
 
+// All is drawn twice, first its depth alone: that has to come out the same.
+invariant gl_Position;
+
 out vec3  vRelPos;      // camera-relative, world axes
 out vec3  vNormal;
 // The rock's own space, turned so that its beds are level, and before any bending: the sheets are fixed in it.
 out vec3  vBedPos;      // metres
 out vec3  vBedNormal;
 out vec3  vWorld;       // metres from the anchor
-out float vDepth;
 
 out float vAbove;       // metres over the ground, very many where there is none to be had
 out float vMoved;       // 0 to 1: how far the surface has left the shape that its normals are of
@@ -281,7 +283,6 @@ void main() {
     vBedPos    = beds * local;
     vBedNormal = beds * meshNormal;
     vWorld   = cameraFromAnchor + rel;
-    vDepth   = length(viewPos.xyz);
 
     vAbove    = above;
     vMoved    = moved;

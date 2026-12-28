@@ -1,15 +1,12 @@
 #version 460 core
 #include "common/frame.glsl"
-#include "common/atmosphere.glsl"
-#include "common/light.glsl"
-#include "common/shadow.glsl"
 #ifdef FADING
 #include "common/dither.glsl"
 flat in vec2 vShare;  // from and to which threshold of the dither this version of the tree has the pixels
 #endif
 
 // Defines supplied by TreeShader: BARK_METRES that a texture covers, BARK_SLOPE that a full channel of it stands for,
-// FADING for trees that are only partly there.
+// FADING for trees that are only partly there, PANORAMA for what water mirrors.
 
 const float SEAM = 0.14;                          // where two ends of the bark meet, the band within which both show
 const vec3  MOSS = vec3(0.27, 0.33, 0.14);
@@ -29,13 +26,15 @@ flat in int vBark;                           // that of this tree
 layout(location = 2) uniform vec3  plain;
 layout(location = 3) uniform float moss;     // how much of it there is
 
-out vec4 outColor;
+#include "common/surface.glsl"
+#ifdef PANORAMA
+#include "panorama/write.glsl"
+#endif
 
 void main() {
     vec3 n      = normalize(vNormal);
     vec3 dpdx   = dFdx(vRelPos), dpdy = dFdy(vRelPos);
     vec3 facet  = normalize(cross(dpdx, dpdy));
-    sunReach    = sunShadow(vRelPos, dot(facet, vRelPos) > 0.0 ? -facet : facet);
 
     int layer = covering;
 #ifdef COPIES
@@ -81,7 +80,5 @@ void main() {
     if (!ditheredIn(vShare, gl_FragCoord.xy)) discard;
 #endif
 
-    vec3  lit  = sunAndSky(n, 1.0) * colour * mix(0.30, 1.0, vMore.z);
-    float haze = hazeOver(length(vRelPos));
-    outColor = vec4(mix(lit, horizonColor(uTimeOfDay, vRelPos), clamp(haze, 0.0, 1.0)), hideableLight(haze));
+    writeSurface(Surface(colour * mix(0.30, 1.0, vMore.z), n, dot(facet, vRelPos) > 0.0 ? -facet : facet, AS_PLAIN, 0.0, 1.0));
 }

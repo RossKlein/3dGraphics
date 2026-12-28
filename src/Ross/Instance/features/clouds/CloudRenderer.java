@@ -22,12 +22,21 @@ import static org.lwjgl.opengl.GL45.*;
  *
  * <p>They shade the land around by a map of how much sun gets through them. As that drifts along with them, a few rows of
  * it a frame keep it up to date. A small copy comes back to the processor some frames later, for {@link #dark}.
+ *
+ * <p>Water mirrors them from a small picture of the whole sky, seen from the sea below the camera, see
+ * {@code common/cloudmirror.glsl}. There are two: one is shown while the next is drawn, over a few frames.
  */
 public final class CloudRenderer implements RenderFeature, SunShade {
 
     // As res/shaders/common/cloudshade.glsl has them.
     private static final float BASE = 1500, PERIOD = 25600, LOWEST_SUN = .15f, DARK = .18f;
     private static final int   SHADE_UNIT = 10;
+    // As res/shaders/common/cloudmirror.glsl has them.
+    private static final int   MIRROR_UNIT = 18, MIRROR_BLOCK = 5, MIRROR_LEVELS = 6;
+
+    /** Texels along a side of the picture that water mirrors, how much of it is new each time, and metres to jump after which all is. */
+    private static final int   MIRROR = 512;
+    private static final float MIRROR_NEW = .20f, MIRROR_JUMP = 1000;
 
     private static final int SHAPE = 128, DETAIL = 64, GROUP = 8;
     /** Texels of the map of shade along a side, and rows of it that are drawn in a frame: many while the light changes. */
@@ -42,7 +51,7 @@ public final class CloudRenderer implements RenderFeature, SunShade {
     private final byte[] lit = new byte[BLOCKS * BLOCKS];    // the most sun in each block
 
     private GpuScope       gpu;
-    private CloudShader    shade, lightest, march, blend, show;
+    private CloudShader    shade, lightest, march, blend, show, mirrored;
     private FullscreenQuad quad;
     private int  shape, detail, weather;     // textures; weather is 0 until uploaded
     private int  shades, small, readback;
@@ -52,6 +61,10 @@ public final class CloudRenderer implements RenderFeature, SunShade {
     private Air  drawnFor;                   // the weather that the others are drawn for, as is drawnSun
     private Vec3f drawnSun;
     private float drawnX, drawnZ;            // its middle then
+
+    private final int[] mirrors = new int[2];
+    private int   mirrorBlock, mirrorsDrawn, mirrorPart;    // the picture that is shown is the one drawn last
+    private float mirrorX, mirrorZ, nextX, nextZ;           // metres in the air where it is seen from, and the same of the next
 
     private int   width, height, rough, away, frames;
     private final int[] blends = new int[2];
@@ -70,6 +83,7 @@ public final class CloudRenderer implements RenderFeature, SunShade {
         march    = gpu.own(CloudShader.march(), CloudShader::exit);
         blend    = gpu.own(CloudShader.blend(), CloudShader::exit);
         show     = gpu.own(CloudShader.show(), CloudShader::exit);
+        mirrored = gpu.own(CloudShader.mirrored(), CloudShader::exit);
         quad     = gpu.own(new FullscreenQuad(), FullscreenQuad::dispose);
         shape    = noise(CloudShader.shape(), SHAPE);
         detail   = noise(CloudShader.detail(), DETAIL);
@@ -77,6 +91,19 @@ public final class CloudRenderer implements RenderFeature, SunShade {
         small    = gpu.own(texture(GL_R8, BLOCKS, BLOCKS, GL_NEAREST, GL_REPEAT), id -> glDeleteTextures(id));
         readback = gpu.own(glCreateBuffers(), id -> glDeleteBuffers(id));
         glNamedBufferStorage(readback, lit.length, GL_MAP_READ_BIT);
+        for (int i = 0; i < mirrors.length; i++) {
+            mirrors[i] = gpu.own(glCreateTextures(GL_TEXTURE_2D), id -> glDeleteTextures(id));
+            glTextureStorage2D(mirrors[i], MIRROR_LEVELS, GL_RGBA16F, MIRROR, MIRROR);
+            glTextureParameteri(mirrors[i], GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            glTextureParameteri(mirrors[i], GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTextureParameteri(mirrors[i], GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTextureParameteri(mirrors[i], GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            // no cloud and all of the sky, until there is one
+            glClearTexImage(mirrors[i], 0, GL_RGBA, GL_FLOAT, new float[] {0, 0, 0, 1});
+            glGenerateTextureMipmap(mirrors[i]);
+        }
+        mirrorBlock = gpu.own(glCreateBuffers(), id -> glDeleteBuffers(id));
+        glNamedBufferStorage(mirrorBlock, new float[4], GL_DYNAMIC_STORAGE_BIT);
         // The pictures are replaced when the window changes its size, and the fence with every copy.
         gpu.own(this, CloudRenderer::disposePictures);
         gpu.own(this, CloudRenderer::disposeFence);
@@ -129,6 +156,8 @@ public final class CloudRenderer implements RenderFeature, SunShade {
 
     @Override
     public void prepare(RenderFrame frame) {
+        glBindBufferBase(GL_UNIFORM_BUFFER, MIRROR_BLOCK, mirrorBlock);
+        glBindTextureUnit(MIRROR_UNIT, mirrors[mirrorsDrawn & 1]);
         if (weather == 0) return;
         FrameSnapshot view = frame.view();
         Air   air = view.air();
@@ -164,6 +193,7 @@ public final class CloudRenderer implements RenderFeature, SunShade {
         if (row == 0) send();
         shade.stopShader();
         glBindTextureUnit(SHADE_UNIT, shades);
+        drawMirror();
     }
 
     private static boolean differs(float a, float b) { return Math.abs(a - b) > CHANGED; }
@@ -217,6 +247,39 @@ public final class CloudRenderer implements RenderFeature, SunShade {
             }
         }
         return true;
+    }
+
+    // ---- What water mirrors ------------------------------------------------
+
+    /** Draws the next part of the next picture, or all of it if the one that is shown is of somewhere else, and shows it once it is done. */
+    private void drawMirror() {
+        boolean first = mirrorsDrawn == 0 || Math.abs(originX - mirrorX) > MIRROR_JUMP || Math.abs(originZ - mirrorZ) > MIRROR_JUMP;
+        if (first) mirrorPart = 0;
+        if (mirrorPart == 0) {
+            nextX = originX;
+            nextZ = originZ;
+        }
+        bindFields();
+        mirrored.startShader();
+        mirrored.setFirst(mirrorsDrawn % 64);
+        mirrored.setMirror(nextX, nextZ, nextX - mirrorX, nextZ - mirrorZ, first ? 1 : MIRROR_NEW);
+        int next = mirrors[~mirrorsDrawn & 1];
+        glBindImageTexture(0, next, 0, false, 0, GL_WRITE_ONLY, GL_RGBA16F);
+        for (int parts = first ? CloudShader.MIRROR_PARTS : 1; parts > 0; parts--) {
+            mirrored.setPart(mirrorPart++);
+            glDispatchCompute(MIRROR / GROUP, MIRROR / GROUP / CloudShader.MIRROR_PARTS, 1);
+        }
+        mirrored.stopShader();
+        if (mirrorPart == CloudShader.MIRROR_PARTS) {
+            glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT | GL_FRAMEBUFFER_BARRIER_BIT);
+            glGenerateTextureMipmap(next);
+            glBindTextureUnit(MIRROR_UNIT, next);
+            mirrorX    = nextX;
+            mirrorZ    = nextZ;
+            mirrorPart = 0;
+            mirrorsDrawn++;
+        }
+        glNamedBufferSubData(mirrorBlock, 0, new float[] {originX - mirrorX, originZ - mirrorZ});
     }
 
     // ---- The clouds --------------------------------------------------------

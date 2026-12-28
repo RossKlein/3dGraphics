@@ -83,6 +83,23 @@ chop and foam goes right into what breaks (`OPEN_SEA_LEFT_ROUGH`, `OPEN_SEA_EXTR
 - **Cost:** 0.2 to 0.5 ms at 960 x 540.
 - **Not yet:** foam and swirls behind rocks, for which the current has to go round them; waterfalls.
 
+## What water mirrors
+
+- **Clouds, in the sea, rivers and lakes** (`common/cloudmirror.glsl`): a picture of 512 x 512 of the whole sky, seen from the sea below the camera. So it has the
+  undersides of clouds also from above them, and does not change as one looks elsewhere. `clouds/march.glsl` draws it with `MIRRORED`, an eighth in each frame, and
+  `CloudRenderer` shows the last whole one. Each pixel of water looks up where its own ray meets the clouds (`MIRROR_CLOUDS_AT`). Waves too small to see blur it.
+- **Land, rocks, reeds and trees, in rivers and lakes** (`common/mirrored.glsl`, "screen space reflections"): after the light and before the water the picture is copied at half its
+  size (`Framebuffer.copySmaller`), only if a river is in view. Each pixel goes along its mirrored ray through the depth in 28 steps. TAA smooths the noise of that.
+- **What is not in the picture** (trees above its top as soon as one looks down a little, things beside it, undersides) comes from the **panorama** (`Panorama`, `common/panorama.glsl`):
+  trees and ground seen from 1.5 m above the water nearest to the camera, in all directions but down, as a cube map with distances. The trees are those that are loaded, in the simpler
+  versions, out to 400 m (`ForestRenderer.listPanorama`), lit as they are drawn. It is kept: a new one is drawn, a side to a frame, only when the camera has come to water 8 m further on
+  or after 6 seconds, and takes over in 0.6. There is one only within 45 to 60 m of water, as from further off trees and their mirror images are on the screen together.
+  Each pixel goes along its ray in 16 steps through the distances, so it holds for all water within 50 to 80 m. **Rocks, reeds and grass are not in it.**
+- **Where neither knows** the river has the sky and clouds, in the shade mixed with a leaf green.
+- **Tried before:** a map of crowns from above that every pixel marched through. It had no trunks and crowns were blobs.
+- **The sea mirrors no land yet.** Towards it a river mirrors ever less.
+- **Cost**, 2560 x 1440, RTX 3080 Laptop: the picture of clouds 0.2 ms; rays and copy 1.3 ms with water on half of the picture, 2.1 ms on all of it, both in a made-up scene.
+
 ## Springs
 
 Every river and stream begins in a small round pool in a ring of cliff, where water wells up from below (`Waters.Builder.spring`).

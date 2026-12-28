@@ -44,7 +44,7 @@ public final class RockRenderer extends ScatterRenderer<RockTile> {
     private final float[] metres;
     private final int[]   beds;
 
-    private RockShader shader, dissolving;
+    private RockShader shader, dissolving, partlyDepth;
     private RockShader depth, dissolvingDepth;
     private BlockPool  lies;
 
@@ -79,6 +79,7 @@ public final class RockRenderer extends ScatterRenderer<RockTile> {
         ground.use(character.stones());
         shader          = gpu.own(RockShader.instanced(), RockShader::exit);
         dissolving      = gpu.own(RockShader.dissolving(), RockShader::exit);
+        partlyDepth     = gpu.own(RockShader.dissolvingDepth(), RockShader::exit);
         depth           = gpu.own(RockShader.shadow(), RockShader::exit);
         dissolvingDepth = gpu.own(RockShader.dissolvingShadow(), RockShader::exit);
         lies            = gpu.own(new BlockPool(PlateLie.WORDS, INITIAL_PLATES), BlockPool::dispose);
@@ -110,6 +111,8 @@ public final class RockRenderer extends ScatterRenderer<RockTile> {
 
     @Override
     protected float slack(RockTile tile, int i) { return RockPacking.dropped(tile.look()[i * RockTile.LOOK + 5]); }
+
+    @Override protected int most() { return 600_000; }
 
     /** Plates are of the largest size only. */
     @Override
@@ -147,9 +150,14 @@ public final class RockRenderer extends ScatterRenderer<RockTile> {
     @Override protected void unbind() { ground.unbind(); }
 
     @Override
-    protected void draw(MeshPool pool, boolean casting, boolean partly, long offset, int commands) {
-        RockShader program = casting ? partly ? dissolvingDepth : depth
-                                     : partly ? dissolving      : shader;
+    protected void draw(MeshPool pool, Pass pass, long offset, int commands) {
+        RockShader program = switch (pass) {
+            case WHOLE         -> shader;
+            case PARTLY        -> dissolving;
+            case PARTLY_DEPTH  -> partlyDepth;
+            case WHOLE_DEPTH   -> depth;
+            case PARTLY_SHADOW -> dissolvingDepth;
+        };
         int anchorX = (int) (Math.floor(cameraX() / ANCHOR_STEP) * ANCHOR_STEP);
         int anchorZ = (int) (Math.floor(cameraZ() / ANCHOR_STEP) * ANCHOR_STEP);
         program.startShader();

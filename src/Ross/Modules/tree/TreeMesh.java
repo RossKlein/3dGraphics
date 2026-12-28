@@ -26,6 +26,16 @@ public final class TreeMesh {
     private float[] vertices = new float[FLOATS * 1024];
     private int[]   indices  = new int[4096];
     private int     vertexCount, indexCount;
+    private boolean stiff;
+
+    /** Metres from the trunk that one more would stand for in the number of a picture, see {@link #stiffen}. */
+    static final double REACH = 64;
+
+    /**
+     * For a tree whose trunk leans. Otherwise what is far from the middle of a tree counts as a branch, and such a trunk snakes in the wind. Wood of this kind
+     * only sways as the whole tree does; and leaves by how far they are from the trunk, which is added to the number of their picture: metres / {@link #REACH}, below 0.5.
+     */
+    void stiffen() { stiff = true; }
 
     /** @return its number */
     int vertex(V at, V normal, double u, double v, double a, double b, double c) {
@@ -104,7 +114,7 @@ public final class TreeMesh {
         ByteBuffer out = buffer(vertexCount * STRIDE);
         for (int i = 0; i < vertexCount * FLOATS; i += FLOATS) {
             for (int k = 0; k < 3; k++) out.putFloat(vertices[i + k]);
-            out.putInt(snorm10(vertices[i + 3]) | snorm10(vertices[i + 4]) << 10 | snorm10(vertices[i + 5]) << 20);
+            out.putInt(snorm10(vertices[i + 3]) | snorm10(vertices[i + 4]) << 10 | snorm10(vertices[i + 5]) << 20 | (stiff ? 1 << 30 : 0));
             for (int k = 6; k < FLOATS; k++) out.putFloat(vertices[i + k]);
         }
         return out.flip();
