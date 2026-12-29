@@ -1,6 +1,5 @@
 package Ross.Modules.view;
 
-import Ross.Modules.input.InputState;
 import Ross.Modules.math.Quaternion;
 import Ross.Modules.math.Vec3f;
 
@@ -13,14 +12,16 @@ final class MouseLook {
     private MouseLook() { }
 
     /**
+     * @param mouseX      pixels moved to the right
+     * @param mouseY      pixels moved down
      * @param sensitivity degrees turned per pixel of mouse movement
-     * @return {@code rotation} turned by this tick's mouse movement
+     * @return {@code rotation} turned by the mouse movement
      */
-    static Quaternion turn(Quaternion rotation, InputState input, float sensitivity) {
-        Quaternion pitch = rotation.rotation(1, 0, 0, -sensitivity * input.mouseY());
+    static Quaternion turn(Quaternion rotation, float mouseX, float mouseY, float sensitivity) {
+        Quaternion pitch = rotation.rotation(1, 0, 0, -sensitivity * mouseY);
         // Upside down, the yaw axis is flipped so the mouse still turns the way it moves on screen.
         float yawAxis = rotation.rotate(rotation, UP).y < 0 ? -1 : 1;
-        Quaternion yaw = rotation.rotation(0, yawAxis, 0, -sensitivity * input.mouseX());
+        Quaternion yaw = rotation.rotation(0, yawAxis, 0, -sensitivity * mouseX);
 
         // Pitch about the camera's own axis, yaw about the world's.
         Quaternion turned = rotation.mult(rotation, pitch);

@@ -29,7 +29,8 @@ public final class RoughPass implements RegionPass {
                 int i = work.index(x * EVERY, z * EVERY);
                 if (!work.land[i]) continue;
                 double wx = work.worldX(x * EVERY), wz = work.worldZ(z * EVERY), shore = work.shore[i];
-                double height = rules.roughHeight(wx, wz, shore, rules.mountain(wx, wz, shore), work.cliff[i]);
+                double height = rules.roughHeight(wx, wz, shore, rules.mountain(wx, wz, shore), work.cliff[i])
+                        + work.backed[i] * rules.tableland(wx, wz, shore);
                 heights[z * size + x] = (int) Math.min(HIGHEST, Math.round(height));
                 land[z * size + x] = PARTS;
             }

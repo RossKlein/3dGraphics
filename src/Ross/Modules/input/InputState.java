@@ -9,13 +9,22 @@ package Ross.Modules.input;
 public final class InputState {
 
     private final boolean[] keys;
-    private final float mouseX, mouseY, scroll;
+    private final MouseTravel from, to;
+    private final float scroll;
 
     /** @param keys by GLFW key code; not copied, so the caller must not change it afterwards */
     public InputState(boolean[] keys, float mouseX, float mouseY, float scroll) {
+        this(keys, MouseTravel.NONE, new MouseTravel(mouseX, mouseY), scroll);
+    }
+
+    /**
+     * @param from the mouse at the previous tick
+     * @param to   the mouse at this one
+     */
+    InputState(boolean[] keys, MouseTravel from, MouseTravel to, float scroll) {
         this.keys   = keys;
-        this.mouseX = mouseX;
-        this.mouseY = mouseY;
+        this.from   = from;
+        this.to     = to;
         this.scroll = scroll;
     }
 
@@ -24,16 +33,19 @@ public final class InputState {
     }
 
     /** Pixels moved to the right. */
-    public float mouseX() { return mouseX; }
+    public float mouseX() { return to.rightSince(from); }
 
     /** Pixels moved down. */
-    public float mouseY() { return mouseY; }
+    public float mouseY() { return to.downSince(from); }
+
+    /** The mouse as this tick knows it. What it moves after that is for the next tick. */
+    public MouseTravel mouse() { return to; }
 
     /** Wheel steps, positive away from the user. */
     public float scroll() { return scroll; }
 
     /** The same keys with no mouse or wheel movement. */
     public InputState withoutMotion() {
-        return new InputState(keys, 0f, 0f, 0f);
+        return new InputState(keys, to, to, 0f);
     }
 }

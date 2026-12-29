@@ -56,7 +56,7 @@ rule may also lay by cells of its own.
 
 | Rule | Puts |
 |---|---|
-| `SteepRule` | walls of upright rock on steep coasts, a `Formation` to each stretch of cliff; on mountains only in a `Crag` |
+| `SteepRule` | walls of upright rock on steep coasts, a `Formation` to each stretch of cliff, none on the treads of a stepped one; on mountains only in a `Crag`. A rock that would stand up out of the hill behind it is let down into it |
 | `FlatTopRule` | broad slabs with level tops let into coastal cliffs: the hill runs out onto them and their fronts jut out |
 | `MountainRule` | all rock of mountains |
 | `RimRule` | broken rims and outcrops set back behind them, nothing huge |
@@ -78,7 +78,7 @@ On mountains:
   the above: the same formations and flat tops, with fewer large rocks between the huge ones.
 
 **Let down undersides** (`Dropped`). Patches of the sea cliffs are calmer than the rest: the undersides of huge and large rocks
-there sink by up to 6 and 3 m onto what is below, which closes the gaps. In crags all of them do, by 1.8 times as much. Tops and
+there sink by up to 6 and 3 m onto what is below, which closes the gaps. In crags and on sheer and stepped cliffs all of them do, by 1.8 times as much. Tops and
 fronts stay where they are. The placement only says by how many metres; the vertex shader moves them.
 
 `Laying` is what the rules share: picking a kind (style changes over stretches of hundreds of metres), turning, seating and soil.
@@ -164,7 +164,8 @@ In the Java code:
 | `COLUMN`, `COURSE` | `MountainRule` | spacing of plates: smaller is denser and costs more |
 | `SMALLEST_PLATE`, `LARGEST_PLATE` | `MountainRule` | scale of a plate |
 | `PATCH`, `FROM`, `FULL` | `Dropped` | size and share of the calm patches of sea cliffs |
-| `HUGE`, `LARGE`, `CRAG` | `Dropped` | metres that undersides are let down, and the factor in crags |
+| `HUGE`, `LARGE`, `CRAG` | `Dropped` | metres that undersides are let down, and the factor in crags and on sheer and stepped cliffs |
+| `ABOVE_HILL` | `SteepRule` | how far a rock of a coast may stand above the hill behind it, in half heights of the rock |
 | `SIZE`, `FROM` | `Crag` | size and share of the crags; a higher `FROM` makes them fewer and smaller |
 | `BEFORE_PLATES`, `CRAG_LARGE` | `SteepRule` | how far crags stand out, and how many of the smaller rocks they have |
 | `SOIL_FROM`, `SOIL_WHOLE` | `PlateLie` | 44, 56 degrees: on soil, gentler than the first a plate is out of sight, from the second it stands out fully |

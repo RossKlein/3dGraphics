@@ -80,6 +80,7 @@ public class JobModule {
         renderer.setToneMapped(chosen.toneMapped());
         renderer.setColourCorrected(chosen.colourCorrected());
         renderer.setAmbientOcclusion(chosen.ambientOcclusion());
+        renderer.setLightShafts(chosen.lightShafts());
 
         // Returns once the world can be drawn, so the first frame has something to show.
         scenes.start(aspect());
@@ -111,6 +112,7 @@ public class JobModule {
         renderer.setToneMapped(wanted.toneMapped());
         renderer.setColourCorrected(wanted.colourCorrected());
         renderer.setAmbientOcclusion(wanted.ambientOcclusion());
+        renderer.setLightShafts(wanted.lightShafts());
     }
 
     /** Turns the sun's shadows off, or on again. GL thread only. */
@@ -146,7 +148,8 @@ public class JobModule {
             // Before drawn() is read, so that a world freed here cannot be the one drawn.
             scenes.freeRetired();
             SceneManager.Drawn drawn = scenes.drawn();
-            renderer.draw(drawn.view(), drawn.scene().renderers(), drawn.scene().postPasses(), deltaTime);
+            // The mouse is read after drawn(), so it is never behind the tick.
+            renderer.draw(drawn.view(inputHandler.mouse()), drawn.scene().renderers(), drawn.scene().postPasses(), deltaTime);
         }
     }
 

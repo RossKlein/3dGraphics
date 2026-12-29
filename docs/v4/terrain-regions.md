@@ -121,7 +121,7 @@ with rounded crests. [Rocks](rocks.md) placed on it make the cliffs, the rubble 
 **Mountains** (`MountainLayer`, `MountainFacets`). A smooth mass of ridges, spurs, gullies and summits is read only at the
 scattered corners of a lattice 120 m apart, and is flat between them. Corners move uphill, so crests become edges, and are held
 to a greatest steepness. A second lattice, 46 m apart, breaks up the steep faces. A spline rounds the edges where the points are
-close enough to show it. No mountain stands within 450 m of the coast. Rock is bare from about 34 to 39 degrees of face slope,
+close enough to show it. No mountain stands within 450 m of the coast, only its tableland, see the tall cliffs below. Rock is bare from about 34 to 39 degrees of face slope,
 and on gentler slopes high up. Where the ground within some 25 m is gentle on the whole, neither height counts nor those angles:
 soil reaches 11 degrees steeper (`SPREAD`, `GENTLE_ALL`, `GENTLE_NONE`), so grass spreads from level tops over their shoulders while
 walls stay bare.
@@ -135,7 +135,11 @@ points are.
 distance behind the foot of the cliff. In front of it nothing is raised; behind it rises an S-shaped bank with a rounded
 foot and rim.
 - The line runs at the water for sea cliffs, at the back of the beach for beach cliffs, and curves from one to the other.
-- Four characters change gradually along the coast: sheer, ribbed, stepped with two ledges, craggy slope.
+- Four characters change along the coast, each quite soon into the next: sheer, ribbed, stepped, craggy slope. The two treads of a stepped cliff
+  are 13 to 36 m wide on a high one, each of its own width, and things grow on them.
+- **Tall cliffs** are a fifth. No mountain itself stands within 450 m of the coast, but where one would reach it, it is cut down there to a flat
+  tableland of some 125 m (`LandRules.tableland`), which ends in a sheer wall behind a beach of 4 to 40 m. Only coasts with 600 m of land behind
+  them have it (`Region.backed`, by the way over land), so small islands do not.
 - Height goes up to 78 m, less on craggy slopes and where the cliff runs out. Headlands, buttresses, ribs and gullies
   shape the line, and the top stands higher or lower from block to block.
 - The shore distance and cliff strength are splines over the cells, or every cell border would fold the bank.

@@ -33,6 +33,9 @@ public final class MistRenderer implements RenderFeature {
 
     @Override public RenderStage stage() { return RenderStage.TRANSPARENT; }
 
+    /** The texture that says how much lies where, see {@code mist/at.glsl}. It is there from {@link #init} on and of this frame once this has drawn. */
+    int map() { return mist; }
+
     @Override
     public void init(GpuScope gpu) {
         map  = gpu.own(MistShader.map(), MistShader::exit);
@@ -57,6 +60,7 @@ public final class MistRenderer implements RenderFeature {
         glBindTextureUnit(DEPTH_UNIT, frame.depthTexture());
         glBindTextureUnit(MIST_UNIT, mist);
         lay.startShader();
+        lay.loadSunward(!frame.shafts());
         quad.draw();
         lay.stopShader();
         glBindTextureUnit(DEPTH_UNIT, 0);

@@ -32,7 +32,7 @@ public final class TreeShader extends Shader {
     }
 
     // For each: whether it draws many copies at once, whose records are bound as the storage block at 0 and say what
-    // loadOrigin, loadShare and loadCrown say otherwise. Copies on the screen are those that Hiding has picked.
+    // loadOrigin, loadShare and loadCrown say otherwise. Copies on the screen and in shadows are those that Hiding has picked.
 
     public static TreeShader wood(boolean copies) { return new TreeShader(BARK, picked(bark(copies), copies)); }
 
@@ -69,7 +69,7 @@ public final class TreeShader extends Shader {
     }
 
     /** As {@link #wood}, but depth alone, for the shadow map. */
-    public static TreeShader woodShadow(boolean copies) { return new TreeShader(DEPTH, defines(copies)); }
+    public static TreeShader woodShadow(boolean copies) { return new TreeShader(DEPTH, picked(defines(copies), copies)); }
 
     /**
      * As {@link #leaves}, but depth alone. It needs the pictures all the same.
@@ -77,7 +77,7 @@ public final class TreeShader extends Shader {
      * @param spotted whether some sun gets through, in spots
      */
     public static TreeShader leavesShadow(boolean copies, boolean spotted) {
-        ShaderDefines defines = defines(copies).put("LEAVES", 1).put("DEPTH", 1);
+        ShaderDefines defines = picked(defines(copies), copies).put("LEAVES", 1).put("DEPTH", 1);
         return new TreeShader(LEAF, spotted ? defines.put("SPOTS", 1).put("SPOTS_METRES", (float) SPOTS_METRES) : defines);
     }
 

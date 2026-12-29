@@ -13,8 +13,8 @@ public final class MistShader extends Shader {
     /** The ring of the ground whose points the map has: they are 16 m apart. */
     private static final int RING = 4;
 
-    /** Fixed by a layout qualifier in the GLSL. */
-    private static final int MISTY = 0;
+    // Fixed by layout qualifiers in the GLSL.
+    private static final int MISTY = 0, SUNWARD = 0;
 
     private MistShader(ShaderDefines defines) { super("/shaders/mist/map.glsl", defines); }
 
@@ -35,7 +35,10 @@ public final class MistShader extends Shader {
     /** Lays it over the world. */
     public static MistShader lay() { return new MistShader(); }
 
-    private static ShaderDefines defines() {
+    /** Whether it is brighter towards the sun. Only for {@link #lay}, which must be started. */
+    public void loadSunward(boolean on) { GL20.glUniform1f(SUNWARD, on ? 1 : 0); }
+
+    static ShaderDefines defines() {
         return new ShaderDefines().put("RING_VERTS", World.RING_VERTS).put("LOD_COUNT", World.LOD_COUNT).put("RING", RING);
     }
 

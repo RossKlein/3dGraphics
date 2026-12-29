@@ -2,6 +2,7 @@ package Ross.Modules.view;
 
 import Ross.Modules.config.SceneConfig;
 import Ross.Modules.math.Mat4f;
+import Ross.Modules.math.Quaternion;
 import Ross.Modules.math.Vec3f;
 import Ross.Modules.weather.Air;
 import Ross.Modules.math.Vec4f;
@@ -9,13 +10,15 @@ import Ross.Modules.math.Vec4f;
 /**
  * Everything about one rendered frame that more than one feature needs.  It is
  * captured once per update tick, so every feature draws the same moment even
- * while the update thread moves the camera or the clock.
+ * while the update thread moves the camera or the clock.  A frame may turn it
+ * by newer mouse movement before it draws, see {@link WorldView#look}.
  *
  * <p>Shaders see the same values through the uniform block {@code FrameData} in
  * {@code res/shaders/common/frame.glsl}.
  *
  * @param view         rotation only: positions are relative to the camera
  * @param cameraPos    true world position of the camera
+ * @param rotation     of the camera, from camera space to world space
  * @param timeOfDay    0 = midnight, 0.25 = dawn, 0.5 = noon, 0.75 = dusk
  * @param sunDir       world-space direction toward the sun
  * @param sunIntensity 0 when the sun is below the horizon or behind the camera, 1 at its highest
@@ -33,6 +36,7 @@ public record FrameSnapshot(
         Mat4f view,
         Mat4f projection,
         Vec3f cameraPos,
+        Quaternion rotation,
         float timeOfDay,
         Vec3f sunDir,
         float sunIntensity,
@@ -78,9 +82,30 @@ public record FrameSnapshot(
         }
 
         Haze haze = Haze.from(camera.position().y, config);
-        return new FrameSnapshot(view, projection, camera.position(), timeOfDay, sunDir, sunIntensity, sunColor,
+        return new FrameSnapshot(view, projection, camera.position(), camera.rotation(), timeOfDay, sunDir, sunIntensity, sunColor,
                 haze.start(), sunScreenX, sunScreenY, haze.density(), haze.bend(), aspect, camera.fov(), air);
     }
+
+    /** The same moment seen by another camera. */
+    FrameSnapshot from(Camera camera, SceneConfig config) {
+        return of(camera, timeOfDay, config, aspect, air);
+    }
+
+    /** Which way the camera looks, in radians clockwise from north, which is towards -z. */
+    public double heading() {
+        // Where the world's north and east come out in the camera's space says it.
+        float east  = -view.matrixVecMult(view, new Vec4f(1, 0, 0, 0)).z;
+        float south = -view.matrixVecMult(view, new Vec4f(0, 0, 1, 0)).z;
+        return Math.atan2(east, -south);
+    }
+
+    /** How far up the camera looks, in radians: 0 level, a quarter turn straight up, below 0 down. */
+    public double pitch() {
+        float up = -view.matrixVecMult(view, new Vec4f(0, 1, 0, 0)).z;
+        return Math.asin(Math.max(-1, Math.min(1, up)));
+    }
+
+    Camera camera() { return new Camera(cameraPos, rotation, fov); }
 
     /** GLSL-compatible smoothstep. */
     private static float smoothstep(float edge0, float edge1, float x) {

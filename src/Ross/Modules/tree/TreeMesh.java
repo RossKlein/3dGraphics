@@ -2,7 +2,9 @@ package Ross.Modules.tree;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Random;
 
 /**
@@ -27,6 +29,8 @@ public final class TreeMesh {
     private int[]   indices  = new int[4096];
     private int     vertexCount, indexCount;
     private boolean stiff;
+    /** Where the pieces begin that {@link #strew} has put in another order, and then the end; null before. */
+    private int[]   pieces;
 
     /** Metres from the trunk that one more would stand for in the number of a picture, see {@link #stiffen}. */
     static final double REACH = 64;
@@ -92,15 +96,101 @@ public final class TreeMesh {
             order[other] = kept;
         }
         int[] strewn = new int[indices.length], ends = new int[shares.length];
-        int   count  = 0;
+        int   count  = 0, done = 0;
+        this.pieces = new int[pieces + 1];
         for (int piece : order) {
             int length = starts[piece + 1] - starts[piece];
             System.arraycopy(indices, starts[piece], strewn, count, length);
             count += length;
+            this.pieces[++done] = count;
             for (int k = 0; k < shares.length; k++) if (ends[k] == 0 && count >= shares[k] * indexCount) ends[k] = count;
         }
         indices = strewn;
         return ends;
+    }
+
+    /**
+     * Some of the triangles, which are close together.
+     *
+     * @param first its first index
+     * @param ends  for each share that {@link #strew} was asked for, how many indices from there on belong to it; just one if it was not
+     * @param box   round it, metres: the lowest and then the highest x, y and z
+     */
+    public record Part(int first, int[] ends, float[] box) { }
+
+    /** Triangles that stay together where nothing else says which do. */
+    private static final int RUN = 16;
+
+    /**
+     * Puts the triangles in parts that are close together each, so that a part can be left out when it is hidden.
+     *
+     * @param most triangles in one
+     * @param ends what {@link #strew} gave, or null. Of each part the pieces keep their order
+     */
+    public List<Part> part(int most, int[] ends) {
+        int[] starts = pieces;
+        if (starts == null) {
+            int runs = (indexCount + 3 * RUN - 1) / (3 * RUN);
+            starts = new int[runs + 1];
+            for (int i = 0; i <= runs; i++) starts[i] = Math.min(indexCount, i * 3 * RUN);
+        }
+        int     count  = starts.length - 1;
+        float[] middle = new float[3 * count];
+        for (int i = 0; i < count; i++) {
+            for (int k = starts[i]; k < starts[i + 1]; k++) for (int axis = 0; axis < 3; axis++) middle[3 * i + axis] += at(indices[k], axis);
+            for (int axis = 0; axis < 3; axis++) middle[3 * i + axis] /= starts[i + 1] - starts[i];
+        }
+        int[] order = new int[count];
+        for (int i = 0; i < count; i++) order[i] = i;
+        List<Part> out    = new ArrayList<>();
+        int[]      sorted = new int[indices.length];
+        split(order, 0, count, 3 * most, starts, middle, ends, sorted, 0, out);
+        indices = sorted;
+        pieces  = null;
+        return out;
+    }
+
+    /** Halves some of the pieces along their longest side until few enough are together. Returns where the next index goes. */
+    private int split(int[] order, int from, int to, int most, int[] starts, float[] middle, int[] ends, int[] sorted, int at, List<Part> out) {
+        int     all = 0;
+        float[] low = {1e9f, 1e9f, 1e9f}, high = {-1e9f, -1e9f, -1e9f};
+        for (int n = from; n < to; n++) {
+            all += starts[order[n] + 1] - starts[order[n]];
+            for (int axis = 0; axis < 3; axis++) {
+                low[axis]  = Math.min(low[axis], middle[3 * order[n] + axis]);
+                high[axis] = Math.max(high[axis], middle[3 * order[n] + axis]);
+            }
+        }
+        if (all > most && to - from > 1) {
+            int axis = 0;
+            for (int k = 1; k < 3; k++) if (high[k] - low[k] > high[axis] - low[axis]) axis = k;
+            long[] keys = new long[to - from];
+            for (int n = from; n < to; n++) keys[n - from] = (long) ((middle[3 * order[n] + axis] - low[axis]) * 1024) << 32 | order[n];
+            Arrays.sort(keys);
+            for (int n = from; n < to; n++) order[n] = (int) keys[n - from];
+            int half = from + to >>> 1;
+            at = split(order, from, half, most, starts, middle, ends, sorted, at, out);
+            return split(order, half, to, most, starts, middle, ends, sorted, at, out);
+        }
+        Arrays.sort(order, from, to);
+        int     first = at;
+        int[]   own   = new int[ends == null ? 1 : ends.length];
+        float[] box   = {1e9f, 1e9f, 1e9f, -1e9f, -1e9f, -1e9f};
+        for (int n = from; n < to; n++) {
+            int start = starts[order[n]], length = starts[order[n] + 1] - start;
+            System.arraycopy(indices, start, sorted, at, length);
+            for (int k = start; k < start + length; k++) {
+                for (int axis = 0; axis < 3; axis++) {
+                    float x = at(indices[k], axis);
+                    box[axis]     = Math.min(box[axis], x);
+                    box[axis + 3] = Math.max(box[axis + 3], x);
+                }
+            }
+            at += length;
+            for (int k = 0; k < own.length; k++) if (ends == null || start < ends[k]) own[k] = at - first;
+        }
+        if (at > first) out.add(new Part(first, own, box));
+        return at;
     }
 
     /** Metres of a vertex along x, y or z, by the number of the axis. */

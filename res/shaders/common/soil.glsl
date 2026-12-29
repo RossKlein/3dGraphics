@@ -518,7 +518,7 @@ vec3 soilPebbles(SoilPlace at, float size, float share, vec3 first, vec3 second,
 
 // ---- Dead leaves --------------------------------------------------------
 
-// Metres from the camera of what is asked about: to be set before, as lushHere.
+// Metres along the ground from the camera to what is asked about: to be set before, as lushHere.
 float awayHere = 0.0;
 
 const float LITTER_LARGER = 4.0;                // times the size that the leaves are painted in

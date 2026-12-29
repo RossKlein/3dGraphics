@@ -1,7 +1,5 @@
 package Ross.Instance.features.minimap;
 
-import Ross.Modules.math.Mat4f;
-import Ross.Modules.math.Vec4f;
 import Ross.Modules.render.FullscreenQuad;
 import Ross.Modules.render.GpuScope;
 import Ross.Modules.render.RenderFeature;
@@ -88,12 +86,7 @@ final class MinimapRenderer implements RenderFeature {
         float centreX = small ? frame.width() - SMALL_MARGIN - half : frame.width() / 2f;
         float centreY = small ? SMALL_MARGIN + half : frame.height() / 2f;
 
-        // Where the world's north and east come out in the camera's space says which way it looks.
-        Mat4f  matrix  = view.view();
-        float  east    = -matrix.matrixVecMult(matrix, new Vec4f(1, 0, 0, 0)).z;
-        float  south   = -matrix.matrixVecMult(matrix, new Vec4f(0, 0, 1, 0)).z;
-        double heading = Math.atan2(east, -south);
-
+        double heading = view.heading();
         shader.startShader();
         shader.loadPlace(2 * centreX / frame.width() - 1, 2 * centreY / frame.height() - 1,
                 2 * half / frame.width(), 2 * half / frame.height(), half);

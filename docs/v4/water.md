@@ -90,15 +90,23 @@ chop and foam goes right into what breaks (`OPEN_SEA_LEFT_ROUGH`, `OPEN_SEA_EXTR
   `CloudRenderer` shows the last whole one. Each pixel of water looks up where its own ray meets the clouds (`MIRROR_CLOUDS_AT`). Waves too small to see blur it.
 - **Land, rocks, reeds and trees, in rivers and lakes** (`common/mirrored.glsl`, "screen space reflections"): after the light and before the water the picture is copied at half its
   size (`Framebuffer.copySmaller`), only if a river is in view. Each pixel goes along its mirrored ray through the depth in 28 steps. TAA smooths the noise of that.
-- **What is not in the picture** (trees above its top as soon as one looks down a little, things beside it, undersides) comes from the **panorama** (`Panorama`, `common/panorama.glsl`):
-  trees and ground seen from 1.5 m above the water nearest to the camera, in all directions but down, as a cube map with distances. The trees are those that are loaded, in the simpler
-  versions, out to 400 m (`ForestRenderer.listPanorama`), lit as they are drawn. It is kept: a new one is drawn, a side to a frame, only when the camera has come to water 8 m further on
-  or after 6 seconds, and takes over in 0.6. There is one only within 45 to 60 m of water, as from further off trees and their mirror images are on the screen together.
-  Each pixel goes along its ray in 16 steps through the distances, so it holds for all water within 50 to 80 m. **Rocks, reeds and grass are not in it.**
+- **What is not in the picture** (trees above its top as soon as one looks down a little, their sides and undersides from high above) comes from the **panorama** (`Panorama`,
+  `common/panorama.glsl`): for each patch of 48 x 48 m with both water and land (`WaterPatches`) a picture of trees and ground in all directions but down, seen from 1.5 m above the water
+  about its middle and kept, as a cube map with distances. 56 patches within 420 m of the camera have one: the nearest, where those out of sight count as 150 m further away. The trees are
+  those that are loaded, in the simpler versions, out to 400 m (`ForestRenderer.panoramaListing`), lit as they are drawn. **Rocks, reeds and grass are not in it.**
+- **Open water has none of its own**, but goes by those of the shore up to 160 to 220 m away. With 100 m the crowns were cut off in the water when one flies low over a large lake.
+- **When they are drawn:** one side of one of them in a frame, so 5 frames each and some 4 seconds for all 56, the nearest first. Again after 30 seconds, near the camera after 8, or when the
+  sun has moved by 1.5 degrees. A new one takes over in 0.6 seconds.
+- **How it is looked up:** a small map says which picture is the nearest. Each pixel asks it for a place up to 14 m off, by its noise, so that one picture turns into the next without a seam. Then
+  it goes along its ray in 16 steps through the distances. What a ray passes behind without meeting it counts as met only within 35 to 90 m of the picture's place: from further off that put
+  trees into the water that were not there. All of them take about 270 MB on the graphics card.
+- **What is still missing:** water more than 320 to 410 m from the camera, once the trees behind it are above the top of the screen. It mirrors the sky.
 - **Where neither knows** the river has the sky and clouds, in the shade mixed with a leaf green.
-- **Tried before:** a map of crowns from above that every pixel marched through. It had no trunks and crowns were blobs.
+- **Tried before:** a map of crowns from above that every pixel marched through, which had no trunks and crowns were blobs; and a single picture at the water nearest to the camera, which
+  did not reach far enough from high up.
 - **The sea mirrors no land yet.** Towards it a river mirrors ever less.
 - **Cost**, 2560 x 1440, RTX 3080 Laptop: the picture of clouds 0.2 ms; rays and copy 1.3 ms with water on half of the picture, 2.1 ms on all of it, both in a made-up scene.
+- **Cost of the panorama**, the same, in a swamp forest over a lake 400 m across, from 40 and 140 m above it: 1.6 to 1.8 ms a frame to look it up, and 0.2 to 0.3 ms more in frames that draw a side.
 
 ## Springs
 

@@ -1,11 +1,11 @@
 package Ross.Modules.render;
 
-import Ross.Modules.math.Vec3f;
 import Ross.Modules.profile.Profiler;
 import Ross.Modules.view.FrameSnapshot;
 
 import static org.lwjgl.opengl.GL33.*;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -15,9 +15,10 @@ import java.util.List;
  * <pre>
  *   upload the {@link FrameSnapshot} for the shaders
  *   features prepare, then write what they draw by instances, for every picture, into the {@link FrameList}
- *   features cast their shadows into the {@link ShadowMap}
- *   near water, features draw into a side of the {@link Panorama}, now and then
  *   BACKGROUND features, OPAQUE ones, which write what they are
+ *   features cast their shadows into the {@link ShadowMap}, only where that picture needs them, see {@link ShadowMarks}
+ *   near water, features draw into a side of the {@link Panorama}, now and then
+ *   SHADED features, which look up those shadows
  *   {@link AmbientOcclusion} from their depth, then the {@link LightPass}, which lights them
  *   TRANSPARENT features → world buffer → smoothing → post-process passes → eye adaptation → screen
  *   UI features → screen (drawn on top of the finished world, and so as bright as they are made)
@@ -38,12 +39,17 @@ public final class Renderer {
     private final ShadowMap        shadows;
     private final Panorama         panorama;
     private final FrameList        list  = new FrameList();
+    private final FrameHelpers     helpers = new FrameHelpers();
+    private final List<RenderFeature> finding = new ArrayList<>();
+    /** What is to be worked out in this frame, in the order of the list and in that of the work. */
+    private final List<Listing>    listings = new ArrayList<>(), longestFirst = new ArrayList<>();
     private final GpuTimer         timer = new GpuTimer();
     private boolean                shadowsOn = true;
     private float                  pictureScale = 1;
     private boolean                toneMapped = true;
     private boolean                occluded   = true;
     private boolean                corrected  = true;
+    private boolean                shafts     = true;
     private Framebuffer            world;    // made and replaced by fitWorld
 
     /**
@@ -94,6 +100,14 @@ public final class Renderer {
         occluded = on;
     }
 
+    /**
+     * Whether the air is lit in shafts of light, from the next frame on. Without them there are the {@link GodRaysPass rays} from before, to
+     * compare the two for now.
+     */
+    public void setLightShafts(boolean on) {
+        shafts = on;
+    }
+
     public Smoothing.Mode smoothing() { return smoothing.mode(); }
 
     /** Goes on to the next way of smoothing the picture; after the last comes the first. */
@@ -115,35 +129,27 @@ public final class Renderer {
         fitWorld();
         Sight       sight      = Sight.of(view);
         RenderFrame worldFrame = new RenderFrame(view, sight, world.getWidth(), world.getHeight(), seconds, 0, world::copyDepth,
-                                                 world::copySmaller, light::kinds);
+                                                 world::copySmaller, shafts, light::kinds);
         SunShade shade      = SunShade.NONE;
         float    groundAway = 0;
         for (int i = 0; i < features.size(); i++) if (features.get(i).shade() != null) shade = features.get(i).shade();
         frameUniforms.setClouded(shade != SunShade.NONE);
         frameUniforms.upload(view);
         try (Profiler.Scope s = timer.scope("prepare")) {
-            for (int i = 0; i < features.size(); i++) {
-                try (Profiler.Scope f = timer.scope(name(features.get(i)))) {
-                    features.get(i).prepare(worldFrame);
-                }
-            }
+            finding.clear();
+            for (int i = 0; i < features.size(); i++) if (features.get(i).finds()) finding.add(features.get(i));
+            helpers.run(() -> prepare(features, worldFrame), finding, feature -> "find: " + name(feature), feature -> feature.find(worldFrame));
+            for (int i = 0; i < finding.size(); i++) finding.get(i).sendFound();
         }
         for (int i = 0; i < features.size(); i++) groundAway = Math.max(groundAway, features.get(i).groundAway());
         shadows.place(view, world.getHeight(), shadowsOn, shade, groundAway);
-        Vec3f water = null;
-        for (int i = 0; i < features.size(); i++) if (features.get(i).mirrors() != null) water = features.get(i).mirrors();
-        panorama.place(view, water, seconds);
+        List<Mirror> mirrors = List.of();
+        for (int i = 0; i < features.size(); i++) if (!features.get(i).mirrors().isEmpty()) mirrors = features.get(i).mirrors();
+        panorama.place(view, mirrors, seconds);
         try (Profiler.Scope s = Profiler.scope("instances")) {
             list.begin();
             fill(features, worldFrame);
         }
-        try (Profiler.Scope s = timer.scope("shadows")) {
-            shadows.draw(view, features, frameUniforms, timer);
-        }
-        try (Profiler.Scope s = timer.scope("panorama")) {
-            panorama.draw(view, features, frameUniforms, timer);
-        }
-
         smoothing.upload(view, frameUniforms, world.getWidth(), world.getHeight());
         world.bind();
         glViewport(0, 0, world.getWidth(), world.getHeight());
@@ -155,6 +161,10 @@ public final class Renderer {
         light.begin(world);
         if (wireframe) glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
         drawStage(RenderStage.OPAQUE, features, worldFrame);
+        if (wireframe) glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+        castShadows(view, features, worldFrame);
+        if (wireframe) glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+        drawStage(RenderStage.SHADED, features, worldFrame);
         if (wireframe) glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
         boolean seenThrough = uses(RenderStage.TRANSPARENT, features);
         int     depth       = world.copyDepth();
@@ -169,7 +179,7 @@ public final class Renderer {
         if (seenThrough) {
             drawStage(RenderStage.TRANSPARENT, features,
                       new RenderFrame(view, sight, world.getWidth(), world.getHeight(), seconds, depth, world::copyDepth,
-                                      world::copySmaller, light::kinds));
+                                      world::copySmaller, shafts, light::kinds));
             // The sea has written its own, or its waves would be taken for the ground under them and smear as the camera moves.
             if (smoothing.mode() != Smoothing.Mode.OFF) depth = world.copyDepth();
         }
@@ -186,7 +196,7 @@ public final class Renderer {
             eye.measure(picture, features, view, seconds);
         }
         try (Profiler.Scope s = timer.scope("post-processing")) {
-            picture = postProcessChain.run(picture, passes);
+            picture = postProcessChain.run(picture, shafts ? passes.stream().filter(pass -> !(pass instanceof GodRaysPass)).toList() : passes);
         }
         try (Profiler.Scope s = timer.scope("exposure")) {
             eye.show(picture, screen, toneMapped, corrected);
@@ -195,27 +205,73 @@ public final class Renderer {
         screen.bind();
         glViewport(0, 0, screen.getWidth(), screen.getHeight());
         drawStage(RenderStage.UI, features,
-                  new RenderFrame(view, sight, screen.getWidth(), screen.getHeight(), seconds, 0, () -> 0, () -> 0, () -> 0));
+                  new RenderFrame(view, sight, screen.getWidth(), screen.getHeight(), seconds, 0, () -> 0, () -> 0, shafts, () -> 0));
         list.end();
     }
 
-    /** In the order of drawing, because that is the order in which the graphics card then reads the list. */
+    private void prepare(List<RenderFeature> features, RenderFrame frame) {
+        for (int i = 0; i < features.size(); i++) {
+            try (Profiler.Scope f = timer.scope(name(features.get(i)))) {
+                features.get(i).prepare(frame);
+            }
+        }
+    }
+
+    /** Draws the shadows that the solid world needs as it is by now, and the panorama, which has them too, and makes ready to go on with that world. */
+    private void castShadows(FrameSnapshot view, List<RenderFeature> features, RenderFrame frame) {
+        boolean all = false;
+        for (int i = 0; i < features.size(); i++) all |= features.get(i).needsAllShadows();
+        try (Profiler.Scope s = timer.scope("shadows")) {
+            shadows.begin(all);
+            try (Profiler.Scope f = timer.scope("marks")) {
+                for (int i = 0; i < features.size(); i++) if (features.get(i).stage() == RenderStage.SHADED) features.get(i).place(frame);
+                shadows.mark(world.copyDepth(), world.getWidth(), world.getHeight(), true);
+            }
+            // It looks all round, and not only where the camera does.
+            try (Profiler.Scope p = timer.scope("marks of the panorama")) {
+                panorama.mark(view, features, frameUniforms, timer, shadows);
+            }
+            shadows.draw(view, features, frameUniforms, timer);
+        }
+        try (Profiler.Scope s = timer.scope("panorama")) {
+            panorama.draw(view, features, frameUniforms, timer);
+        }
+        smoothing.upload(view, frameUniforms, world.getWidth(), world.getHeight());
+        light.goOn();
+        glViewport(0, 0, world.getWidth(), world.getHeight());
+    }
+
+    /**
+     * Has every feature write its lists. Several threads work them out, this one among them, but only this one makes room in the list. As the
+     * shadows come first here, their records lie together, whenever they are drawn.
+     */
     private void fill(List<RenderFeature> features, RenderFrame frame) {
+        listings.clear();
         for (int layer = 0; layer < ShadowFrame.LAYERS; layer++) {
             ShadowFrame shadow = shadows.due(layer);
-            if (shadow == null) continue;
-            try (Profiler.Scope s = Profiler.scope(ShadowMap.LAYER_NAMES[layer])) {
-                for (int i = 0; i < features.size(); i++) features.get(i).listShadow(shadow, list);
-            }
+            if (shadow != null) for (RenderFeature feature : features) add(feature.shadowListing(shadow));
         }
-        if (panorama.due() != null) {
-            try (Profiler.Scope s = Profiler.scope("panorama")) {
-                for (int i = 0; i < features.size(); i++) features.get(i).listPanorama(panorama.due(), list);
-            }
-        }
-        try (Profiler.Scope s = Profiler.scope("screen")) {
-            for (int i = 0; i < features.size(); i++) features.get(i).list(frame, list);
-        }
+        if (panorama.due() != null) for (RenderFeature feature : features) add(feature.panoramaListing(panorama.due()));
+        for (RenderFeature feature : features) add(feature.listing(frame));
+
+        // Or the frame would wait for a long one that was begun last.
+        longestFirst.clear();
+        longestFirst.addAll(listings);
+        longestFirst.sort((a, b) -> Long.compare(b.took, a.took));
+
+        helpers.run(() -> { }, longestFirst, Listing::name, Renderer::pick);
+        for (Listing listing : listings) listing.reserve(list);
+        helpers.run(() -> { }, longestFirst, Listing::name, Listing::write);
+    }
+
+    private void add(Listing listing) {
+        if (listing != null) listings.add(listing);
+    }
+
+    private static void pick(Listing listing) {
+        long since = System.nanoTime();
+        listing.pick();
+        listing.took = System.nanoTime() - since;
     }
 
     // ---- Resize ------------------------------------------------------------

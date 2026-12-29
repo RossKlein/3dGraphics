@@ -21,7 +21,7 @@ public final class FreeFly implements MovementController {
     /** Seconds of holding a bracket that halve or double the speed, and its limits in world units per second. */
     private static final double DOUBLING  = 0.7;
     private static final float  MIN_SPEED = 2f;
-    private static final float  MAX_SPEED = 500f;
+    private static final float  MAX_SPEED = 1000f;
 
     // Directions in camera space.
     private static final Vec3f FORWARD = new Vec3f(0, 0, -1);
@@ -56,10 +56,16 @@ public final class FreeFly implements MovementController {
         }
 
         changeSpeed(input, seconds);
-        Quaternion rotation = MouseLook.turn(camera.rotation(), input, now.mouseSensitivity());
+        Quaternion rotation = MouseLook.turn(camera.rotation(), input.mouseX(), input.mouseY(), now.mouseSensitivity());
         Vec3f position = fly(camera.position(), rotation, input, (float) (speed * seconds));
         fov = Math.max(MIN_FOV, Math.min(MAX_FOV, fov - FOV_PER_SCROLL_STEP * input.scroll()));
         return new Camera(position, rotation, fov);
+    }
+
+    @Override
+    public Camera look(Camera camera, float mouseX, float mouseY) {
+        Quaternion rotation = MouseLook.turn(camera.rotation(), mouseX, mouseY, settings.now().mouseSensitivity());
+        return new Camera(camera.position(), rotation, camera.fov());
     }
 
     private float chosenSpeed(UserSettings chosen) {

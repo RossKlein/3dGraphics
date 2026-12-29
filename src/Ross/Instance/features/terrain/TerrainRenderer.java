@@ -13,6 +13,7 @@ import Ross.Modules.soil.Soil;
 import Ross.Modules.soil.SoilTextures;
 import Ross.Modules.stone.StoneRecipe;
 import Ross.Modules.texture.Texture;
+import Ross.Modules.tree.TreeSquare;
 import Ross.Modules.world.World;
 import Ross.Modules.world.terrain.stream.TerrainStore;
 import Ross.Modules.world.terrain.tile.TerrainTile;
@@ -91,6 +92,7 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
         }
 
         ground.place(rings, camX, camZ);
+        ground.treesEnd(TreeSquare.Trees.TREES.seen(camera.y()));
         ground.blend(rings);
         measure(camera);
     }
@@ -176,8 +178,8 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
         depth.stopShader();
     }
 
-    /** The rings that water mirrors where they are not on the screen, some 500 m to each side. */
-    private static final int MIRRORED = 3;
+    /** The rings that water mirrors where they are not on the screen, some 1 km to each side. */
+    private static final int MIRRORED = 4;
 
     @Override
     public void renderPanorama(PanoramaFrame frame) {
@@ -193,45 +195,7 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
 
     // ---- For the water ----------------------------------------------------
 
-    /** Metres between the points that water is looked for at, and that its least depth has to be. */
-    private static final int   LOOKED_EVERY = 4;
-    private static final float DEEP = .05f;
-    /** Metres that a place at the bank counts as further away. */
-    private static final float BANK = 6;
-
-    /**
-     * The water of a stream or pond that is nearest to the camera, by the finest tiles, rather not right at a bank.
-     *
-     * @return in the world, or null if there is none within so many metres
-     */
-    Vec3f waterNear(Vec3f camera, float metres) {
-        int   midX = Math.round(camera.x() / LOOKED_EVERY), midZ = Math.round(camera.z() / LOOKED_EVERY), reach = (int) (metres / LOOKED_EVERY);
-        Vec3f best = null;
-        float least = metres;
-        for (int iz = midZ - reach; iz <= midZ + reach; iz++) {
-            for (int ix = midX - reach; ix <= midX + reach; ix++) {
-                int x = ix * LOOKED_EVERY, z = iz * LOOKED_EVERY;
-                if (Math.hypot(x - camera.x(), z - camera.z()) >= least) continue;
-                float level = waterLevel(x, z);
-                if (Float.isNaN(level)) continue;
-                boolean bank = Float.isNaN(waterLevel(x - LOOKED_EVERY, z)) || Float.isNaN(waterLevel(x + LOOKED_EVERY, z))
-                            || Float.isNaN(waterLevel(x, z - LOOKED_EVERY)) || Float.isNaN(waterLevel(x, z + LOOKED_EVERY));
-                float away = away(camera, x, level, z) + (bank ? BANK : 0);
-                if (away >= least) continue;
-                least = away;
-                best  = new Vec3f(x, level, z);
-            }
-        }
-        return best;
-    }
-
-    /** Metres above the sea, or not a number where there is no water. */
-    private float waterLevel(int x, int z) {
-        TerrainTile tile = store.tile(TileKey.at(0, x, z));
-        if (tile == null || tile.water() == null) return Float.NaN;
-        int i = Math.floorMod(z, TileKey.SAMPLES) * TileKey.SAMPLES + Math.floorMod(x, TileKey.SAMPLES);
-        return tile.water()[4 * i] < DEEP ? Float.NaN : tile.heights()[i] + tile.water()[4 * i];
-    }
+    TerrainStore store() { return store; }
 
     /** From {@link #init} on. */
     TerrainRing[] rings() { return rings; }
@@ -243,14 +207,18 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
 
     @Override public void unbind() { ground.unbind(); }
 
-    /** The ring that is asked what lies where: its points are close enough together, and it reaches further than grass does. */
+    /** The ring that is asked what lies where, some 500 m to each side: its points are close enough together. Further out it is the next, up to 1 km, which has to be further than grass reaches. */
     private static final int ASKED = 2;
 
-    @Override
-    public int kinds(float minX, float minZ, float maxX, float maxZ) { return rings[ASKED].kinds(minX, minZ, maxX, maxZ); }
+    private TerrainRing asked(float minX, float minZ, float maxX, float maxZ) {
+        return rings[rings[ASKED].covers(minX, minZ, maxX, maxZ) ? ASKED : ASKED + 1];
+    }
 
     @Override
-    public boolean wet(float minX, float minZ, float maxX, float maxZ) { return rings[ASKED].wet(minX, minZ, maxX, maxZ); }
+    public int kinds(float minX, float minZ, float maxX, float maxZ) { return asked(minX, minZ, maxX, maxZ).kinds(minX, minZ, maxX, maxZ); }
+
+    @Override
+    public boolean wet(float minX, float minZ, float maxX, float maxZ) { return asked(minX, minZ, maxX, maxZ).wet(minX, minZ, maxX, maxZ); }
 
     /** The rings that waves wash over: nobody can tell on those further out. */
     private static final int WASHED = 4;

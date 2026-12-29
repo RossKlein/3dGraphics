@@ -33,6 +33,8 @@ public final class SteepRule implements RockRule {
 
     /** Degrees from which a coastal bank is walled, and how much of a coastal cliff the ground must be for it. */
     private static final double WALL = 44, COASTAL = 0.2;
+    /** Half heights that the top of a large rock of a coast may be above the hill behind it: more, and it stands there by itself. */
+    private static final double ABOVE_HILL = 0.12;
     /** Metres from the coastline beyond which a hill is inland. */
     private static final double INLAND = 150;
     /** Share of the spots that get a rock on complete cover: huge and large. */
@@ -73,7 +75,16 @@ public final class SteepRule implements RockRule {
             if (Crag.at(spot)) crag(spot, smoothstep(SPARSE, COMPLETE, spot.slope), out);
             return;
         }
+        int first = out.size();
         coast(spot, smoothstep(SPARSE, COMPLETE, spot.slope), out);
+        for (int i = first; i < out.size(); i++) out.set(i, intoHill(spot, out.get(i)));
+    }
+
+    /** The rock, let down into the ground if it would stand up out of the hill. */
+    private static PlacedRock intoHill(Spot spot, PlacedRock r) {
+        double half = Laying.half(r.kind())[1] * r.scale();
+        double above = r.y() + 2 * half - spot.heightUphill(Spot.FOOT_REACH) - ABOVE_HILL * half;
+        return above <= 0 ? r : new PlacedRock(r.kind(), r.x(), r.y() - above, r.z(), r.turn(), r.scale(), r.soil());
     }
 
     /** The wall of a coastal bank, moved out as the plates of the mountain would hide it. */
@@ -98,6 +109,8 @@ public final class SteepRule implements RockRule {
             Formation.at(spot).place(spot, steep, out);
             return;
         }
+        // the treads of a stepped cliff stay clear: its rocks are those of the walls between them
+        if (large && spot.stepped > Formation.OF_ITS_OWN) return;
         double share = switch (spot.size) {
             case HUGE   -> HUGE_COVER;
             case LARGE  -> LARGE_COVER;

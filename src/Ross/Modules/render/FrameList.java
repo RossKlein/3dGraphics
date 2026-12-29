@@ -22,7 +22,8 @@ import static org.lwjgl.opengl.GL45.*;
  * reads. One fence a frame is enough, however many features and pictures there are. The card reads the mapped memory
  * itself: copying the list to memory of the card's own first made the rocks no faster.
  *
- * <p>GL thread only. The {@link Renderer} opens and closes it.
+ * <p>GL thread only, but for what is written to a {@link Section}: each begins on a line of the processor's cache of its own, so
+ * that threads that fill different ones do not get in each other's way. The {@link Renderer} opens and closes it.
  */
 public final class FrameList {
 
@@ -30,7 +31,7 @@ public final class FrameList {
     public static final int COMMAND_BYTES = 20;
 
     private static final int  PARTS       = 3;
-    private static final long FIRST_BYTES = 1 << 20;    // of a part; it grows when a frame needs more
+    private static final long FIRST_BYTES = 1 << 23;    // of a part, about twice what the densest jungle needs; it grows when a frame needs more, which shows
     /** No implementation asks for more between the offsets of two bound ranges of a storage buffer. */
     private static final int  ALIGNMENT   = 256;
     private static final long WAIT_NANOS  = 1_000_000_000L;

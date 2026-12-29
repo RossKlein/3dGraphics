@@ -10,7 +10,6 @@ import Ross.Modules.soil.SoilTextures;
 import Ross.Modules.stone.StoneMaker;
 import Ross.Modules.stone.StoneRecipe;
 import Ross.Modules.texture.Texture;
-import Ross.Modules.tree.TreeSquare;
 import Ross.Modules.world.World;
 import Ross.Modules.world.terrain.surface.GroundType;
 import org.lwjgl.system.MemoryUtil;
@@ -50,7 +49,10 @@ final class GroundTextures {
     /** As many kinds of ground as {@code common/ground.glsl} has room for. */
     private static final int KINDS = 16;
 
-    /** Where the layers of the soils begin in the block of the kinds: after three tables and five single rows. */
+    /** Where the block of the kinds says how far off the last trees are: the last number of the fifth row after its three tables. */
+    private static final int TREES_END_AT = (3 * KINDS + 4) * 16 + 12;
+
+    /** Where the layers of the soils begin in it: after three tables and five single rows. */
     private static final int SOILS_AT = (3 * KINDS + 5) * 16;
 
     /** Where the densities of grass begin in it, two rows to each kind of ground. */
@@ -74,6 +76,7 @@ final class GroundTextures {
     private int        swellTex;
     private int        latticeTex;
     private int        kindBuffer;
+    private float      treesEnd;
     private int        ringBuffer;
     private ByteBuffer rings;
     private int        stoneBuffer;
@@ -137,7 +140,7 @@ final class GroundTextures {
         table.putFloat(rest + 36, GroundType.DAMP_FROM);
         table.putFloat(rest + 40, GroundType.MUD.ordinal());
         putColour(table, rest + 48, GroundType.WITHERED, GroundType.GREEN_FROM);
-        putColour(table, rest + 64, GroundType.WITHERED_SECOND, TreeSquare.Trees.TREES.reach());
+        putColour(table, rest + 64, GroundType.WITHERED_SECOND, 0);
         for (int at = SOILS_AT; at < GRASS_AT; at += Integer.BYTES) table.putInt(at, -1);
         for (GroundType type : GroundType.values()) {
             Grass[] laid = GrassPictures.KINDS;
@@ -152,7 +155,7 @@ final class GroundTextures {
 
         int id = glGenBuffers();
         glBindBuffer(GL_UNIFORM_BUFFER, id);
-        glBufferData(GL_UNIFORM_BUFFER, table, GL_STATIC_DRAW);
+        glBufferData(GL_UNIFORM_BUFFER, table, GL_DYNAMIC_DRAW);
         glBindBuffer(GL_UNIFORM_BUFFER, 0);
         MemoryUtil.memFree(table);
         return id;
@@ -188,6 +191,15 @@ final class GroundTextures {
         int s = value * 747796405 + (int) 2891336453L;
         int w = (s >>> (s >>> 28) + 4 ^ s) * 277803737;
         return w >>> 22 ^ w;
+    }
+
+    /** Sets how many metres along the ground from the camera the last trees are. Far off the ground takes the colour of the forest by it. */
+    void treesEnd(float metres) {
+        if (metres == treesEnd) return;
+        treesEnd = metres;
+        glBindBuffer(GL_UNIFORM_BUFFER, kindBuffer);
+        glBufferSubData(GL_UNIFORM_BUFFER, TREES_END_AT, new float[] {metres});
+        glBindBuffer(GL_UNIFORM_BUFFER, 0);
     }
 
     // ---- Soils ------------------------------------------------------------

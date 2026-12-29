@@ -60,8 +60,11 @@ public class Engine {
             lastTime = thisTime;
 
             try (Profiler.Scope frame = Profiler.scope(Lane.FRAME.run)) {
+                // After the wait for the screen and the frame rate pause, or the mouse would be as old as they are long.
+                jobModule.getWindow().readEvents();
+                jobModule.inputHandler.readMouse();
                 jobModule.renderJobs(deltaTime);
-                jobModule.getWindow().update();
+                jobModule.getWindow().show();
                 run = !jobModule.getWindow().isClosed();
                 try (Profiler.Scope s = Profiler.waiting(Profile.FRAME_RATE_PAUSE)) {
                     sleep( sleepTime);

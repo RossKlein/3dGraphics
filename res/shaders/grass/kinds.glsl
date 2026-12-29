@@ -39,6 +39,9 @@ struct Clump {
     float share;    // of its blades that are there at its distance, by which those get wider; two are the least
 };
 
+// Where it is looked up how much sun a clump gets.
+vec3 sunlitAt(vec3 foot, int kind, float size) { return foot + vec3(0.0, 0.3 * HIGH * size, 0.0); }
+
 // The blades of a clump close by: fewer where little grows.
 float bladesOf(int kind, float lush) { return BLADES * mix(0.45, 1.0, lush); }
 

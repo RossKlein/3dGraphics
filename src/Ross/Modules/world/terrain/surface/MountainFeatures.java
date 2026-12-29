@@ -1,6 +1,7 @@
 package Ross.Modules.world.terrain.surface;
 
 import Ross.Modules.world.terrain.noise.RockNoise;
+import Ross.Modules.world.terrain.region.LandRules;
 
 import static Ross.Modules.world.terrain.noise.Curves.smoothstep;
 import static Ross.Modules.world.terrain.noise.RockNoise.*;
@@ -149,7 +150,7 @@ final class MountainFeatures {
         if (off >= REACH) return 0;
         double radius = perch.radius
                 * (1 + RAGGED * noise.smooth(PERCH_EDGE, RAGGED_OVER, point.x, point.z, point.detail));
-        double share = smoothstep(450, 1300, point.shore);
+        double share = smoothstep(LandRules.MOUNTAIN_FROM, LandRules.MOUNTAIN_FULL, point.shore);
         double top = share * perch.top - DROP * Math.max(0, off - radius);
         double raised = Math.max(0, top - height) * smoothstep(REACH, 0.8 * REACH, off);
         point.height += shown * raised;

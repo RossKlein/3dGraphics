@@ -7,7 +7,10 @@ import Ross.Modules.input.InputState;
 import Ross.Modules.math.Quaternion;
 import Ross.Modules.math.Vec3f;
 import Ross.Modules.view.Camera;
+import Ross.Modules.view.FrameSnapshot;
 import Ross.Modules.view.FreeFly;
+import Ross.Modules.view.MovementController;
+import Ross.Modules.view.Orbit;
 import Ross.Modules.view.Tick;
 import Ross.Modules.view.WorldView;
 import org.lwjgl.glfw.GLFW;
@@ -21,6 +24,8 @@ public final class WorldViewTest {
     public static void main(String[] args) {
         Check.run("flying speed does not depend on the tick rate", WorldViewTest::tickRate);
         Check.run("nothing moves while paused", WorldViewTest::paused);
+        Check.run("a frame looks where the next tick will", WorldViewTest::looksAhead);
+        Check.run("no frame looks around while paused", WorldViewTest::looksWhilePaused);
         Check.finish();
     }
 
@@ -52,9 +57,41 @@ public final class WorldViewTest {
         unchanged(before, resumed.camera(), "after resuming");
     }
 
+    /** Several frames may be drawn between two ticks: what they show may not add up, and the tick has to end up at the last. */
+    private static void looksAhead() {
+        LiveSettings settings = LiveSettings.of(UserSettings.DEFAULT);
+        Vec3f start = SceneConfig.OVERWORLD.startPosition();
+        for (MovementController controller : new MovementController[] {
+                new FreeFly(SPEED, settings), new Orbit(new Vec3f(start.x(), start.y(), start.z() - 40), settings)}) {
+            String with = " with " + controller.getClass().getSimpleName();
+            WorldView view = view(controller);
+            Camera before = view.advance(input(false, 300f, -120f), 0.01).camera();
+            FrameSnapshot tick = view.snapshot(1.5f);
+
+            FrameSnapshot frame = null;
+            for (int moved = 1; moved <= 4; moved++) frame = view.look(tick, 50f * moved, 20f * moved);
+            Camera after = view.advance(input(false, 200f, 80f), 0.01).camera();
+
+            unchanged(new Camera(frame.cameraPos(), frame.rotation(), frame.fov()), after, "at the next tick" + with);
+            Check.that(Math.abs(before.rotation().y() - after.rotation().y()) > TOLERANCE, "the mouse turned nothing" + with);
+            Check.that(view.look(tick, 0f, 0f) == tick, "a still mouse changed the view" + with);
+        }
+    }
+
+    private static void looksWhilePaused() {
+        WorldView view = view();
+        view.advance(input(false, 0f, 0f), 0.01);
+        FrameSnapshot tick = view.snapshot(1.5f);
+        view.clock().setPaused(true);
+        Check.that(view.look(tick, 100f, 60f) == tick, "the view turned while paused");
+    }
+
     private static WorldView view() {
-        UserSettings settings = UserSettings.DEFAULT;
-        return new WorldView(SceneConfig.OVERWORLD, settings, new FreeFly(SPEED, LiveSettings.of(settings)));
+        return view(new FreeFly(SPEED, LiveSettings.of(UserSettings.DEFAULT)));
+    }
+
+    private static WorldView view(MovementController controller) {
+        return new WorldView(SceneConfig.OVERWORLD, UserSettings.DEFAULT, controller);
     }
 
     private static InputState input(boolean forward, float mouseX, float mouseY) {

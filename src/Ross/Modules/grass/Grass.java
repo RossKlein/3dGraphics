@@ -101,7 +101,7 @@ public enum Grass {
     public double whole() { return 9 + 3 * high; }
 
     /** Metres at which the last are gone. */
-    public double range() { return 220 + 13.75 * high; }
+    public double range() { return 330 + 20.625 * high; }
 
     /** By which power of the distance they get fewer, see {@code res/shaders/grass/placing.glsl}. */
     public static final double THINNING = 1.25;

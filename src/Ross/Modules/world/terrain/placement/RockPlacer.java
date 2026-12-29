@@ -42,8 +42,11 @@ public final class RockPlacer implements Scatter {
     /** The most spots that one cell of the grid gets on steep ground. */
     private static final int MOST_SPOTS = 4;
 
-    /** Squares that are kept. */
-    private static final int KEPT = 256;
+    /**
+     * Squares that are kept. Trees ask about the large rocks of all the land up to 4 km away, which is some 900 squares. With fewer than that
+     * the same ones are made again and again in flight, while other threads wait for them.
+     */
+    private static final int KEPT = 2048;
 
     /** A square, or null inside while nobody has finished it. */
     private static final class Kept { RockTile tile; }

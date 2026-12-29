@@ -53,6 +53,10 @@ public final class SurfaceProbe {
     /** 0 to 1: how much of a coastal cliff's face or rim this is. */
     public double coastCliff() { return point.rock; }
 
+    /** 0 to 1: how much of a coastal cliff here is one sheer wall, and how much of it goes up in steps. */
+    public double sheer()   { return point.cliff.sheer(); }
+    public double stepped() { return point.cliff.stepped(); }
+
     /** 0 to 1: how much bare rock there is, of a cliff or a mountain. */
     public double bare() { return Math.max(point.rock, point.mountainRock); }
 

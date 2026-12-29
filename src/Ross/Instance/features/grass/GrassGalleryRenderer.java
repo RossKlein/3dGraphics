@@ -35,7 +35,10 @@ public final class GrassGalleryRenderer implements RenderFeature {
 
     public GrassGalleryRenderer(List<Bed> beds) { this.beds = beds; }
 
-    @Override public RenderStage stage() { return RenderStage.OPAQUE; }
+    @Override public RenderStage stage() { return RenderStage.SHADED; }
+
+    /** Its ground does not say where it looks them up. */
+    @Override public boolean needsAllShadows() { return true; }
 
     @Override
     public void init(GpuScope gpu) {
@@ -59,7 +62,7 @@ public final class GrassGalleryRenderer implements RenderFeature {
     }
 
     @Override
-    public void draw(RenderFrame frame) {
+    public void place(RenderFrame frame) {
         clumps.begin(frame);
         float level = -frame.view().cameraPos().y();
         for (int i = 0; i < beds.size(); i++) {
@@ -69,6 +72,10 @@ public final class GrassGalleryRenderer implements RenderFeature {
                     tile -> true);
         }
         clumps.place(placer);
+    }
+
+    @Override
+    public void draw(RenderFrame frame) {
         clumps.draw();
         // last, as the grass hides much of it
         ground.startShader();

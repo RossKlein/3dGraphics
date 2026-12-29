@@ -31,9 +31,20 @@ const float GROUND_LIGHT_SHADED = 0.3;
 // in the way hides a part of the sky as well.  Less makes all shadows darker.
 const float SKY_SHADED = 0.62;
 
+// ---- In the shade of a cloud ----
+// Nothing stands in the way of the sky there but that cloud, so it is no shadow like that of a tree: lighter, bluer, and lit from above.
+// How much of the sun is left is CLOUDY in common/shadow.glsl.
+const float CLOUD_OPEN = 0.35;                    // how much of what SKY_SHADED takes the sky keeps: 0 as dark as other shadows, 1 none is taken
+const float CLOUD_UP   = 0.22;                    // added to SKY_UP: more sets tops off against sides, which is all the contrast that there is
+const vec3  CLOUD_SKY  = vec3(0.90, 1.00, 1.14);  // times the red, green and blue of the sky's light
+const float CLOUD_GREY = 0.80;                    // how much less of all three there is if no blue sky is left between the clouds
+
 // The share of the direct sunlight that the shadow map lets through to the pixel being shaded.  Set once by whoever
 // looks it up, before anything is lit, so that every kind of surface at that pixel is in the same shadow.
 float sunReach = 1.0;
+
+// 0 to 1: how much of that pixel is in the shade of a cloud, by shadeOfClouds.  Set as sunReach is.
+float underCloud = 0.0;
 
 // The share of the light from around, of the sky and the ground, that things close by let through to that pixel.  Set as sunReach is.
 float aroundReach = 1.0;
@@ -65,9 +76,10 @@ vec3 sunAndSky(vec3 n, float lit) {
     float facing  = dot(n, uSunDir);
     float direct  = facing > SUN_WRAP ? facing : pow(max(facing + SUN_WRAP, 0.0), 2.0) / (4.0 * SUN_WRAP);
 
-    vec3 sky  = SKY_LIGHT * ((SKY_LEVEL + SKY_UP * n.y + SKY_SUNWARD * dot(n.xz, sunward)) * day);
+    float cloudy = underCloud * up * (1.0 - CLOUD_GREY * smoothstep(0.55, 1.0, uClouds.x));
+    vec3  sky = SKY_LIGHT * mix(vec3(1.0), CLOUD_SKY, cloudy) * ((SKY_LEVEL + (SKY_UP + CLOUD_UP * cloudy) * n.y + SKY_SUNWARD * dot(n.xz, sunward)) * day);
     // Smooth across the edge to the sun, where the shadow map is not to be trusted.
-    sky *= 1.0 - (1.0 - SKY_SHADED) * up * (1.0 - lit * smoothstep(-SUN_WRAP, SUN_WRAP, facing));
+    sky *= 1.0 - (1.0 - SKY_SHADED) * up * (1.0 - max(lit * smoothstep(-SUN_WRAP, SUN_WRAP, facing), CLOUD_OPEN * cloudy));
     vec3 sun  = warm * (SUN_STRENGTH * direct * up * lit);
     vec3 back = GROUND_LIGHT * ((1.0 - 0.5 * n.y) * up * day * mix(GROUND_LIGHT_SHADED, 1.0, lit));
     sky  *= aroundReach;

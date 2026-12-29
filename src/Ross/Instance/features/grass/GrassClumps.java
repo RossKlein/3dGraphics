@@ -14,8 +14,8 @@ import static org.lwjgl.opengl.GL45.*;
 
 /**
  * The clumps of grass of one frame, which only the graphics card ever sees. The tiles in which some may stand are listed
- * here; a {@link GrassPlaceShader} works out which clumps really do, what each stands on and how much sun it has; and
- * then all are drawn at once, by a command for each {@link #MOST bin} of clumps with about as many blades.
+ * here; a {@link GrassPlaceShader} works out which clumps really do and what each stands on; another, once there are shadows, how much sun
+ * it has; and then all are drawn at once, by a command for each {@link #MOST bin} of clumps with about as many blades.
  */
 final class GrassClumps {
 
@@ -47,6 +47,7 @@ final class GrassClumps {
     private static final double AGAIN = 4096;
 
     private GrassShader shader;
+    private GrassPlaceShader light;
     private int         vao, order, clumps, commands, tileBuffer;
     /** The commands as they are before any clump is counted. */
     private int[]       none;
@@ -56,6 +57,7 @@ final class GrassClumps {
 
     void init(GpuScope gpu) {
         shader     = gpu.own(new GrassShader(), GrassShader::exit);
+        light      = gpu.own(GrassPlaceShader.light(MOST.length), GrassPlaceShader::exit);
         vao        = gpu.own(glCreateVertexArrays(), id -> glDeleteVertexArrays(id));
         order      = gpu.own(glCreateBuffers(), id -> glDeleteBuffers(id));
         clumps     = gpu.own(glCreateBuffers(), id -> glDeleteBuffers(id));
@@ -66,6 +68,8 @@ final class GrassClumps {
         glVertexArrayElementBuffer(vao, order);
         none = commands();
         glNamedBufferData(commands, none, GL_DYNAMIC_DRAW);
+        // Room for as many as there may ever be, as the driver may stop for some 40 ms when it is asked for more in flight.
+        glNamedBufferStorage(tileBuffer, (long) MOST_TILES * TILE_INTS * Integer.BYTES, GL_DYNAMIC_STORAGE_BIT);
         glNamedBufferData(clumps, (long) none[none.length - 1] * CLUMP_BYTES, GL_DYNAMIC_COPY);
     }
 
@@ -165,10 +169,10 @@ final class GrassClumps {
         return away * away;
     }
 
-    /** Works out the clumps of all tiles that were added. Whatever the shader reads beside them must be bound. */
+    /** Works out the clumps of all tiles that were added, and marks where they need shadows. Whatever the shader reads beside them must be bound. */
     void place(GrassPlaceShader placer) {
         if (count == 0) return;
-        glNamedBufferData(tileBuffer, Arrays.copyOf(tiles, TILE_INTS * count), GL_STREAM_DRAW);
+        glNamedBufferSubData(tileBuffer, 0, Arrays.copyOf(tiles, TILE_INTS * count));
         glNamedBufferSubData(commands, 0, none);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, CLUMPS, clumps);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, COMMANDS, commands);
@@ -181,9 +185,19 @@ final class GrassClumps {
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, TILES, 0);
     }
 
-    /** Draws them. */
+    /** Draws them, once there are shadows. */
     void draw() {
         if (count == 0) return;
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, CLUMPS, clumps);
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, COMMANDS, commands);
+        light.startShader();
+        for (int bin = 0; bin < MOST.length; bin++) {
+            light.loadBin(bin);
+            glDispatchCompute((bin < NEAR ? NEAR_ROOM : FAR_ROOM) / GrassPlaceShader.LIT, 1, 1);
+        }
+        glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, COMMANDS, 0);
+
         glDisable(GL_CULL_FACE);     // a blade has no back
         shader.startShader();
         shader.loadSeconds(seconds);

@@ -15,9 +15,9 @@ import static org.lwjgl.opengl.GL45.*;
  * The sun's shadows: depth as the sun sees it, in three layers of ever wider boxes round the camera, and what
  * {@code res/shaders/common/shadow.glsl} needs to look things up in them.
  *
- * <p>The nearest layer is drawn anew every frame, the two others in turn; each is kept with the box it was drawn for,
- * so a layer that is a frame old still lies where its casters are. A box is moved by two whole texels at a time,
- * reckoned from the world's origin, so that edges do not crawl as the camera flies, nor what casts in a weave of two.
+ * <p>All layers are drawn anew every frame, as what is drawn into them goes by what is in the picture, see {@link ShadowMarks}. A box is
+ * moved by two whole texels at a time, reckoned from the world's origin, so that edges do not crawl as the camera flies, nor what casts in a
+ * weave of two.
  *
  * <p>High above the ground the middle layer is wider: nothing is near enough to show how fine it is otherwise.
  *
@@ -32,7 +32,7 @@ final class ShadowMap {
     private static final int BLOCK_BINDING = 2;    // Shadows in shadow.glsl
     private static final int TEXTURE_UNIT  = 7;
     private static final int DEPTHS_UNIT   = 6;    // the same texture, read without comparing
-    private static final int BLOCK_FLOATS  = LAYERS * 12 + 4;
+    private static final int BLOCK_FLOATS  = LAYERS * 12 + 8;
 
     /** Of the distance that the widest layer reaches, what each reaches. */
     private static final float[] SHARE = { 1f / 25, 1f / 5, 1 };
@@ -55,18 +55,18 @@ final class ShadowMap {
 
     private final int resolution;
     private final float   distance;
-    private final float[] radius = new float[LAYERS];    // may change only if the layer is then drawn anew
+    private final float[] radius = new float[LAYERS];
     private final int texture;
     private final int[] framebuffers = new int[LAYERS];
     private final int block;
     private final int plainly;    // the sampler that reads the depths as they are
 
-    // Each layer as it was last drawn: the axes of its view (right, up, to the sun) and the middle of its box along
+    // Each layer: the axes of its view (right, up, to the sun) and the middle of its box along
     // them, in metres from the world's origin.
     private final double[][] axes   = new double[LAYERS][9];
     private final double[][] centre = new double[LAYERS][3];
-    private final boolean[]  drawn  = new boolean[LAYERS];
-    private int turn;
+    private final float[][]  rows   = new float[LAYERS][12];
+    private final ShadowMarks marks;
 
     // Of the frame at hand: the layers that are due, or null, and how each is seen.
     private final ShadowFrame[] due         = new ShadowFrame[LAYERS];
@@ -82,6 +82,7 @@ final class ShadowMap {
     ShadowMap(int resolution, float distance) {
         this.resolution = resolution;
         this.distance   = distance;
+        marks = new ShadowMarks(resolution);
         for (int i = 0; i < LAYERS; i++) radius[i] = distance * SHARE[i];
 
         texture = glCreateTextures(GL_TEXTURE_2D_ARRAY);
@@ -124,38 +125,49 @@ final class ShadowMap {
     void place(FrameSnapshot frame, int frameHeight, boolean enabled, SunShade shade, float groundAway) {
         float middle = distance * SHARE[MIDDLE];
         boolean wide = groundAway > (radius[MIDDLE] > middle ? WIDER_UNTIL : WIDER_FROM);
-        if (wide) middle *= WIDER;
-        if (radius[MIDDLE] != middle) {
-            radius[MIDDLE] = middle;
-            drawn[MIDDLE]  = false;
-        }
+        radius[MIDDLE] = wide ? WIDER * middle : middle;
         Vec3f sun = frame.sunDir();
         strength = enabled ? Math.max(0, Math.min(1, (sun.y() - SUN_LOW) / (SUN_HIGH - SUN_LOW))) : 0;
-        int other = 1 + (strength > 0 ? turn++ & 1 : 0);
-        for (int i = 0; i < LAYERS; i++) {
-            boolean now = strength > 0 && (i == 0 || i == other || !drawn[i]);
-            due[i] = now ? placeLayer(i, frame, frameHeight, shade) : null;
-            if (strength == 0) drawn[i] = false;
-        }
+        for (int i = 0; i < LAYERS; i++) due[i] = strength > 0 ? placeLayer(i, frame, frameHeight, shade) : null;
     }
 
     /** The layer as this frame draws it, or null if it does not. Good after {@link #place}. */
     ShadowFrame due(int layer) { return due[layer]; }
 
     /**
-     * Draws the layers that are due from whatever of {@code features} casts shadows, then makes them ready to be read.
-     * Leaves the viewport and {@code FrameData} changed.
+     * Lets features mark where they are going to look up shadows, by {@code shadow/marks.glsl}, until {@link #draw}.
+     *
+     * @param all whether it is also looked up where nobody marks it
+     */
+    void begin(boolean all) {
+        upload(strength);
+        marks.begin(all);
+    }
+
+    /**
+     * Marks what a picture needs as it is now. The {@code FrameData} block has to hold the view that it was drawn with.
+     *
+     * @param depth  a texture with the depth of what is drawn
+     * @param andAir whether the air before that needs shadows too
+     */
+    void mark(int depth, int width, int height, boolean andAir) {
+        if (strength > 0 && !marks.all()) marks.mark(depth, width, height, andAir);
+    }
+
+    /**
+     * Draws the layers from whatever of {@code features} casts shadows, then makes them ready to be read.
+     * Leaves the framebuffer, the viewport and {@code FrameData} changed.
      *
      * @param timer given a scope for each layer and what is in it
      */
     void draw(FrameSnapshot frame, List<RenderFeature> features, FrameUniforms uniforms, GpuTimer timer) {
+        if (strength > 0) marks.finish();
         for (int i = 0; i < LAYERS; i++) {
             if (due[i] == null) continue;
             try (Profiler.Scope s = timer.scope(LAYER_NAMES[i])) {
                 drawLayer(i, frame, features, uniforms, timer);
             }
         }
-        upload(frame.cameraPos(), strength);
         glBindTextureUnit(TEXTURE_UNIT, texture);
         glBindTextureUnit(DEPTHS_UNIT, texture);
         glBindSampler(DEPTHS_UNIT, plainly);
@@ -205,7 +217,13 @@ final class ShadowMap {
         plane(p, 3, a, 1, -1, r - oy);
         // What lies deeper would be behind the map's far face, and shades nothing that is looked up in it.
         plane(p, 4, a, 2, 1, deep + oz);
-        return new ShadowFrame(layer, frame, frameHeight, new Sight(p), r, (float) texel, shade);
+        // Across and up to 0 to 1 over the box; depth falls toward the sun.
+        for (int k = 0; k < 3; k++) {
+            float scale = k < 2 ? 0.5f / r : -0.5f / deep;
+            for (int j = 0; j < 3; j++) rows[layer][4 * k + j] = (float) a[3 * k + j] * scale;
+            rows[layer][4 * k + 3] = (float) (along(a, k, camera) - c[k]) * scale + 0.5f;
+        }
+        return new ShadowFrame(layer, frame, frameHeight, new Sight(p), r, (float) texel, shade, marks, rows[layer]);
     }
 
     private void drawLayer(int layer, FrameSnapshot frame, List<RenderFeature> features, FrameUniforms uniforms,
@@ -218,6 +236,7 @@ final class ShadowMap {
         glDepthMask(true);
         glDisable(GL_BLEND);
         glClear(GL_DEPTH_BUFFER_BIT);
+        if (layer == 0) marks.fill(layer, 2 * (radius[layer] + DEPTH_MARGIN));
         // What is beyond the box toward the sun still casts: it is flattened onto its face instead of cut off.
         glEnable(GL_DEPTH_CLAMP);
         glEnable(GL_POLYGON_OFFSET_FILL);
@@ -229,7 +248,6 @@ final class ShadowMap {
         }
         glDisable(GL_POLYGON_OFFSET_FILL);
         glDisable(GL_DEPTH_CLAMP);
-        drawn[layer] = true;
     }
 
     private static double along(double[] axes, int axis, Vec3f p) {
@@ -245,23 +263,15 @@ final class ShadowMap {
 
     /**
      * For each layer the three rows that take a camera-relative position to its texture coordinates and depth, then
-     * the metres to a texel of each layer and how much the shadows count.
+     * the metres to a texel of each layer and how much the shadows count, and how many pieces of {@link ShadowMarks} a layer has.
      */
-    private void upload(Vec3f camera, float strength) {
+    private void upload(float strength) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             FloatBuffer data = stack.callocFloat(BLOCK_FLOATS);
-            for (int i = 0; i < LAYERS; i++) {
-                double[] a = axes[i];
-                float deep = radius[i] + DEPTH_MARGIN;
-                // Across and up to 0 to 1 over the box; depth falls toward the sun.
-                for (int k = 0; k < 3; k++) {
-                    float scale = k < 2 ? 0.5f / radius[i] : -0.5f / deep;
-                    for (int j = 0; j < 3; j++) data.put((float) a[3 * k + j] * scale);
-                    data.put((float) (along(a, k, camera) - centre[i][k]) * scale + 0.5f);
-                }
-            }
+            for (int i = 0; i < LAYERS; i++) data.put(rows[i]);
             for (int i = 0; i < LAYERS; i++) data.put(2 * radius[i] / resolution);
             data.put(strength);
+            data.put((float) resolution / ShadowMarks.PIECE).put(0).put(0).put(0);
             glNamedBufferSubData(block, 0, data.flip());
         }
         glBindBufferBase(GL_UNIFORM_BUFFER, BLOCK_BINDING, block);

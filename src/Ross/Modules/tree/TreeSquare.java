@@ -3,6 +3,7 @@ package Ross.Modules.tree;
 import Ross.Modules.scatter.Layer;
 import Ross.Modules.scatter.Square;
 import Ross.Modules.scatter.SquareKey;
+import Ross.Modules.texture.Noise;
 
 import java.util.Arrays;
 
@@ -24,9 +25,21 @@ public record TreeSquare(SquareKey key, short[] kind, float[] place, int[] look,
     public enum Trees implements Layer {
         TREES;
 
-        @Override public int    reach()  { return 2400; }
+        /** Along the ground, from high up, where the haze hides that they end. */
+        @Override public int    reach()  { return 4000; }
         @Override public int    tile()   { return 128; }
         @Override public double metres() { return 60; }
+
+        /** Metres along the ground to which they are drawn from low down, and metres above the sea between which that grows to {@link #reach}. */
+        private static final float FROM_BELOW = 2400, LOW = 500, HIGH = 1500;
+
+        /**
+         * Metres along the ground to which they are drawn. Low down trees near by take most of the time and hide those far off; higher up there
+         * is time for more.
+         *
+         * @param height of the camera above the sea, in metres
+         */
+        public float seen(float height) { return FROM_BELOW + (reach() - FROM_BELOW) * Noise.smooth(LOW, HIGH, height); }
     }
 
     @Override public int words() { return LOOK; }

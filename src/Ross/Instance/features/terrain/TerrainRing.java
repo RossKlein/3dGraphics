@@ -31,7 +31,7 @@ import java.util.Set;
  * a fraction of the texture, any part of one is a single unbroken rectangle in it.
  *
  * <h3>Missing tiles</h3>
- * The ring never generates terrain. Where a tile is not ready it shows a coarser level's ground and copies the tile
+ * The ring never generates terrain. Where a tile is not ready it shows a coarser level's ground, see {@link StandIn}, and copies the tile
  * in once it arrives.
  *
  * <h3>Threading</h3>
@@ -89,7 +89,7 @@ final class TerrainRing {
 
     // ---- Reusable upload buffers ------------------------------------------
 
-    private static final float[] DRY = {Surface.NO_WATER, 0, 0, 0}, NO_SWELL = {-2600, 0, 0};
+    static final float[] DRY = {Surface.NO_WATER, 0, 0, 0}, NO_SWELL = {-2600, 0, 0};
 
     /** Each holds one tile, the most that is uploaded at once. */
     private FloatBuffer heightBuf;
@@ -218,9 +218,10 @@ final class TerrainRing {
                         tile = store.tile(new TileKey(lod + coarser, tx >> coarser, tz >> coarser));
                     }
                 }
-                write(tile, coarser,
-                        Math.max(x0, key.firstStepX()), Math.max(z0, key.firstStepZ()),
-                        Math.min(x1, key.firstStepX() + size), Math.min(z1, key.firstStepZ() + size));
+                int fromX = Math.max(x0, key.firstStepX()), toX = Math.min(x1, key.firstStepX() + size);
+                int fromZ = Math.max(z0, key.firstStepZ()), toZ = Math.min(z1, key.firstStepZ() + size);
+                if (tile != null && coarser > 0) tile = StandIn.of(key, tile, store::tile, fromX, fromZ, toX, toZ);
+                write(tile, fromX, fromZ, toX, toZ);
             }
         }
     }
@@ -240,7 +241,7 @@ final class TerrainRing {
             }
             TerrainTile tile = store.tile(key);
             if (tile != null) {
-                write(tile, 0, x0, z0, x1, z1);
+                write(tile, x0, z0, x1, z1);
                 keys.remove();
             }
         }
@@ -249,10 +250,9 @@ final class TerrainRing {
     /**
      * Uploads a rectangle that lies within one tile of this level.
      *
-     * @param source  the tile to read, or null for flat wet sand at sea level
-     * @param coarser how many levels above this one {@code source} is; its nearest point is used
+     * @param source the tile to read, or null for flat wet sand at sea level
      */
-    private void write(TerrainTile source, int coarser, int x0, int z0, int x1, int z1) {
+    private void write(TerrainTile source, int x0, int z0, int x1, int z1) {
         heightBuf.clear();
         colourBuf.clear();
         waterBuf.clear();
@@ -266,8 +266,7 @@ final class TerrainRing {
                 float shore  = 0f;
                 float lush   = 1f;
                 if (source != null) {
-                    int i = ((sz >> coarser) - source.key().firstStepZ()) * TileKey.SAMPLES
-                            + (sx >> coarser) - source.key().firstStepX();
+                    int i = (sz - source.key().firstStepZ()) * TileKey.SAMPLES + sx - source.key().firstStepX();
                     height = source.heights()[i];
                     colour = source.colours()[i];
                     damp   = (source.damp()[i] & 0xFF) / 255f;
@@ -330,6 +329,11 @@ final class TerrainRing {
         kind[texel] = now;
         if (before >= 0 && --kindCount[KINDS * square + before] == 0) kinds[square] &= ~(1 << before);
         if (kindCount[KINDS * square + now]++ == 0) kinds[square] |= 1 << now;
+    }
+
+    /** Whether a rectangle lies within the ring and its hole, in metres of the world. Of what does not, it knows nothing. */
+    boolean covers(float minX, float minZ, float maxX, float maxZ) {
+        return minX >= originStepX() * step && maxX < (originStepX() + NV) * step && minZ >= originStepZ() * step && maxZ < (originStepZ() + NV) * step;
     }
 
     /** Of every square that a rectangle touches, in metres of the world, all kinds of ground in it: a bit for each. */

@@ -5,6 +5,7 @@ import Ross.Modules.JobScheduler;
 import Ross.Modules.config.SceneConfig;
 import Ross.Modules.config.LiveSettings;
 import Ross.Modules.input.InputState;
+import Ross.Modules.input.MouseTravel;
 import Ross.Modules.profile.Profiler;
 import Ross.Modules.render.GpuScope;
 import Ross.Modules.render.RenderFeature;
@@ -25,8 +26,14 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class SceneManager {
 
-    /** What to draw: a scene and the view of it from the same tick. */
-    public record Drawn(Scene scene, FrameSnapshot view) { }
+    /** What to draw: a scene and the view of it from the same tick, with the mouse as that tick knew it. */
+    public record Drawn(Scene scene, FrameSnapshot view, MouseTravel mouse) {
+
+        /** The view with what the mouse has moved since the tick. */
+        public FrameSnapshot view(MouseTravel now) {
+            return scene.view().look(view, now.rightSince(mouse), now.downSince(mouse));
+        }
+    }
 
     /** A world being loaded in the background. {@code progress} goes from 0 to 1. */
     public record Loading(String name, float progress) { }
@@ -111,7 +118,7 @@ public final class SceneManager {
             active  = loading;
             loading = null;
         }
-        drawn    = new Drawn(active, active.view().snapshot(aspect));
+        drawn    = new Drawn(active, active.view().snapshot(aspect), MouseTravel.NONE);
         progress = loading == null ? null : new Loading(loading.name(), 0f);
     }
 
@@ -149,7 +156,7 @@ public final class SceneManager {
         }
 
         // After the jobs, so a frame never sees a tick that is still being worked on.
-        drawn = new Drawn(active, active.view().snapshot(aspect));
+        drawn = new Drawn(active, active.view().snapshot(aspect), input.mouse());
 
         // Only now: freeRetired runs before the frame reads drawn, so a scene it finds here must already be gone from
         // drawn. Retired any earlier, the old scene could be freed and then drawn by that same frame.

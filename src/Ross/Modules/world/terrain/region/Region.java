@@ -33,6 +33,7 @@ public final class Region {
     private final byte[]  flags    = new byte[N * N];
     private final byte[]  cliff    = new byte[N * N];
     private final byte[]  coastCliff = new byte[N * N];
+    private final byte[]  backed   = new byte[N * N];
     private final byte[]  humidity = new byte[N * N];
     private final byte[]  wetness  = new byte[N * N];
     private final short[] height   = new short[N * N];
@@ -56,6 +57,7 @@ public final class Region {
                 flags[to]    = work.flags[from];
                 cliff[to]    = toByte(work.cliff[from]);
                 coastCliff[to] = toByte(work.coastCliff[from]);
+                backed[to]   = toByte(work.backed[from]);
                 humidity[to] = toByte(work.humidity[from]);
                 wetness[to]  = toByte(work.wetness[from]);
                 height[to]   = (short) Math.round(work.height[from] * HEIGHT_STEPS);
@@ -97,6 +99,12 @@ public final class Region {
      * beach and a little way under the water, so that the cliff line can be drawn at a finer spacing.
      */
     public float coastCliff(int x, int z) { return fromByte(coastCliff[index(x, z)]); }
+
+    /**
+     * 0 to 1: whether land leads from here, not too far, to where mountains stand, as it does not on small islands and
+     * spits. Continues a little way over the water.
+     */
+    public float backed(int x, int z) { return fromByte(backed[index(x, z)]); }
 
     /** 0 to 1. */
     public float humidity(int x, int z) { return fromByte(humidity[index(x, z)]); }

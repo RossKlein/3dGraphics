@@ -1,13 +1,15 @@
 package Ross.Instance.features.terrain;
 
-import Ross.Modules.math.Vec3f;
 import Ross.Modules.render.GpuScope;
+import Ross.Modules.render.Mirror;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.render.RenderFrame;
 import Ross.Modules.render.RenderStage;
 import Ross.Modules.shaders.CurrentShader;
 import Ross.Modules.shaders.WaterShader;
 import Ross.Modules.world.World;
+
+import java.util.List;
 
 import static org.lwjgl.opengl.GL46.*;
 
@@ -30,21 +32,17 @@ final class WaterRenderer implements RenderFeature {
     private static final int SIDE = TerrainRing.WATER_SQUARE, VERTS = SIDE + 1;
 
     private final TerrainRenderer terrain;
+    private final WaterPatches    patches;
     private final int[] squares = new int[3 * World.LOD_COUNT * (TerrainRing.WATER_SQUARES + 1) * (TerrainRing.WATER_SQUARES + 1)];
 
     private WaterShader shader;
     private int         vao, corners, instances, current;
     private double      seconds;
 
-    /** Metres to which water is looked for, and that the camera moves until it is looked for again. */
-    private static final float LOOKED = 60, LOOKED_ANEW = 2;
-    /** Frames after which it is in any case, as tiles come in. */
-    private static final int   LASTS = 30;
-
-    private Vec3f nearest, lookedFrom;
-    private int   lookedAgo;
-
-    WaterRenderer(TerrainRenderer terrain) { this.terrain = terrain; }
+    WaterRenderer(TerrainRenderer terrain) {
+        this.terrain = terrain;
+        patches      = new WaterPatches(terrain.store());
+    }
 
     @Override public RenderStage stage() { return RenderStage.TRANSPARENT; }
 
@@ -93,17 +91,9 @@ final class WaterRenderer implements RenderFeature {
         return id;
     }
 
-    @Override
-    public void prepare(RenderFrame frame) {
-        Vec3f camera = frame.view().cameraPos();
-        if (lookedFrom != null && ++lookedAgo < LASTS && Math.abs(camera.x() - lookedFrom.x()) + Math.abs(camera.y() - lookedFrom.y())
-                                                         + Math.abs(camera.z() - lookedFrom.z()) < LOOKED_ANEW) return;
-        lookedAgo  = 0;
-        lookedFrom = new Vec3f(camera.x(), camera.y(), camera.z());
-        nearest    = terrain.waterNear(camera, LOOKED);
-    }
+    @Override public void prepare(RenderFrame frame) { patches.update(frame.view().cameraPos()); }
 
-    @Override public Vec3f mirrors() { return nearest; }
+    @Override public List<Mirror> mirrors() { return patches.found(); }
 
     @Override
     public void draw(RenderFrame frame) {

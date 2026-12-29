@@ -31,7 +31,7 @@ public final class GrassRenderer implements RenderFeature {
 
     public GrassRenderer(DrawnGround ground) { this.ground = ground; }
 
-    @Override public RenderStage stage() { return RenderStage.OPAQUE; }
+    @Override public RenderStage stage() { return RenderStage.SHADED; }
 
     @Override
     public void init(GpuScope gpu) {
@@ -40,7 +40,7 @@ public final class GrassRenderer implements RenderFeature {
     }
 
     @Override
-    public void draw(RenderFrame frame) {
+    public void place(RenderFrame frame) {
         clumps.begin(frame);
         for (Grass kind : Grass.values()) {
             int   on    = GroundType.where(kind);
@@ -55,6 +55,7 @@ public final class GrassRenderer implements RenderFeature {
         clumps.place(placer);
         glBindTextureUnit(WATER_UNIT, 0);
         ground.unbind();
-        clumps.draw();
     }
+
+    @Override public void draw(RenderFrame frame) { clumps.draw(); }
 }

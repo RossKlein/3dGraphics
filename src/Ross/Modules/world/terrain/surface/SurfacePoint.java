@@ -31,6 +31,8 @@ public final class SurfacePoint {
     boolean beforeCliff;
     /** 0 to 1: how much of a mountain this is. */
     double mountain;
+    /** Metres of the tableland that a mountain is cut down to at the coast. {@link CliffLayer} raises the ground by it. */
+    double table;
     /** 0 to 1: how bare the rock of a mountain is. Kept apart from {@link #rock}, which is that of coastal cliffs. */
     double mountainRock;
     /** The perch of the last cell that {@link MountainFeatures} looked at. */
@@ -76,6 +78,7 @@ public final class SurfacePoint {
         rock = 0;
         beforeCliff = false;
         mountain = 0;
+        table = 0;
         mountainRock = 0;
         damp = 0;
         fresh = 0;

@@ -42,7 +42,8 @@ void main() {
     }
 
     vec3 rel = placeOf(pixel);
-    sunReach = sunShadow(rel, s.facet);
+    sunReach   = sunShadow(rel, s.facet);
+    underCloud = shadeOfClouds(rel);
     vec3 lit = sunAndSky(s.normal, 1.0) * s.colour;
     if (s.kind == AS_GRASS) lit += s.colour * grassGlow(rel) * s.glow;
     if (s.kind == AS_LEAF)  lit += s.colour * leafGlow(rel, s.normal) * s.glow;

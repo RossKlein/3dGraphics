@@ -28,6 +28,8 @@ public final class Spot {
     double shore;
     /** 0 to 1: how much of a coastal cliff's face or rim, and of a mountain, this is. */
     double coastCliff, mountain;
+    /** 0 to 1: how much of a coastal cliff is one sheer wall, and how much of it goes up in steps. */
+    double sheer, stepped;
     /** Metres that the ground here lies above its surroundings, positive on ridges and rims, negative at a foot. */
     double prominence;
     /** Soil colour as 0xRRGGBB, and whether it is loose sand or shingle. */
@@ -92,6 +94,8 @@ public final class Spot {
         shore = ground.probe.shore();
         coastCliff = ground.probe.coastCliff();
         mountain = ground.probe.mountain();
+        sheer = ground.probe.sheer();
+        stepped = ground.probe.stepped();
         soil = ground.probe.soil();
         sandy = ground.probe.sandy();
         shingle = ground.probe.shingle();

@@ -48,6 +48,9 @@ In full shade (less than 18 % of the sun) there are no shadows: the shadow maps 
 scattered things out of them. For that the processor gets a copy with the lightest value of every 200 m. What a tree would cast its
 shadow on lies on the same ray to the sun as the tree, so it is just as dark.
 
+What lies in the shade of a cloud has a light of its own (`common/light.glsl`, "In the shade of a cloud"): more of it, a little bluer, and more from
+above than from the sides, so that shapes still show.
+
 ## Wind
 
 `common/wind.glsl`: gusts travel over the land. Trunks hardly move. Branches and their leaves
@@ -74,7 +77,7 @@ Shows how far off things in a forest are, long before the haze of the whole worl
 - **How:** `lay.glsl` goes along the view to what each pixel shows, in 12 steps. Mist gets thinner upwards from the ground (`DEEP`), so
   crowns stand out of it. It begins 12 to 45 m from the camera and is thicker while the sun is low and at night.
 - **Order:** last of what is seen through, over water and clouds. It knows only the depth of solid things, so on water it reaches down to the bed.
-- **To change:** `THICK` first, then `SHADE` for its colour. Shadows do not show in it, so there are no beams of light between the trees.
+- **To change:** `THICK` first, then `SHADE` for its colour. Shadows do not show in it; beams of light between the trees are drawn by themselves, see [shadows-and-shafts.md](shadows-and-shafts.md).
 
 ## Cost
 

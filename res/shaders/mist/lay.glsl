@@ -2,6 +2,7 @@
 #include "common/atmosphere.glsl"
 #include "common/dither.glsl"
 #include "common/ground.glsl"
+#include "mist/at.glsl"
 
 // Lays the mist over the world: how much of it the view passes through on its way to what a pixel shows, by the map of map.glsl.
 // It lies on the ground and gets thinner upwards.  Defines supplied by MistShader: RING_VERTS, LOD_COUNT, RING.
@@ -11,7 +12,7 @@ layout(location = 0, index = 0) out vec4 light;
 layout(location = 0, index = 1) out vec4 through;    // how much of what is behind still shows
 
 layout(binding = 5) uniform sampler2D uSceneDepth;
-layout(binding = 16) uniform sampler2D uMist;        // of map.glsl
+layout(location = 0) uniform float uSunward;         // 1 if it is brighter towards the sun, or 0 if shafts/gather.glsl sees to that
 
 // ---- Tuning ---------------------------------------------------------------
 const float THICK     = 0.0015;               // share of the light lost on a metre where it is thickest: the simplest one to change
@@ -29,9 +30,7 @@ const int   STEPS     = 12;
 const float TOP = 5.0 * DEEP;    // metres over what is seen from which on there is as good as none
 
 float mistAt(vec3 rel) {
-    // The points of the map are those of the ring.
-    vec2 at    = ((rel.xz - uRings[RING].xy) / uRings[RING].z + float(NV / 2) + 0.5) / float(NV);
-    vec2 found = textureLod(uMist, at, 0.0).xy;
+    vec2 found = mistOver(rel);
     return found.y * exp(-max(rel.y + uCameraPos.y - found.x, 0.0) / DEEP);
 }
 
@@ -57,7 +56,7 @@ void main() {
     if (mist < 0.002) discard;
 
     vec3 colour = paleSky(uTimeOfDay, ray) * SHADE;
-    colour += uSunColor * (SUNWARD * pow(max(dot(ray, uSunDir), 0.0), 5.0) * smoothstep(0.0, 0.15, uSunDir.y));
+    colour += uSunColor * (uSunward * SUNWARD * pow(max(dot(ray, uSunDir), 0.0), 5.0) * smoothstep(0.0, 0.15, uSunDir.y));
     light   = vec4(colour * mist, 0.0);
     through = vec4(vec3(1.0 - mist), 1.0);
 }

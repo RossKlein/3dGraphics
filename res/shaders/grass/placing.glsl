@@ -1,5 +1,6 @@
 // Where clumps are placed: a group of TILE by TILE to a tile, each of which stands or not.
 // Needs common/frame.glsl, grass/noise.glsl, grass/kinds.glsl.  Defines supplied by GrassKinds: TILE, BINS, NEAR_BINS.
+#include "shadow/marks.glsl"
 
 layout(local_size_x = TILE, local_size_y = TILE) in;
 
@@ -45,7 +46,7 @@ void gather(int kind, vec2 pos, float lift, inout float some, inout float size) 
 // 0 to 1: where there are stands of tall grass.  more is 0, above it where there are to be more of them and below where fewer.
 float standsAt(vec2 pos, float more) { return smoothstep(0.56, 0.68, standsField(pos, more)); }
 
-// Hands a clump on to be drawn.
+// Hands a clump on to be drawn.  lit is times the sun that it gets, which light.glsl looks up once there are shadows; here it is only marked where.
 void place(int kind, ivec2 cell, vec2 pos, vec3 foot, float size, vec3 normal, vec3 ground, float lit, float lush) {
     lush = round(lush * 15.0) / 15.0;    // as it is handed on
     float whole = bladesOf(kind, lush);
@@ -72,6 +73,7 @@ void place(int kind, ivec2 cell, vec2 pos, vec3 foot, float size, vec3 normal, v
         atomicAdd(commands[bin].instances, 0xFFFFFFFFu);    // minus one
         return;
     }
+    needShadow(sunlitAt(foot, kind, size));
     uvec3 bits = uvec3(round(vec3(lit, 0.5 + 0.5 * normal.xz) * 255.0));
     clumps[first + at] = Clump(foot, packUnorm2x16(vec2(size, LAID > 1.0 ? toneAt(pos, 0.0) : 0.5)), pcg(uint(cell.x) + pcg(uint(cell.y) + pcg(uint(kind)))),
             uint(kind) | bits.x << 4 | bits.y << 12 | bits.z << 20 | uint(lush * 15.0 + 0.5) << 28, packUnorm4x8(vec4(ground, gust)), share);

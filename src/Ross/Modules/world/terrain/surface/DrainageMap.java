@@ -30,6 +30,9 @@ final class DrainageMap {
     private static final double HOLLOW = 13;
     private static final int    LARGEST_LAKE = 70;
 
+    /** Metres of a tableland, which is taken to be there on small islands too, from which on it is taken for a mountain. */
+    private static final double TABLELAND = 40;
+
     private static final Detail ROLL = new Detail(32), FINE = new Detail(8);
 
     /** World index of the first cell each way. */
@@ -119,10 +122,10 @@ final class DrainageMap {
                 ground[i] = route[i] = -1;
                 continue;
             }
-            double much = rules.mountain(x(i), z(i), shore[i]);
+            double much = rules.mountain(x(i), z(i), shore[i]), table = rules.tableland(x(i), z(i), shore[i]);
             ground[i]   = (float) Math.max(.5, hills.height(x(i), z(i), shore[i], ROLL));
-            route[i]    = ground[i] + (float) (460 * much);
-            mountain[i] = much > .12;
+            route[i]    = ground[i] + (float) (460 * much + table);
+            mountain[i] = much > .12 || table > TABLELAND;
         }
     }
 

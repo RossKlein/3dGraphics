@@ -49,7 +49,17 @@ Milliseconds of the graphics card for a frame, RTX 3080 laptop, 2560 x 1332, ful
   jungle 45% of the leaf triangles were of trees with no pixel in front. The first pass now writes the number of each tree beside the depth, into a texture of the
   light pass that the colours overwrite; what is left there is coloured. Saves 1.1 ms in the jungle, nothing from high up, and changes no pixel.
   Their depth still has to be drawn, as only that tells who is in front.
-- **What is left in the jungle** is the trees themselves: 12 of 24 ms on the screen and 5 in shadows.
+- **Parts of trees** (2026-12-28, `TreeMesh.part`, `Hiding`): a tree that shows is mostly hidden itself. Its triangles are now in parts of 64 to 1,024 that are close
+  together, each with a box. The card first looks at whole trees, then at the parts of those that show, and draws and colours only what is left. Five places inland:
+
+  | | Forest floor | Among the crowns | 200 m up | 660 m up | 1,500 m up |
+  |---|---|---|---|---|---|
+  | Before | 24.0 | 20.7 | 15.5 | 13.8 | 13.9 |
+  | After | 22.5 | 18.3 | 14.7 | 13.4 | 12.9 |
+
+  At most 0.4% of the pixels change, all but a few by next to nothing: patches of light and shade on the forest floor. Shadows take 0.2 ms more low down, as thinned trees are now thinned part by part.
+  The parts wait in a queue. How many of them the card works through is a fixed number: it once went by a number in the queue's head, the reset of that number sometimes left garbage there, and the card hung.
+- **What is left in the jungle** is the trees themselves: about 8 of 22 ms on the screen and 5 in shadows, where parts were not left out yet. That is built since, see [shadows-and-shafts.md](shadows-and-shafts.md).
 
 ## 1. Shadows that follow what can be seen
 

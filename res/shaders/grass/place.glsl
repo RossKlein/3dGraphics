@@ -1,6 +1,5 @@
 #version 460 core
 #include "common/frame.glsl"
-#include "common/shadow.glsl"
 #include "common/ground.glsl"
 #include "common/bare.glsl"
 #include "grass/noise.glsl"
@@ -100,6 +99,5 @@ void main() {
     size *= 0.5 + 0.5 * soil;
     if (chance >= some) return;
 
-    float lit = sunShadow(foot + vec3(0.0, 0.3 * HIGH * size, 0.0), facet);
-    place(kind, cell, pos, foot, size, facet, ground.colour.rgb, lit, lush);
+    place(kind, cell, pos, foot, size, facet, ground.colour.rgb, 1.0, lush);
 }

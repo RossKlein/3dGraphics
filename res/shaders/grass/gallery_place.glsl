@@ -1,6 +1,5 @@
 #version 460 core
 #include "common/frame.glsl"
-#include "common/shadow.glsl"
 #include "grass/noise.glsl"
 #include "grass/gallery.glsl"
 #include "grass/kinds.glsl"
@@ -47,7 +46,7 @@ void main() {
     if (rnd(cell, 4) >= some) return;
 
     const vec3 UP = vec3(0.0, 1.0, 0.0);
-    float lit = sunShadow(foot + 0.3 * HIGH * size * UP, UP) * (shape == SHADED ? dapples(pos) : 1.0);
+    float lit = shape == SHADED ? dapples(pos) : 1.0;
     int   rgb = int(more.z);
     place(kind, cell, pos, foot, size, UP, vec3(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255) / 255.0, lit, 1.0);
 }

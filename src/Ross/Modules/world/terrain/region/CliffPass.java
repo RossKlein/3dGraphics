@@ -5,11 +5,17 @@ import Ross.Modules.world.terrain.noise.NoiseLayer;
 import static Ross.Modules.world.terrain.noise.Curves.clamp;
 import static Ross.Modules.world.terrain.noise.Curves.smoothstep;
 
-/** Fills in where coastal cliffs start, how far they spread and whether they meet the water. */
+/** Fills in where coastal cliffs start, how far they spread and whether they meet the water, and which coast has high land behind it. */
 public final class CliffPass implements RegionPass {
 
     /** Metres out from land that {@link RegionWork#coastCliff} carries on over the water. */
     private static final float SEAWARD = 112f;
+    /** Metres from the shore from which land has room for mountains. */
+    private static final float ROOM = 600f;
+    /** Metres of way over land from there up to which a coast is backed by it, and from which it is not. */
+    private static final double BACKED = 700, NOT_BACKED = 900;
+    /** Metres that a step of 1 in {@link GridDistance#pathLength} is long. */
+    private static final double STEP = RegionCoord.CELL_SIZE / 10.0;
 
     @Override
     public void run(RegionWork work, LandRules rules) {
@@ -21,12 +27,23 @@ public final class CliffPass implements RegionPass {
                 int i = work.index(x, z);
                 if (path[i] == Integer.MAX_VALUE) continue;
                 double wx = work.worldX(x), wz = work.worldZ(z);
-                double spread = path[i] * 1.6;
+                double spread = path[i] * STEP;
                 shape(work, rules, i, wx, wz, spread);
                 work.coastCliff[i] = (float) coastCliff(rules, wx, wz, spread);
             }
         }
+        findBacked(work);
         carryOverWater(work);
+    }
+
+    /** By the way over land and not the distance: an island just off a mountainous coast is no part of it. */
+    private static void findBacked(RegionWork work) {
+        boolean[] room = new boolean[work.land.length];
+        for (int i = 0; i < room.length; i++) room[i] = work.land[i] && work.shore[i] >= ROOM;
+        int[] path = GridDistance.pathLength(room, work.land, RegionWork.SIZE, (int) (NOT_BACKED / STEP));
+        for (int i = 0; i < path.length; i++) {
+            if (path[i] != Integer.MAX_VALUE) work.backed[i] = (float) smoothstep(NOT_BACKED, BACKED, path[i] * STEP);
+        }
     }
 
     /** Cliffs stand out into the sea and the surface blends neighbouring cells, so the water near them needs it too. */
@@ -34,7 +51,9 @@ public final class CliffPass implements RegionPass {
         for (int i = 0; i < work.land.length; i++) {
             if (work.land[i] || work.shore[i] > SEAWARD) continue;
             int land = work.nearestLand[i];
-            if (land != GridDistance.NONE) work.coastCliff[i] = work.coastCliff[land];
+            if (land == GridDistance.NONE) continue;
+            work.coastCliff[i] = work.coastCliff[land];
+            work.backed[i] = work.backed[land];
         }
     }
 

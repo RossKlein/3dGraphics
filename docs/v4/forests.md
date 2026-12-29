@@ -293,12 +293,15 @@ the hectare and a mix. `TreePlacer` asks the ground about each tree.
 - **None in placed rocks** either (`RockCover`), by the rough shapes the rocks are laid by. Rocks of 7 m and less are not asked about.
 - **Five versions by distance** (`Versions`), sooner for small trees, which look as small as large ones do further off. The distance is
   that to the nearest part of the crown (`Crown`): all leaves are there up to some 60 m from it. The last two are
-  flat pictures. Trees dissolve towards 2,400 m.
+  flat pictures.
+- **Trees end 2,400 m away up to 500 m above the sea,** and from there ever further off, up to 4,000 m from 1,500 m on (`TreeSquare.Trees.seen`), where the haze hides it. They
+  dissolve over the last 15%. That is along the ground: in a straight line, the forest shrank as one climbed. The ground takes the colour of the forest by the same distance
+  (`CANOPY`, `GroundTextures.treesEnd`). All to 4,000 m are always there, which takes 3.4 MB, and they arrive in time at 400 m/s. A world is shown once those within 1,000 m are there.
 - **Trees are drawn before the ground,** so that ground they hide is not lit.
 - **The furthest version** takes over from 330 to 420 m and draws about five neighbouring bunches of leaves as one picture (`Bunches`):
   277 triangles a tree, no branches. It also casts into the widest layer of the shadow map.
 - **Cost,** same laptop and size, hot: about 15 ms a frame from 900 m up, 25 low over jungle. There the trees near by take most, then
-  their shadows.
+  their shadows. Over nothing but jungle at 2560 x 1440: 17.0 ms from 500 m up, 15.7 from 750, 16.4 from 1,000 and 18.2 from 1,500; to 4,000 m from 500 m up it would be 19.6.
 - **Left out of the tables so far:** gaps, the middle of swamps, windswept trees, trees on sand, giants in valleys.
 
 ## Next steps

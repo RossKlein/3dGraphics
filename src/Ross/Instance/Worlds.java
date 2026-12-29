@@ -2,6 +2,7 @@ package Ross.Instance;
 
 import Ross.Instance.features.clouds.CloudFeature;
 import Ross.Instance.features.mist.MistRenderer;
+import Ross.Instance.features.mist.ShaftRenderer;
 import Ross.Instance.features.corals.CoralFeature;
 import Ross.Instance.features.accents.AccentFeature;
 import Ross.Instance.features.accents.AccentGalleryFeature;
@@ -85,6 +86,7 @@ public final class Worlds {
     private static List<SceneFeature> overworldFeatures(SceneConfig config) {
         MadeStore      made    = MadeStore.of(Long.toHexString(config.seed()));
         TerrainFeature terrain = new TerrainFeature(sharedStore(), config);
+        MistRenderer   mist    = new MistRenderer(terrain.drawnGround());
         return List.of(
                 SceneFeature.drawing(new SkyRenderer()),
                 // before the ground, much of which they hide, so that it is not lit there
@@ -97,7 +99,8 @@ public final class Worlds {
                 SceneFeature.drawing(new SeaRenderer(terrain.drawnGround())),
                 SceneFeature.drawing(terrain.water()),
                 new CloudFeature(),    // over all water
-                SceneFeature.drawing(new MistRenderer(terrain.drawnGround())),
+                SceneFeature.drawing(mist),
+                SceneFeature.drawing(new ShaftRenderer(terrain.drawnGround(), mist)),
                 new MinimapFeature(terrain.regions()),
                 clearingOut(made));
     }

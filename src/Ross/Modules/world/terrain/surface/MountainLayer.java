@@ -9,7 +9,7 @@ import static Ross.Modules.world.terrain.noise.RockNoise.*;
 
 /**
  * The shape of mountains: ridges that run as chains of summits, with side ridges and gullies off them, cut into large
- * flat faces by {@link MountainFacets}.
+ * flat faces by {@link MountainFacets}. Also says how high the tableland is that is left of them at the coast.
  */
 public final class MountainLayer implements SurfaceLayer {
 
@@ -44,9 +44,12 @@ public final class MountainLayer implements SurfaceLayer {
 
     @Override
     public void apply(SurfacePoint point) {
-        if (point.shore < 0) return;
-        // No mountain stands within 450 m of the coast
-        double amount = point.shore > 450 ? amount(point) : 0;
+        if (point.shore <= -CliffLayer.REACH_TO_SEA) return;
+        double whole = whole(point, point.x, point.z);
+        point.table = rules.tableland(point.x, point.z, point.shore, whole);
+        if (point.table > 0) point.table *= point.region.backed();
+        // No mountain itself stands near the coast. The edge of the whole is smoothed out, or it would be a wall
+        double amount = whole * smoothstep(LandRules.MOUNTAIN_FROM, LandRules.MOUNTAIN_FULL, point.shore);
         point.mountain = amount;
         if (amount <= 0) return;
         if (point.facets == null) point.facets = new MountainFacets(noise, this::mass, point.detail);
@@ -78,14 +81,9 @@ public final class MountainLayer implements SurfaceLayer {
     }
 
     /**
-     * {@link LandRules#mountain}, with its edge smoothed out: a spline over its values at the corners of a coarse grid,
-     * or it would be a wall. The corners are kept, as neighbouring points share them.
+     * {@link LandRules#mountain} at any place, as if it were far from the shore: a spline over its values at the corners
+     * of a coarse grid. The corners are kept, as neighbouring points share them.
      */
-    private double amount(SurfacePoint point) {
-        return whole(point, point.x, point.z) * smoothstep(450, 1300, point.shore);
-    }
-
-    /** The amount at any place, as if it were far from the shore. */
     private double whole(SurfacePoint point, double x, double z) {
         double gx = x / EDGE, gz = z / EDGE;
         long i = (long) Math.floor(gx), j = (long) Math.floor(gz);

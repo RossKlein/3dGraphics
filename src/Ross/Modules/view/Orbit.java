@@ -29,14 +29,23 @@ public final class Orbit implements MovementController {
 
     @Override
     public Camera move(Camera camera, InputState input, double seconds) {
-        // Rebuilding the position from the distance would let rounding make an idle camera creep.
-        if (input.mouseX() == 0 && input.mouseY() == 0 && input.scroll() == 0) return camera;
+        return circle(camera, input.mouseX(), input.mouseY(), input.scroll());
+    }
 
-        Quaternion rotation = MouseLook.turn(camera.rotation(), input, settings.now().mouseSensitivity());
+    @Override
+    public Camera look(Camera camera, float mouseX, float mouseY) {
+        return circle(camera, mouseX, mouseY, 0);
+    }
+
+    private Camera circle(Camera camera, float mouseX, float mouseY, float scroll) {
+        // Rebuilding the position from the distance would let rounding make an idle camera creep.
+        if (mouseX == 0 && mouseY == 0 && scroll == 0) return camera;
+
+        Quaternion rotation = MouseLook.turn(camera.rotation(), mouseX, mouseY, settings.now().mouseSensitivity());
 
         Vec3f offset = camera.position().sub(camera.position(), target);
         float distance = (float) (Math.sqrt(offset.dot(offset, offset))
-                * Math.pow(DISTANCE_PER_SCROLL_STEP, input.scroll()));
+                * Math.pow(DISTANCE_PER_SCROLL_STEP, scroll));
         distance = Math.max(MIN_DISTANCE, Math.min(MAX_DISTANCE, distance));
 
         Vec3f position = target.add(target, rotation.rotate(rotation, BACK).mult(distance));

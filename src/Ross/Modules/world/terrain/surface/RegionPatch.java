@@ -30,6 +30,7 @@ final class RegionPatch {
     private final float[] open;
     private final float[] rough;
     private final float[] coastCliff;
+    private final float[] backed;
     private final float[] depth;
     /** 1 for a cell where corals grow, else 0. */
     private final float[] coral;
@@ -62,6 +63,7 @@ final class RegionPatch {
         open = new float[cells];
         rough = new float[cells];
         coastCliff = new float[cells];
+        backed = new float[cells];
         depth = new float[cells];
         coral = new float[cells];
         damp = new float[cells];
@@ -143,6 +145,7 @@ final class RegionPatch {
                 open[i] = region.open(cx, cz);
                 rough[i] = region.rough(cx, cz);
                 coastCliff[i] = region.coastCliff(cx, cz);
+                backed[i] = region.backed(cx, cz);
                 depth[i] = signed > 0 ? DepthPass.AT_SHORE : region.depth(cx, cz);
                 coral[i] = (region.flags(cx, cz) & Region.CORAL) != 0 ? 1 : 0;
                 // At the shore the two are the same, so that the value has no step there
@@ -201,6 +204,9 @@ final class RegionPatch {
     double coastCliff() {
         return smooth(coastCliff);
     }
+
+    /** {@link Region#backed} between the cells. */
+    double backed() { return smooth(backed); }
 
     /** 0 to 1: how much of what is around is sand, or low coast behind it. */
     double sandy() {

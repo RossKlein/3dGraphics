@@ -11,8 +11,9 @@ void writeSurface(Surface s) {
     // Faces are turned to the camera, which may be on their other side.
     vec3 facet = s.kind == AS_PLAIN && dot(s.facet, s.normal) < 0.0 ? -s.facet : s.facet;
     sunReach   = sunShadow(vRelPos, facet);
+    underCloud = shadeOfClouds(vRelPos);
     vec3 lit   = sunAndSky(s.normal, 1.0) * s.colour;
     if (s.kind == AS_LEAF) lit += s.colour * leafGlow(transpose(mat3(uView)) * seen, s.normal) * s.glow;
-    panoramaLight    = vec4(lit, 1.0);
+    panoramaLight    = vec4(lit / 2.0, 1.0);    // PANORAMA_BRIGHT
     panoramaDistance = length(seen);
 }

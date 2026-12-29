@@ -103,6 +103,8 @@
         <div class="row"><span class="label">X</span><span class="value">{{posX}}</span></div>
         <div class="row"><span class="label">Y</span><span class="value">{{posY}}</span></div>
         <div class="row"><span class="label">Z</span><span class="value">{{posZ}}</span></div>
+        <div class="row"><span class="label">Heading</span><span class="value">{{heading}}</span></div>
+        <div class="row"><span class="label">Pitch</span><span class="value">{{pitch}}</span></div>
     </div>
 
 </body>

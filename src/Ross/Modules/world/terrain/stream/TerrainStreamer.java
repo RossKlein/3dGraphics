@@ -300,10 +300,9 @@ public final class TerrainStreamer {
      */
     private Job tileJob(TileKey key, List<Job> newRegions) {
         // By priority, because within one the scheduler goes by when a job became ready, and a coarse tile can
-        // be the last to become so.
-        Job.Priority priority = key.level() >= World.LOD_COUNT - 2 ? Job.Priority.HIGH
-                              : key.level() >= 2                   ? Job.Priority.NORMAL
-                              : Job.Priority.LOW;
+        // be the last to become so. All come before what stands on them: there are few, and nobody is to see the ground
+        // under the camera wait for thousands of squares of trees far away.
+        Job.Priority priority = key.level() >= World.LOD_COUNT - 2 ? Job.Priority.HIGH : Job.Priority.NORMAL;
         return onRegions("terrain:tile " + key.level() + " " + key.x() + "," + key.z(), priority,
                 touching(key, key), newRegions, (self, near) -> {
                     TerrainTile tile = pipeline.tile(key, near);
@@ -313,7 +312,7 @@ public final class TerrainStreamer {
 
     /** As {@link #tileJob}, for a square of what is strewn over the ground. */
     private Job squareJob(Scatter scatter, SquareKey key, List<RegionCoord> coords, List<Job> newRegions) {
-        Job.Priority priority = key.layer().reach() > OUTLINE_REACH ? Job.Priority.NORMAL : Job.Priority.LOW;
+        Job.Priority priority = key.layer().reach() > OUTLINE_REACH ? Job.Priority.LOW : Job.Priority.IDLE;
         return onRegions("terrain:" + scatter.name() + " " + key.layer() + " " + key.x() + "," + key.z(), priority, coords,
                 newRegions, (self, near) -> {
                     Square square = scatter.place(key, near, self::isCancelled);

@@ -5,9 +5,12 @@
 // Blends the picture of this frame into those before it, known as TAA.  Every frame is drawn shifted by another part of
 // a pixel, so that together they show what is thinner than one, such as leaves and vines, instead of now and then.  What
 // a pixel shows is looked up where it was in the picture before, for a world that stands still while the camera moves.
+// What is there in some frames only, such as a vine that dissolves in a weave of pixels, would keep flickering by the share that every new
+// frame has.  So what stays in its place gets a much smaller one, and while the camera stands each pixel keeps in mind how far apart the
+// colours around it have been.
 
 in  vec2 uv;
-out vec4 fragColor;
+out vec4 fragColor;      // a: how far old ones may be in brightness, as reach.x below
 
 layout(binding = 0) uniform sampler2D uScene;
 layout(binding = 1) uniform sampler2D uSceneDepth;
@@ -22,9 +25,12 @@ layout(location = 4) uniform bool uAnyBefore;
 const vec2  NEW      = vec2(0.15, 0.08);    // share of the new frame: less is steadier, but shows its trails longer
 const vec2  SOFTNESS = vec2(0.33, 0.60);    // pixels, the standard deviation of the blur of a new frame: more is softer and steadier
 const vec2  SHARPEN  = vec2(0.45, 0.0);     // how much of its difference to what is around is added to a pixel
+const float STILL    = 0.03;    // NEW for what is in the same place of the picture as before; all of NEW from a pixel to a frame on
 // By how much of the world one pixel covers, so that zooming in on something far makes it sharp.
 const vec2  FAR      = vec2(0.03, 0.25);    // metres to a pixel, some 20 m and 180 m away in a picture 1000 pixels high
 const float SPREAD   = 1.5;     // how far, in standard deviations of the colours around a pixel, old ones may be from them
+const float KEPT     = 0.90;    // how much of that is left a frame later, as long as the camera stands: moving it would leave trails
+const float TINTS    = 0.4;     // and how much of it counts for colour, apart from brightness
 
 // Brightness apart from colour, in which the bounds of a few colours fit them closer.
 vec3 split(vec3 c) { return vec3(dot(c, vec3(0.25, 0.5, 0.25)), 0.5 * (c.r - c.b), dot(c, vec3(-0.25, 0.5, -0.25))); }
@@ -71,7 +77,8 @@ void main() {
     mean /= 9.0;
     vec3 now = sum / total;
     now += mix(SHARPEN.x, SHARPEN.y, far) * (now - mean);
-    fragColor = vec4(max(join(now), 0.0), 1.0);
+    vec3 reach = SPREAD * sqrt(max(squares / 9.0 - mean * mean, 0.0)) + 1e-4;
+    fragColor  = vec4(max(join(now), 0.0), reach.x);
     if (!uAnyBefore) return;
 
     // By the nearest thing around, so that its edge moves along with it.
@@ -83,11 +90,16 @@ void main() {
     vec2 at      = uv + 0.5 * (then.xy * uZoomBefore / -then.z - ndc);
     if (any(lessThan(at, vec2(0.0))) || any(greaterThan(at, vec2(1.0)))) return;
 
-    vec3  reach = SPREAD * sqrt(max(squares / 9.0 - mean * mean, 0.0)) + 1e-4;
+    // Any move at all counts here, or what is uncovered behind something near would remember it.
+    mat3  turned = mat3(uView) - mat3(uViewBefore);
+    float stands = 1.0 - min(1000.0 * (length(uMoved) + length(turned[0]) + length(turned[1]) + length(turned[2])), 1.0);
+    reach        = max(reach, stands * KEPT * textureLod(uBefore, at, 0.0).a * vec3(1.0, TINTS, TINTS));
+    fragColor.a  = reach.x;
     // Along a curve, as plain mixing would blur the old picture more with every frame that the camera moves.
     // What is far from every colour around here is something that no longer is, and is drawn in to them.
     vec3  away  = split(alongCurve(uBefore, at)) - mean;
     vec3  parts = abs(away / reach);
     vec3  old   = mean + away / max(1.0, max(parts.x, max(parts.y, parts.z)));
-    fragColor.rgb = max(join(mix(old, now, mix(NEW.x, NEW.y, far))), 0.0);
+    float moves = min(length((at - uv) * size), 1.0);
+    fragColor.rgb = max(join(mix(old, now, mix(STILL, mix(NEW.x, NEW.y, far), moves))), 0.0);
 }

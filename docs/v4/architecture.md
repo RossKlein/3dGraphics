@@ -42,6 +42,11 @@ Rules
 - `Window`, `InputHandler`, `Engine` loops
 - `InputState`: immutable copy of the keys, with the mouse and wheel movement since the last tick. `InputHandler` collects it on the
   render/main thread, as GLFW requires; the update thread takes one per tick
+- `RawMouse`: a thread that fetches the mouse's own reports from Windows, many at a time, while the cursor is disabled: movement, buttons
+  and wheel. Windows then sends no other messages of the mouse. GLFW takes those on the render thread until none is left, which with a
+  mouse of 4000 reports a second took 2.8 ms a frame and 81 at worst; without them it is 0.02 and 0.7. In menus and behind other
+  windows the thread stops listening and GLFW has the mouse
+- `MouseTravel`: all that the mouse has moved so far. The tick and the frame both read it, so neither takes movement from the other
 
 **Jobs** - worker threads, locks, atomics
 - `Job`, `JobScheduler` (workers by the machine: 10 of 16 threads, frame + streaming lanes, GL lane), `CancelToken`; `profile/`: threads note scopes, the profiler thread adds them up into a `Profile`, `GpuTimer` adds the graphics card
@@ -116,18 +121,23 @@ Two loops run at once, both targeting 100 per second (10 ms). They never wait fo
   and the rock renderer reads the squares; neither is a GL job.
 
 **Render frame (render thread)**
-1. Platform: poll window and input events.
-2. Renderer: read the newest snapshot once and use only that for the whole frame.
+1. Platform: poll window and input events, after the wait for the screen, so that they are fresh.
+2. Renderer: read the newest snapshot once and use only that for the whole frame. `WorldView.look` turns it by what the mouse
+   has moved since its tick. The camera itself stays with the update thread, which turns it by the same movement at the next tick.
 3. Jobs: run queued GL uploads, up to 2 ms.
 4. Renderer: shift each terrain ring to the snapshot camera and copy newly exposed strips from `TerrainStore`.
-   Missing tile: use the coarser parent tile and mark the area for replacement.
-5. Renderer: draw the scene's features into the world buffer: sky, terrain (nearest ring first), rocks, sea.
+   Missing tile: use the coarser parent tile and mark the area for replacement. Meanwhile `FrameHelpers` look up the squares of trees and
+   other strewn things (`RenderFeature.find`), and then work out what of them each picture shows and write it into the `FrameList`, one thread to
+   a feature and picture (`Listing`). The render thread only makes room in the list and sends squares that are new.
+5. Renderer: draw the scene's features into the world buffer, by `RenderStage`: solid things, then the shadows that those and the air before
+   them need, then what looks up shadows while it is drawn (grass), the light, and what can be seen through, last the shafts of light. See
+   [shadows-and-shafts.md](shadows-and-shafts.md): whatever looks up the shadow map must be marked before, or it finds shadows missing.
 6. Renderer: smooth the picture (`Smoothing`: by `TemporalBlend`, a blend with the frames before known as TAA, or edges by
    FXAA; either with a slight blur far away or without), then run the scene's post passes, for example god rays,
    and show the result as an eye sees it that is used to the light (`EyeAdaptation`, below). All of this has as many pixels as
    the resolution in the settings menu says (50 to 100 % of the window's, across and up); showing it is what stretches it to
    the window, along a curve that keeps it sharp. The UI always has all pixels. Distant scattered things get simpler a bit sooner at a low
-   resolution, as their detail goes by pixels. God rays are gathered on half of the picture's pixels across and up.
+   resolution, as their detail goes by pixels. Light shafts, and the god rays that they replace while they are on, are gathered on half of the picture's pixels across and up.
 7. UI: draw HUD and debug overlay.
 8. Platform: swap buffers.
 
@@ -306,6 +316,8 @@ call per object, and rendering state while an update changes it.
 Today: render thread + update thread (mostly asleep) + **one pool of workers** (3 to 10, by the machine, see `EngineConfig`).
 The pool has a frame lane and a streaming lane. Frame jobs go first, and at most 2 streaming jobs run at once,
 so a worker is always free for frame work. GL jobs have their own lane, drained by the render thread.
+What the frame itself waits for, its draw lists, is done by up to 3 threads of its own (`FrameHelpers`), as the workers may be busy with
+jobs of hundreds of milliseconds. The render thread takes part once its own loading is done.
 
 Job size target: about 1-5 ms. Smaller work runs inline; larger work gets split.
 
@@ -368,7 +380,7 @@ tile immutable once stored -> ring copies the parts it needs.
 | Record | Holds |
 |---|---|
 | `EngineConfig` | tick rate, workers, streaming cap, GL upload budget |
-| `UserSettings` | window size, open maximized, FOV, mouse sensitivity, flying speed, vsync, frame cap, resolution, wireframe, shadow map |
+| `UserSettings` | window size, open maximized, FOV, mouse sensitivity, flying speed, vsync, frame cap, resolution, light shafts, wireframe, shadow map |
 | `SceneConfig` | per world: seed, starting time of day, haze, near plane, camera start and speed |
 
 **Settings that are saved.** `settings.properties` in the working directory (not in git) is read once, when the program

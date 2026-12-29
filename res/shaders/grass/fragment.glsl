@@ -2,6 +2,7 @@
 #include "common/frame.glsl"
 #include "common/atmosphere.glsl"
 #include "common/light.glsl"
+#include "common/cloudshade.glsl"
 #include "common/glow.glsl"
 
 in vec3  vRelPos;
@@ -25,6 +26,7 @@ void main() {
     writeFinished(vec4(colour * vOpen, 1.0));    // the light comes when the picture is seen
     return;
 #endif
+    underCloud  = shadeOfClouds(vRelPos);
     vec3 lit    = sunAndSky(n, 1.0) * colour * vOpen;
 
     lit += colour * grassGlow(vRelPos) * (vOpen * vThin);

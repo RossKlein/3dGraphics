@@ -16,6 +16,13 @@ public final class LandRules {
     /** Of the noise of mountains: from where the ground rises to one, and where it is a whole one. Raise for fewer. */
     private static final double RISING = 0.43, SUMMIT = 0.86;
 
+    /** Metres from the shore from which a mountain rises, and from where on it is whole. */
+    public static final double MOUNTAIN_FROM = 450, MOUNTAIN_FULL = 1300;
+    /** Of a mountain that reaches the coast: how much of one it must be for a tableland there, and for one of full height. */
+    private static final double TABLE_FROM = 0.06, TABLE_FULL = 0.4;
+    /** Metres that a tableland of full height is high, and by how much that differs from one to the next. */
+    private static final double TABLE = 125, TABLE_STRAY = 30;
+
     /** Raw layers, for rules that belong to a single pass. */
     final HashNoise noise;
 
@@ -56,14 +63,30 @@ public final class LandRules {
 
     /** 0 to 1: how much of a mountain this is. */
     public double mountain(double x, double z, double shoreIn) {
-        if (shoreIn <= 450) return 0;
+        if (shoreIn <= MOUNTAIN_FROM) return 0;
         double peaks = 0.85 * noise.at(NoiseLayer.MOUNTAIN, x, z)
                      + 0.2  * noise.at(NoiseLayer.ROCK, x, z)
                      + 0.1  * noise.at(NoiseLayer.MOUNTAIN_EDGE, x, z)
                      + 0.04 * noise.at(NoiseLayer.FINE, x, z);
-        return smoothstep(RISING, SUMMIT, peaks) * smoothstep(450, 1300, shoreIn);
+        return smoothstep(RISING, SUMMIT, peaks) * smoothstep(MOUNTAIN_FROM, MOUNTAIN_FULL, shoreIn);
     }
 
+    /**
+     * Metres of the flat high land that a mountain is cut down to where it reaches the coast. It ends in a cliff at the water, see
+     * {@code CliffLayer}, and gives way inland to the mountain itself. To be taken times {@link Region#backed}.
+     *
+     * @param whole how much of a mountain it would be far from the shore
+     */
+    public double tableland(double x, double z, double shoreIn, double whole) {
+        if (whole <= TABLE_FROM || shoreIn >= MOUNTAIN_FULL) return 0;
+        return (TABLE + TABLE_STRAY * noise.at(NoiseLayer.TABLELAND, x, z)) * smoothstep(TABLE_FROM, TABLE_FULL, whole)
+                * (1 - smoothstep(MOUNTAIN_FROM, MOUNTAIN_FULL, shoreIn));
+    }
+
+    /** The same for passes that have not worked out the mountain. */
+    public double tableland(double x, double z, double shoreIn) {
+        return shoreIn >= MOUNTAIN_FULL ? 0 : tableland(x, z, shoreIn, mountain(x, z, Double.MAX_VALUE));
+    }
     /** Rough height above sea level in metres. {@code cliff} is the coastal cliff strength, without mountains. */
     public double roughHeight(double x, double z, double shoreIn, double mountain, double cliff) {
         double rise = 1 - Math.exp(-shoreIn / 900);

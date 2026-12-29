@@ -50,6 +50,8 @@ public final class RegionWork {
      * and a little way under the water, because the exact cliff line is drawn later at a finer spacing.
      */
     final float[]   coastCliff = new float[SIZE * SIZE];
+    /** 0 to 1: whether land leads from here, not too far, to where mountains stand. Carried on over the water as {@link #coastCliff}. */
+    final float[]   backed   = new float[SIZE * SIZE];
     /** The {@link Region} flags. */
     final byte[]    flags    = new byte[SIZE * SIZE];
 

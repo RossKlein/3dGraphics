@@ -46,9 +46,12 @@ final class LightPass {
             int status = glCheckNamedFramebufferStatus(target, GL_FRAMEBUFFER);
             if (status != GL_FRAMEBUFFER_COMPLETE) throw new IllegalStateException("Framebuffer incomplete: 0x" + Integer.toHexString(status));
         }
-        glBindFramebuffer(GL_FRAMEBUFFER, target);
+        goOn();
         glClearBufferfv(GL_COLOR, 2, new float[4]);
     }
+
+    /** Binds it once more, after something else was drawn to. */
+    void goOn() { glBindFramebuffer(GL_FRAMEBUFFER, target); }
 
     private static int texture(Framebuffer world, int format) {
         int texture = glCreateTextures(GL_TEXTURE_2D);

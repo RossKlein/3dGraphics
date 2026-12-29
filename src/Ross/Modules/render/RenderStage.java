@@ -17,6 +17,12 @@ public enum RenderStage {
     OPAQUE(true, true, Blend.NONE),
 
     /**
+     * Solid geometry that looks up the sun's shadows while it is drawn, instead of leaving that to the {@link LightPass}. The shadows are drawn
+     * between {@link #OPAQUE} and this, only where they are needed, so a feature has to say where that is, see {@link RenderFeature#place}.
+     */
+    SHADED(true, true, Blend.NONE),
+
+    /**
      * What is seen through, such as water. No depth test or write: a feature compares with the depth of the solid world
      * itself, from {@link RenderFrame#depthTexture}, because it needs to know how far behind that is. One whose own parts hide each
      * other, such as waves, may turn both on for itself.

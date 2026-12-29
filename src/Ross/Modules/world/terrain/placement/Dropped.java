@@ -7,7 +7,7 @@ import static Ross.Modules.world.terrain.noise.Curves.smoothstep;
 
 /**
  * How far the undersides of a rock are let down, which closes the gaps between it and those below: in patches of the sea
- * cliffs, so that some of a cliff is calm and the rest stays broken, and all over a {@link Crag}. The rock vertex shader does it. Tops and fronts stay
+ * cliffs, so that some of a cliff is calm and the rest stays broken, and all over a {@link Crag} and over sheer and stepped cliffs. The rock vertex shader does it. Tops and fronts stay
  * where they are, and so does the outline of the cliff against the sky.
  */
 final class Dropped {
@@ -31,6 +31,8 @@ final class Dropped {
         // whole, or it would be too crumbly beside the broad faces of a mountain
         if (Crag.at(spot)) return most * CRAG;
         if (spot.coastCliff <= COASTAL || spot.mountain > SteepRule.MOUNTAIN) return 0;
+        // a sheer wall is whole from end to end, and so are the faces of its steps
+        if (Math.max(spot.sheer, spot.stepped) > Formation.OF_ITS_OWN) return most * CRAG * smoothstep(GENTLE, FACE, spot.slope);
         return most * smoothstep(GENTLE, FACE, spot.slope)
                 * smoothstep(FROM, FULL, Hash.noise(spot.seed, 151, spot.x, spot.z, PATCH));
     }

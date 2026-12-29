@@ -18,7 +18,19 @@ enum Formation {
     /** Few very large rocks side by side, with little between them. */
     BOULDERS(new double[] {4, 0, 0.5, 1, 4, 1}, 0.75, 0.15, 1.2, 1.7, 0.9, 1.4, 20, 0),
     /** A heavy upper course that leans out over a wall set back under it. */
-    OVERHANG(new double[] {0.5, 1, 0, 1, 2, 5}, 1, 0.3, 1.2, 1.6, 1.2, 1.5, 8, 0.2);
+    OVERHANG(new double[] {0.5, 1, 0, 1, 2, 5}, 1, 0.3, 1.2, 1.6, 1.2, 1.5, 8, 0.2),
+    /** One upright wall: broad faces side by side, their tops in courses. Of cliffs whose ground is sheer. */
+    WALL(new double[] {0, 0, 1, 0.2, 0, 7}, 1, 0.35, 1.1, 1.4, 1, 1, 5, 0),
+    /** Lower walls, each up to the edge of the tread behind it. Of cliffs whose ground goes up in steps. */
+    STEPS(new double[] {0, 1.5, 0, 1, 0, 5}, 1, 0.45, 0.6, 0.85, 1, 1, 7, 0);
+
+    /** How much of a cliff has to be sheer or stepped for the formation of that. The other three go by chance. */
+    static final double OF_ITS_OWN = 0.5;
+    private static final int BY_CHANCE = 3;
+    /** Metres from one course of a wall to the next, and those that a top is out of line at the most, up or down. */
+    private static final double COURSE = 22, UNEVEN = 1.8;
+    /** Metres that the top of a rock of the steps is below the edge of the tread at the most. */
+    private static final double BELOW_TREAD = 2.5;
 
     /** Metres between the middles of the stretches, about. */
     private static final double STRETCH = 120;
@@ -57,8 +69,10 @@ enum Formation {
         this.lean        = lean;
     }
 
-    /** The formation of the stretch that a spot is in: that of the nearest of the points strewn over the world. */
+    /** The formation of the stretch that a spot is in: that of the nearest of the points strewn over the world, or of its ground. */
     static Formation at(Spot spot) {
+        if (spot.sheer > OF_ITS_OWN) return WALL;
+        if (spot.stepped > OF_ITS_OWN) return STEPS;
         long i = (long) Math.floor(spot.x / STRETCH), j = (long) Math.floor(spot.z / STRETCH);
         double nearest = Double.MAX_VALUE;
         long stretch = 0;
@@ -73,7 +87,7 @@ enum Formation {
                 }
             }
         }
-        return values()[(int) (Hash.unit(stretch) * values().length)];
+        return values()[(int) (Hash.unit(stretch) * BY_CHANCE)];
     }
 
     private static boolean single(RockKind kind) {
@@ -102,6 +116,12 @@ enum Formation {
         double[] turn = single(kind) && kind.top()[1] > NEARLY_LEVEL
                 ? Laying.level(kind, heading, -gx / rise * tip, -gz / rise * tip)
                 : Laying.turn(heading, -gx / rise * tip, -gz / rise * tip);
-        Laying.stand(spot, kind, turn, scale, raisedLeast + (raisedMost - raisedLeast) * spot.random(4), out);
+        double high = Laying.half(kind)[1] * scale;
+        double raised = switch (this) {
+            case WALL  -> (Math.ceil((spot.height + 0.4 * high) / COURSE) * COURSE + UNEVEN * (2 * spot.random(4) - 1) - spot.height) / high;
+            case STEPS -> (spot.heightUphill(Math.min(Spot.FOOT_REACH, 14)) - BELOW_TREAD * spot.random(4) - spot.height) / high;
+            default    -> raisedLeast + (raisedMost - raisedLeast) * spot.random(4);
+        };
+        Laying.stand(spot, kind, turn, scale, raised, out);
     }
 }

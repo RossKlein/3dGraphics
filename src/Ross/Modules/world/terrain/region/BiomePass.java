@@ -30,7 +30,8 @@ public final class BiomePass implements RegionPass {
 
                 work.wetness[i] = (float) wetness;
                 // Must come before the mountains join the cliff strength: they have their own share of the height.
-                work.height[i]  = (float) rules.roughHeight(wx, wz, shore, mountain, work.cliff[i]);
+                work.height[i]  = (float) (rules.roughHeight(wx, wz, shore, mountain, work.cliff[i])
+                        + work.backed[i] * rules.tableland(wx, wz, shore));
 
                 if (work.coastal[i]) continue;
                 work.biome[i] = (byte) rules.inlandBiome(wx, wz, shore, wetness, mountain).ordinal();

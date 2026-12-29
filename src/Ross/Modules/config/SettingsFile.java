@@ -39,13 +39,14 @@ final class SettingsFile {
                 yes(lines, "maximized", d.maximized()),
                 (float) number(lines, "fov", d.fov(), 20, 110),
                 (float) number(lines, "mouseSensitivity", d.mouseSensitivity(), 0.0001, 10),
-                (float) number(lines, "flySpeed", d.flySpeed(), 1, 500),
+                (float) number(lines, "flySpeed", d.flySpeed(), 1, 1000),
                 yes(lines, "vsync", d.vsync()),
                 number(lines, "maxFps", d.maxFps(), 0, 1000),
                 (float) number(lines, "pictureScale", d.pictureScale(), 0.5, 1),
                 yes(lines, "toneMapped", d.toneMapped()),
                 yes(lines, "colourCorrected", d.colourCorrected()),
                 yes(lines, "ambientOcclusion", d.ambientOcclusion()),
+                yes(lines, "lightShafts", d.lightShafts()),
                 yes(lines, "wireframe", d.wireframe()),
                 (int) number(lines, "shadowResolution", d.shadowResolution(), 256, 8192),
                 (float) number(lines, "shadowDistance", d.shadowDistance(), 10, 20000));
@@ -81,6 +82,7 @@ final class SettingsFile {
         values.put("toneMapped", s.toneMapped());
         values.put("colourCorrected", s.colourCorrected());
         values.put("ambientOcclusion", s.ambientOcclusion());
+        values.put("lightShafts", s.lightShafts());
         values.put("wireframe", s.wireframe());
         values.put("shadowResolution", s.shadowResolution());
         values.put("shadowDistance", s.shadowDistance());

@@ -232,6 +232,8 @@ public class ControlsHud implements RenderFeature {
         rmlUi.setModelString("hud", "posX", formatPosition(frame.view().cameraPos().x()));
         rmlUi.setModelString("hud", "posY", formatPosition(frame.view().cameraPos().y()));
         rmlUi.setModelString("hud", "posZ", formatPosition(frame.view().cameraPos().z()));
+        rmlUi.setModelString("hud", "heading", formatHeading(frame.view().heading()));
+        rmlUi.setModelString("hud", "pitch", formatPitch(frame.view().pitch()));
     }
 
     private void updateLoading() {
@@ -281,6 +283,19 @@ public class ControlsHud implements RenderFeature {
         return String.format(Locale.ROOT, "%d:%02d %s", h12, m, ampm);
     }
 
+    private static final String[] WINDS = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+
+    /** Degrees clockwise from north, and the nearest of the eight winds. */
+    private static String formatHeading(double radians) {
+        int degrees = Math.floorMod(Math.round(Math.toDegrees(radians)), 360);
+        return String.format(Locale.ROOT, "%d\u00b0 %s", degrees, WINDS[Math.round(degrees / 45f) % WINDS.length]);
+    }
+
+    private static String formatPitch(double radians) {
+        long degrees = Math.round(Math.toDegrees(radians));
+        return degrees == 0 ? "0\u00b0 level" : String.format(Locale.ROOT, "%d\u00b0 %s", Math.abs(degrees), degrees > 0 ? "up" : "down");
+    }
+
     private static String formatPosition(float coordinate) {
         return String.format(Locale.ROOT, "%.1f", coordinate);
     }
@@ -317,7 +332,7 @@ public class ControlsHud implements RenderFeature {
 
         rmlUi.createDataModel("hud",
             new String[]{"orbits", "ready", "seeded", "stoned", "treed", "grassy", "shrubby"},
-            new String[]{"worldId", "world", "seed", "biome", "stone", "tree", "treeDetail", "grass", "shrub", "bed", "smoothing", "weather", "timeOfDay", "fps", "mem", "fov", "speed", "posX", "posY", "posZ"});
+            new String[]{"worldId", "world", "seed", "biome", "stone", "tree", "treeDetail", "grass", "shrub", "bed", "smoothing", "weather", "timeOfDay", "fps", "mem", "fov", "speed", "posX", "posY", "posZ", "heading", "pitch"});
         rmlUi.createDataModel("loading",
             new String[]{"active", "first"},
             new String[]{"label", "percent"});

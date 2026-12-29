@@ -44,7 +44,7 @@ or streamed.
   colours of the ground do; at sand and shingle it ends sharply.
 - **Fewer and wider with distance.** Every blade is there up to `whole()` metres; beyond, their number falls with the distance and they get
   wider for it, never thinner than about a pixel. The last blade of a clump is always partly grown, so none comes or goes at once. Where
-  less than two would be left, whole clumps sink into the ground instead. Nothing is left at `range()`, 280 to 480 m. Far blades have
+  less than two would be left, whole clumps sink into the ground instead. Nothing is left at `range()`, 420 to 720 m. Far blades have
   only every second row joined up.
 - **Into the ground.** A blade starts in nearly the colour of the ground. Towards `range()` it sinks and takes on that colour altogether.
 - **Light.** The face is mostly taken as looking up, more so far off, so a field is lit as one. Shadow is that of the clump.
@@ -56,7 +56,7 @@ A bed of each kind on its own ground, single clumps before each, and a meadow of
 is only painted like that of the worlds (`gallery_fragment.glsl`), and the sun spots over the shade grass are noise, not trees.
 
 ## Further off
-The game is seen from the height of a bird, mostly from beyond where blades end (`range()`, 280 to 480 m). There all grasses that grow on land
+The game is seen from the height of a bird, mostly from beyond where blades end (`range()`, 420 to 720 m). There all grasses that grow on land
 (`GrassPictures.KINDS`: all but reeds) lie on the ground as pictures.
 - **Taken** once at the start by `GrassViews`, of the very blades that stand in the world (`VIEWED` in `vertex.glsl`): a field of 32 x 32 m which
   repeats, from straight above and at 52, 28 and 13 degrees, those from six ways each. Every blade is put where a look that goes through it meets the ground,

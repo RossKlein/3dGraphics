@@ -28,6 +28,8 @@ public final class DuneLayer implements SurfaceLayer {
     private static final double EDGE = .45, INSIDE = .95;
     /** How strong a coastal cliff may be until there are none before it. */
     private static final double CLIFF = .3;
+    /** Metres of a tableland at the coast from which on there are none, on it or before it. */
+    private static final double TABLELAND = 12;
 
     private final RockNoise noise;
 
@@ -40,7 +42,8 @@ public final class DuneLayer implements SurfaceLayer {
         if (point.shore <= FROM) return;
         double here = smoothstep(EDGE, INSIDE, point.region.sandy());
         if (here == 0) return;
-        here *= smoothstep(FROM, FULL, point.shore) * (1 - smoothstep(0, CLIFF, point.region.coastCliff())) * (1 - point.mountain);
+        here *= smoothstep(FROM, FULL, point.shore) * (1 - smoothstep(0, CLIFF, point.region.coastCliff())) * (1 - point.mountain)
+                * (1 - smoothstep(0, TABLELAND, point.table));
         if (here == 0) return;
 
         double x = point.x, z = point.z;

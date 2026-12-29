@@ -163,7 +163,7 @@ public class Window {
     }
 
     /**
-     * Maximizes the window, or gives it back the size it had. Done after the frame, because the frame's pictures are
+     * Maximizes the window, or gives it back the size it had. Done between frames, because the frame's pictures are
      * made anew in the new size. GL thread only.
      */
     public void setMaximized(boolean maximized) {
@@ -284,7 +284,8 @@ public class Window {
 
     }
 
-    public void update() {
+    /** What the window, the keyboard and the mouse did. Just before a frame is drawn, so that it shows the newest movement. */
+    public void readEvents() {
         try (Profiler.Scope s = Profiler.scope("window events")) {
             if (wantedMaximized != null) {
                 if (wantedMaximized) GLFW.glfwMaximizeWindow(windowId); else GLFW.glfwRestoreWindow(windowId);
@@ -292,6 +293,10 @@ public class Window {
             }
             GLFW.glfwPollEvents();
         }
+    }
+
+    /** Shows the frame that was drawn. */
+    public void show() {
         // Where the drawing thread is held when the card is behind, or until the screen takes the picture with v-sync.
         try (Profiler.Scope s = Profiler.waiting("swap: card or screen")) {
             GLFW.glfwSwapBuffers(windowId);

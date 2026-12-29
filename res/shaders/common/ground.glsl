@@ -40,7 +40,7 @@ layout(std140, binding = 3) uniform GroundKinds {
     vec4 uShingleDampSecond;         // rgb, w: how much sand is dusted over it
     vec4 uClimate;                   // x: dampness up to which shingle has its dry colours, y: from which those of humid places, z: which kind is mud
     vec4 uWithered;                  // rgb, w: how lush it is where nothing has withered
-    vec4 uWitheredSecond;            // rgb, w: metres from the camera at which the last trees end
+    vec4 uWitheredSecond;            // rgb, w: metres along the ground from the camera at which the last trees end
     ivec4 uSoils[5];                 // layers of soilTextures, see Soil: x: colour, y: slope
     vec4 uGrass[2 * GROUND_TYPES];   // two rows a kind: how dense there grow the grasses whose pictures lie on the ground
     vec4 uBeds[GROUND_TYPES];        // what a stream lays bare of it: rgb of the silt, w: share with stones on it, below 0 if it stays as it is

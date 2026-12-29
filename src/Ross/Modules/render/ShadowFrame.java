@@ -15,8 +15,12 @@ import Ross.Modules.view.FrameSnapshot;
  * @param radius metres from the middle of the box to its sides
  * @param texel  metres across one texel of the layer
  * @param shade  what is in it casts nothing
+ * @param marks  where shadows are needed, for {@link Hiding#needed}
+ * @param rows   three times four numbers that take a camera-relative position to where it is in the layer, see {@code common/shadowbox.glsl}.
+ *               Good for this frame only, too
  */
-public record ShadowFrame(int layer, FrameSnapshot view, int height, Sight sight, float radius, float texel, SunShade shade) {
+public record ShadowFrame(int layer, FrameSnapshot view, int height, Sight sight, float radius, float texel, SunShade shade, ShadowMarks marks,
+                          float[] rows) {
 
     public static final int LAYERS = 3;
 }

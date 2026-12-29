@@ -13,7 +13,7 @@ public final class HidingShader extends Shader {
     public static final int GROUP = 8, MANY = 64;
 
     // Fixed by layout qualifiers in the GLSL.
-    private static final int NUMBER = 0, RIGHT = 1, UP = 2, BACK = 3, LENS = 4, MOVED = 5, PIXELS = 6;
+    private static final int NUMBER = 0, RIGHT = 1, UP = 2, BACK = 3, LENS = 4, MOVED = 5, PIXELS = 6, ROWS = 1, SUNLIT = 4;
 
     private HidingShader(String file, ShaderDefines defines) { super("/shaders/hiding/" + file + ".glsl", defines); }
 
@@ -24,8 +24,15 @@ public final class HidingShader extends Shader {
     }
 
     /** Finds what can be seen. */
-    public static HidingShader test(boolean second) {
-        return new HidingShader("test", round(second).put("TILE", TILE).put("LEVELS", LEVELS));
+    public static HidingShader test(boolean second, boolean parts) {
+        ShaderDefines defines = round(second).put("TILE", TILE).put("LEVELS", LEVELS);
+        return new HidingShader("test", parts ? defines.put("PARTS", 1) : defines);
+    }
+
+    /** Finds what casts where a shadow is needed. */
+    public static HidingShader needed(boolean parts) {
+        ShaderDefines defines = new ShaderDefines().put("SUN", 1).put("LEVELS", LEVELS);
+        return new HidingShader("test", parts ? defines.put("PARTS", 1) : defines);
     }
 
     /** Writes that into the commands. */
@@ -61,5 +68,17 @@ public final class HidingShader extends Shader {
         glUniform4f(LENS, projection.m00(), projection.m11(), projection.m22(), projection.m23());
         glUniform3f(MOVED, x, y, z);
         glUniform2f(PIXELS, width, height);
+    }
+
+    /**
+     * A layer of the shadow map, for {@link #needed}.
+     *
+     * @param rows   three times four numbers that take a camera-relative position to where it is in the layer
+     * @param pieces that the layer has along a side
+     * @param all    whether all of the layer is needed
+     */
+    public void loadLayer(float[] rows, float pieces, int layer, boolean all) {
+        glUniform4fv(ROWS, rows);
+        glUniform3f(SUNLIT, pieces, layer, all ? 1 : 0);
     }
 }

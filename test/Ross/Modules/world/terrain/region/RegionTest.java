@@ -36,6 +36,7 @@ public final class RegionTest {
                         && a.flags(x, z) == b.flags(bx, bz)
                         && a.cliffStrength(x, z) == b.cliffStrength(bx, bz)
                         && a.coastCliff(x, z) == b.coastCliff(bx, bz)
+                        && a.backed(x, z) == b.backed(bx, bz)
                         && a.humidity(x, z) == b.humidity(bx, bz)
                         && a.wetness(x, z) == b.wetness(bx, bz)
                         && a.height(x, z) == b.height(bx, bz)

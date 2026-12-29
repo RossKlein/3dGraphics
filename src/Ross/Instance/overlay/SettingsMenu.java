@@ -48,7 +48,7 @@ final class SettingsMenu {
                     (s, percent) -> s.withMouseSensitivity((float) (DEFAULT.mouseSensitivity() * percent / 100)),
                     percent -> String.format(Locale.ROOT, "%.0f%%", percent)),
             number("speed", "Flying speed",
-                    new double[] {5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 100, 120, 150, 200, 250, 300, 400, 500},
+                    new double[] {5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 100, 120, 150, 200, 250, 300, 400, 500, 600, 800, 1000},
                     UserSettings::flySpeed,
                     (s, speed) -> s.withFlySpeed(speed.floatValue()),
                     speed -> String.format(Locale.ROOT, "%.0f m/s", speed)),
@@ -66,6 +66,7 @@ final class SettingsMenu {
             onOff("tonemapping", "Tonemapping (AgX)", UserSettings::toneMapped, UserSettings::withToneMapped),
             onOff("correction", "Colour correction", UserSettings::colourCorrected, UserSettings::withColourCorrected),
             onOff("occlusion", "Ambient occlusion (GTAO)", UserSettings::ambientOcclusion, UserSettings::withAmbientOcclusion),
+            onOff("shafts", "Light shafts", UserSettings::lightShafts, UserSettings::withLightShafts),
             onOff("maximized", "Open maximized", UserSettings::maximized, UserSettings::withMaximized),
             onOff("vsync", "V-sync", UserSettings::vsync, UserSettings::withVsync),
             // No limit is the most there can be, though it is written as 0.

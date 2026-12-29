@@ -10,7 +10,7 @@ import Ross.Modules.weather.Weather;
  * The camera and clock of one world, and the frames taken from them.
  *
  * <p>The update thread calls {@link #advance} at the start of each tick and {@link #snapshot} at its end; the only
- * other {@code snapshot} allowed is one taken before that thread starts. {@link #clock()} and {@link #config()} may be
+ * other {@code snapshot} allowed is one taken before that thread starts. {@link #look}, {@link #clock()} and {@link #config()} may be
  * used from any thread.
  */
 public final class WorldView {
@@ -50,6 +50,19 @@ public final class WorldView {
     /** @param aspect window width / height */
     public FrameSnapshot snapshot(float aspect) {
         return FrameSnapshot.of(camera, clock.timeOfDay(), config, aspect, weather.air());
+    }
+
+    /**
+     * The newest tick's view, turned by mouse movement that is newer still, so that the picture follows the hand at every
+     * frame and not at every tick. The camera itself stays as it is and turns at the next tick. Render thread.
+     *
+     * @param frame  from {@link #snapshot}
+     * @param mouseX pixels moved to the right since the tick that the frame is from
+     * @param mouseY pixels moved down
+     */
+    public FrameSnapshot look(FrameSnapshot frame, float mouseX, float mouseY) {
+        if ((mouseX == 0 && mouseY == 0) || clock.isPaused()) return frame;
+        return frame.from(controller.look(frame.camera(), mouseX, mouseY), config);
     }
 
     /** World units per second that the camera flies at now, or 0 if it does not fly. From any thread. */

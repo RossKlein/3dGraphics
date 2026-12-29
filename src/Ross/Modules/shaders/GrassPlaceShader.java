@@ -11,9 +11,13 @@ import java.util.List;
 
 /**
  * Works out on the graphics card which clumps of grass stand where, and how many blades of each are to be drawn: once a
- * frame for each clump, and not again for each of its vertices. See {@code res/shaders/grass/placing.glsl}.
+ * frame for each clump, and not again for each of its vertices. See {@code res/shaders/grass/placing.glsl}. And then, once the shadows are
+ * drawn, by {@link #light}, how much sun each gets.
  */
 public final class GrassPlaceShader extends Shader {
+
+    /** Clumps in a group of {@link #light}. */
+    public static final int LIT = 64;
 
     /** Clumps along each side of a tile, which is a group of the shader. */
     public static final int TILE = 16;
@@ -22,7 +26,7 @@ public final class GrassPlaceShader extends Shader {
     public static final float STRAYS = 7;
 
     // Fixed by layout qualifiers in the GLSL.
-    private static final int MOST = 200, GROWS = 70, BEDS = 70, MORES = 130, MOST_BEDS = 60;
+    private static final int MOST = 200, GROWS = 70, BEDS = 70, MORES = 130, MOST_BEDS = 60, BIN = 200;
 
     private GrassPlaceShader(String file, ShaderDefines defines, int[] most) {
         super(file, defines);
@@ -30,6 +34,19 @@ public final class GrassPlaceShader extends Shader {
         GrassKinds.load();
         GL20.glUniform1iv(MOST, most);
     }
+
+    private GrassPlaceShader(ShaderDefines defines) {
+        super("/shaders/grass/light.glsl", defines);
+        startShader();
+        GrassKinds.load();
+        stopShader();
+    }
+
+    /** Looks up the shadows for clumps that are placed, one bin after the other, see {@link #loadBin}. @param bins how many there are */
+    public static GrassPlaceShader light(int bins) { return new GrassPlaceShader(GrassKinds.defines().put("BINS", bins)); }
+
+    /** Which bin is next. Only for {@link #light}, which must be started. */
+    public void loadBin(int bin) { GL20.glUniform1i(BIN, bin); }
 
     /**
      * For the ground of a world, which must be bound.
