@@ -201,6 +201,47 @@ contrast by day and by night, saturation. Plain AgX looks grey and flat here, so
   number, as it would stay in the blend for good.
 - **On and off** in the settings menu (`toneMapped`). Off cuts off at white, as before there was tonemapping, but the sun's glow is wider now.
 
+### Shiny leaves
+Fresh leaves are waxy: they mirror the sun as a soft spot and the sky as a pale sheen. Built in the light pass (`common/gloss.glsl`, called from
+`light/fragment.glsl`), without any map of light or reflections; on and off in the settings menu (`glossyLeaves`). Every number to tune is at the top of `gloss.glsl`.
+
+- **How strong** is `GLOSS_SUN` for the spot and `GLOSS_SKY` for the sheen. `GLOSS_MOST` holds back the spot, or leaves before the sun turn white.
+- **At midday** all of it is `GLOSS_MIDDAY` times as strong, which comes in with the height of the sun (`GLOSS_HIGH`), so that a low sun looks as it did. From 3.5 on leaves
+  turned milky.
+- **Leaves stay green** by three numbers: `GLOSS_ALONG`, as with more whole branches turned into flat grey sheets at a flat angle; `GLOSS_PALE`, which takes blue
+  out of the mirrored sky; and `GLOSS_SHADED`, as with 0.25 crowns in the shade were blue.
+- **The inside of crowns** and the gaps between leaves do not shine. How open a place is, is painted into the colour of a leaf, so `GLOSS_OPEN` goes by how bright that is.
+- **Dull ones:** withered leaves of trees write `AS_DULL` of `common/surface.glsl`, which is lit as `AS_LEAF` but does not shine. Those of bushes, and moss, are left out by
+  their low glow.
+- **Far away** it is softer (`GLOSS_ROUGH`, `GLOSS_FAR`), so that leaves do not sparkle.
+- **Cost:** 0.03 ms in the jungle and nothing to measure elsewhere, at 2560 x 1351 on an RTX 4080 Super, in "light" of the profiler.
+
+### Bloom
+What is brighter than white glows a little over what is around it: the sun, its path on the sea, foam and clouds in the sun. Built in `Bloom`, with the shaders in
+`res/shaders/bloom`; on and off in the settings menu (`bloom`). Every number to tune is in `bloom/tuning.glsl`.
+
+- **Two steps:** `shrink` keeps what is brighter than white and halves the picture up to 6 times, `widen` lays all sizes over each other, from the smallest up.
+- **How strong** is `BLOOM_STRENGTH`: 0.10 could hardly be seen, and from 0.28 on clouds got fuzzy rims. `BLOOM_FROM` is the brightness from which on things glow; lower, and all of a
+  bright sky does. `BLOOM_MOST` holds back the sun, which has a glow of its own in the sky shader, and glitter, which would make it flicker.
+- **At midday** it is `BLOOM_MIDDAY` times as strong, which comes in with the height of the sun (`BLOOM_HIGH`). The two numbers above are for a low sun: a bright blue sky
+  hides more of the glow. From 4 on clouds got fuzzy rims.
+- **Order:** after the post-processing, and added in `exposure/fragment.glsl` as real light before the eye and AgX, so with tonemapping on or off. The eye does not measure it.
+- **Cost:** 0.10 ms wherever one looks, "bloom" in the profiler, on the same card and at the same size.
+
+### Light from the surroundings
+Shade is lit by the sky and by light that the ground throws back. Both take the colours of what is around, in `sunAndSky` of `common/light.glsl`, so ground, rock, trees and grass
+all have it. Only the colour changes, and hardly how bright it is. The numbers to tune are at the top of `light.glsl`.
+
+- **Dawn and dusk:** `DUSK_TINTS` is how far shade takes the colours of the sky: orange on the side of the sun, violet on the other. By day and at night it does nothing. At 0.6
+  cliffs were too red.
+- **Under trees:** `LEAF_LIGHT` is green and a little darker. It ends between 22 and 55 m above the ground (`UNDER_CROWNS`). `GroundType.leafy` says how closed the leaves are
+  over each kind of ground. Any greener and trunks turned olive.
+- **The ground:** `GROUND_TINTS` is how far the light thrown back takes its colour: yellowish over sand, green over grass.
+- **How the light knows:** `SurroundingsRenderer` makes a small map each frame, right after the terrain is prepared, with a point every 16 m up to 2 km from the camera.
+  Whoever lights something calls `lookAround` of `common/surroundings.glsl` first. Worlds without that map, such as the galleries, have only the colours of dusk.
+- **Not done:** water and foam have light of their own, and mist its own colour.
+- **Cost:** 0.01 ms for the map and 0.01 ms in "light", at 2560 x 1351 on an RTX 4080 Super.
+
 ### Colour correction
 Last of all, in the same step (`exposure/grade.glsl`), with tonemapping on or off: greens lose some of their colour and go towards olive,
 at the same brightness; reds and oranges get a little more; what is dark gets slightly cool, what is bright slightly warm, but not the blue sky; and the whole picture gets warmer by `WARMTH`. Yellow, turquoise and blue do

@@ -135,6 +135,19 @@ public enum GroundType {
         };
     }
 
+    // ---- Leaves overhead ----------------------------------------------------
+
+    /** How closed the leaves are over it, 0 to 1, which makes the light under them green, see {@code common/surroundings.glsl}. */
+    public float leafy() {
+        return switch (this) {
+            case DENSE_JUNGLE, SWAMP_FOREST -> 1f;
+            case CLOUD_FOREST               -> .85f;
+            case LIGHT_CANOPY               -> .65f;
+            case CLEARING                   -> .1f;
+            default                         -> 0f;
+        };
+    }
+
     // ---- What grows on it ---------------------------------------------------
 
     /** How far it takes the colours of what has withered where least grows, 0 to 1. */

@@ -41,6 +41,11 @@ public class ExposureShader extends Shader {
         uniform1i("uColourCorrected", corrected ? 1 : 0);
     }
 
+    /** For {@link Step#SHOW}, once started: whether unit 2 has a glow to add, see {@code bloom/tuning.glsl}. */
+    public void setBlooms(boolean blooms) {
+        uniform1i("uBlooms", blooms ? 1 : 0);
+    }
+
     @Override
     protected void bindAttributes() {
         bindAttributeLocation(0, "aPos");

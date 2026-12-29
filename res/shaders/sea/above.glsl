@@ -4,6 +4,7 @@
 #include "common/seawater.glsl"
 #include "common/riverwater.glsl"
 #include "common/ground.glsl"
+#include "common/speed.glsl"
 
 // The sea from above: the colour of the water over what is under it, the sky and the sun mirrored in its waves, and foam.
 
@@ -206,11 +207,11 @@ void main() {
     filtered *= 1.0 - white;
 
     // ---- Haze, as the terrain has it -------------------------------------
-    float haze = hazeOver(far);
+    vec3  haze = hazeOver(far);
     added     = mix(added, horizonColor(uTimeOfDay, ray), haze);
     filtered *= 1.0 - haze;
 
-    // Alphas that leave the target's alpha as it is.
-    light   = vec4(added * there, 0.0);
-    through = vec4(mix(vec3(1.0), filtered, there), 1.0);
+    // The alphas say how fast it moves.
+    light   = vec4(added * there, alphaOfSpeed(SPEED_SEA) * there);
+    through = vec4(mix(vec3(1.0), filtered, there), 1.0 - there);
 }

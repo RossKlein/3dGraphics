@@ -67,6 +67,14 @@ colour that the sky has there, with the wide glare of the sun, so that no line s
 up, the more it is only a breath at first and thickens ever faster: from 1,200 m, 5 % at 1,500 m and 15 % at 2,000 m. It always hides 93 % where the
 land ends, 4 km to the side. Shaders ask `hazeOver` in `common/atmosphere.glsl`, none has a formula of its own.
 
+**Hills turn blue before they turn pale.** From 150 m on the clear air itself shows, most in blue and least in red, so `hazeOver` gives one share for each
+colour. Seen from near the sea it hides about 3 % of red, 8 % of green and 20 % of blue at 1,000 m, and a little less from higher up. It takes the colour of the horizon as
+the haze does, so it is warm towards a low sun. Worlds without haze have none, nor is there any under water.
+
+- **To change:** `AIR_THICK` first, then `AIR_TINT` for how blue it is. With 0.00016 and more red and green in it, forests close by lost their green.
+- **Mist** is laid over it and was left as it is: in the first 500 m the air hides too little to make forests milky.
+- **Cost:** too little to measure, over a swamp at 2560 x 1351 on an RTX 4080 Super.
+
 ## Mist on the ground
 
 Shows how far off things in a forest are, long before the haze of the whole world begins at 1,000 m. `MistRenderer`, `res/shaders/mist`.

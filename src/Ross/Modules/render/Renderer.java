@@ -20,7 +20,7 @@ import java.util.List;
  *   near water, features draw into a side of the {@link Panorama}, now and then
  *   SHADED features, which look up those shadows
  *   {@link AmbientOcclusion} from their depth, then the {@link LightPass}, which lights them
- *   TRANSPARENT features → world buffer → smoothing → post-process passes → eye adaptation → screen
+ *   TRANSPARENT features → world buffer → smoothing → post-process passes → {@link Bloom}, eye adaptation → screen
  *   UI features → screen (drawn on top of the finished world, and so as bright as they are made)
  * </pre>
  *
@@ -34,6 +34,7 @@ public final class Renderer {
     private final Smoothing        smoothing;
     private final LightPass        light;
     private final AmbientOcclusion occlusion;
+    private final Bloom            bloom;
     private final EyeAdaptation    eye;
     private final FrameUniforms    frameUniforms;
     private final ShadowMap        shadows;
@@ -50,6 +51,8 @@ public final class Renderer {
     private boolean                occluded   = true;
     private boolean                corrected  = true;
     private boolean                shafts     = true;
+    private boolean                glossy     = true;
+    private boolean                blooms     = true;
     private Framebuffer            world;    // made and replaced by fitWorld
 
     /**
@@ -66,6 +69,7 @@ public final class Renderer {
         smoothing        = new Smoothing();
         light            = new LightPass();
         occlusion        = new AmbientOcclusion();
+        bloom            = new Bloom();
         eye              = new EyeAdaptation();
         frameUniforms    = new FrameUniforms();
         shadows          = new ShadowMap(shadowResolution, shadowDistance);
@@ -108,6 +112,16 @@ public final class Renderer {
         shafts = on;
     }
 
+    /** Whether leaves mirror the sun and the sky, from the next frame on. */
+    public void setGlossyLeaves(boolean on) {
+        glossy = on;
+    }
+
+    /** Whether what is brighter than white glows, from the next frame on. */
+    public void setBloom(boolean on) {
+        blooms = on;
+    }
+
     public Smoothing.Mode smoothing() { return smoothing.mode(); }
 
     /** Goes on to the next way of smoothing the picture; after the last comes the first. */
@@ -142,6 +156,9 @@ public final class Renderer {
             for (int i = 0; i < finding.size(); i++) finding.get(i).sendFound();
         }
         for (int i = 0; i < features.size(); i++) groundAway = Math.max(groundAway, features.get(i).groundAway());
+        Surroundings around = null;
+        for (int i = 0; i < features.size(); i++) if (features.get(i).surroundings() != null) around = features.get(i).surroundings();
+        frameUniforms.setAround(around);
         shadows.place(view, world.getHeight(), shadowsOn, shade, groundAway);
         List<Mirror> mirrors = List.of();
         for (int i = 0; i < features.size(); i++) if (!features.get(i).mirrors().isEmpty()) mirrors = features.get(i).mirrors();
@@ -174,7 +191,7 @@ public final class Renderer {
             }
         }
         try (Profiler.Scope s = timer.scope("light")) {
-            light.run(world, depth, occluded ? occlusion : null);
+            light.run(world, depth, occluded ? occlusion : null, glossy);
         }
         if (seenThrough) {
             drawStage(RenderStage.TRANSPARENT, features,
@@ -186,7 +203,7 @@ public final class Renderer {
 
         Framebuffer picture;
         try (Profiler.Scope s = timer.scope("smoothing")) {
-            picture = smoothing.run(view, world, depth);
+            picture = smoothing.run(view, world, depth, seconds);
         }
         // The passes and the UI are not to be shifted.
         frameUniforms.upload(view);
@@ -198,8 +215,14 @@ public final class Renderer {
         try (Profiler.Scope s = timer.scope("post-processing")) {
             picture = postProcessChain.run(picture, shafts ? passes.stream().filter(pass -> !(pass instanceof GodRaysPass)).toList() : passes);
         }
+        int glow = 0;
+        if (blooms) {
+            try (Profiler.Scope s = timer.scope("bloom")) {
+                glow = bloom.run(picture);
+            }
+        }
         try (Profiler.Scope s = timer.scope("exposure")) {
-            eye.show(picture, screen, toneMapped, corrected);
+            eye.show(picture, glow, screen, toneMapped, corrected);
         }
 
         screen.bind();
@@ -292,6 +315,7 @@ public final class Renderer {
         smoothing.resize();
         light.resize();
         occlusion.resize();
+        bloom.resize();
     }
 
     // ---- Helpers -----------------------------------------------------------

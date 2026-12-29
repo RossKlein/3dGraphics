@@ -27,10 +27,11 @@ void main() {
     return;
 #endif
     underCloud  = shadeOfClouds(vRelPos);
+    lookAround(vRelPos);
     vec3 lit    = sunAndSky(n, 1.0) * colour * vOpen;
 
     lit += colour * grassGlow(vRelPos) * (vOpen * vThin);
 
-    float haze = hazeOver(length(vRelPos));
-    writeFinished(vec4(mix(lit, horizonColor(uTimeOfDay, vRelPos), clamp(haze, 0.0, 1.0)), hideableLight(haze)));
+    vec3 haze = hazeOver(length(vRelPos));
+    writeBlown(vec4(mix(lit, horizonColor(uTimeOfDay, vRelPos), haze), hideableLight(haze.g)));
 }

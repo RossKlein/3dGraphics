@@ -17,6 +17,10 @@ public interface DrawnGround {
     /** Unbinds them again. */
     void unbind();
 
+    /** Where the middle point of a ring is from the camera, as {@code uRings} has it. */
+    float middleX(int ring);
+    float middleZ(int ring);
+
     /** Which kinds of ground there may be in a rectangle of the world near the camera: a bit for each, by its ordinal. */
     int kinds(float minX, float minZ, float maxX, float maxZ);
 

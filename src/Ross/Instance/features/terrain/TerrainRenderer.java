@@ -52,6 +52,8 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
     private TerrainShader  panorama;
     private GroundTextures ground;
     private TerrainRing[]  rings;
+    /** Of the frame that the rings are placed for. */
+    private float cameraX, cameraZ;
 
     public TerrainRenderer(TerrainStore store) {
         this.store = store;
@@ -92,10 +94,15 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
         }
 
         ground.place(rings, camX, camZ);
+        cameraX = camX;
+        cameraZ = camZ;
         ground.treesEnd(TreeSquare.Trees.TREES.seen(camera.y()));
         ground.blend(rings);
         measure(camera);
     }
+
+    @Override public float middleX(int ring) { return rings[ring].camRelCenterX(cameraX); }
+    @Override public float middleZ(int ring) { return rings[ring].camRelCenterZ(cameraZ); }
 
     /** The points that the nearest ground is looked for among: every so many of the coarsest level's, so far to each side. */
     private static final int MEASURED = World.LOD_COUNT - 1, MEASURED_EVERY = 3, MEASURED_REACH = 6;

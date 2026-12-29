@@ -43,6 +43,7 @@ out vec3 vMore;
 flat out vec2 vShare;
 out vec3 vInTree;      // metres from its foot, without the wind
 flat out int vOwn;     // a number of the tree's own
+out float vSwings;     // metres a second that wood moves by in the wind
 
 void main() {
 #ifdef COPIES
@@ -92,6 +93,7 @@ void main() {
     float reach = aNormal.w < 0.5 ? branchReach(aPosition) : 0.0;
 #endif
     rel        += branchSway(foot, aPosition, reach, own);
+    vSwings     = branchSpeed(reach);
 #ifdef LEAVES
     rel        += flutter(aPosition);
 #endif

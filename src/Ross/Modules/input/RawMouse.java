@@ -115,6 +115,8 @@ final class RawMouse {
                 boolean listen = wanted;
                 if (listen != listening) {
                     if (!register(listen)) return;
+                    // The cursor may have gone anywhere meanwhile, which is no movement of the hand
+                    placeX = Double.NaN;
                     listening = listen;
                 }
                 // For nothing (0, 0, 0) but messages. LWJGL has no call with the second as a pointer, which is the same for a 0.

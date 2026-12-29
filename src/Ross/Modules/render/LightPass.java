@@ -66,8 +66,9 @@ final class LightPass {
      *
      * @param depth     a texture with the depth of what is in {@code world}
      * @param occlusion already run for this frame, or null if things that stand close together are not to darken each other
+     * @param glossy    whether leaves shine
      */
-    void run(Framebuffer world, int depth, AmbientOcclusion occlusion) {
+    void run(Framebuffer world, int depth, AmbientOcclusion occlusion, boolean glossy) {
         world.bind();
         glViewport(0, 0, world.getWidth(), world.getHeight());
         glDisable(GL_DEPTH_TEST);
@@ -84,6 +85,7 @@ final class LightPass {
         }
         shader.startShader();
         shader.setOccluded(occlusion != null);
+        shader.setGlossy(glossy);
         quad.draw();
         shader.stopShader();
         glBindTextureUnit(0, 0);

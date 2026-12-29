@@ -97,7 +97,7 @@ void main() {
     ivec2 last   = textureSize(uScene, 0) - 1;
     float height = float(last.y + 1);
     vec3  sum    = uEdges ? withoutJags(1.0 / vec2(last + 1)) : texelFetch(uScene, pixel, 0).rgb;
-    fragColor    = vec4(sum, 1.0);
+    fragColor    = vec4(sum, texelFetch(uScene, pixel, 0).a);    // the alpha is for TemporalBlend, see common/speed.glsl
     if (!uBlurs) return;
 
     float wide = blurAt(pixel, height);

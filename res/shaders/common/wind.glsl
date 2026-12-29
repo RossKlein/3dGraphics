@@ -30,6 +30,9 @@ vec3 branchSway(vec2 pos, vec3 at, float reach, float own) {
     return uWind.z * out_ * vec3(0.026 * push, 0.014 * sin(beat)).xzy;
 }
 
+// About how fast that is, metres a second.
+float branchSpeed(float reach) { return uWind.z * max(reach - 2.0, 0.0) * 0.015; }
+
 // The trembling of leaves.
 vec3 flutter(vec3 at) {
     float t = 5.1 * uAirSeconds + dot(at, vec3(1.9, 1.3, 2.3));

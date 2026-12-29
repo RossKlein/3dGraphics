@@ -9,7 +9,7 @@ import static org.lwjgl.opengl.GL20.glUniform1i;
 public class LightShader extends Shader {
 
     // Fixed by a layout qualifier in the GLSL.
-    private static final int OCCLUDED = 0;
+    private static final int OCCLUDED = 0, GLOSSY = 1;
 
     public LightShader() {
         super("/shaders/smoothing/vertex.glsl", "/shaders/light/fragment.glsl");
@@ -22,4 +22,7 @@ public class LightShader extends Shader {
 
     /** Whether units 4 and 5 hold anything, and things that stand close together darken each other. The shader must be started. */
     public void setOccluded(boolean on) { glUniform1i(OCCLUDED, on ? 1 : 0); }
+
+    /** Whether leaves mirror the sun and the sky, see {@code common/gloss.glsl}. The shader must be started. */
+    public void setGlossy(boolean on) { glUniform1i(GLOSSY, on ? 1 : 0); }
 }

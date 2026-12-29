@@ -17,10 +17,13 @@ flat in float vWhite;
 flat in float vToneContrast;
 flat in float vToneDarks;
 flat in float vToneHighlights;
+flat in float vBloom;
 
 out vec4 fragColor;
 
 layout(binding = 0) uniform sampler2D uPicture;
+layout(binding = 2) uniform sampler2D uBloom;    // real light, see bloom/shrink.glsl
+uniform bool uBlooms;
 uniform bool uToneMapped;
 uniform bool uColourCorrected;
 
@@ -36,6 +39,7 @@ void main() {
     // The picture has fewer pixels than the screen if the settings menu says so.
     bool  larger = dFdx(uv.x) * float(textureSize(uPicture, 0).x) < 0.999;
     vec3  colour = larger ? alongCurve(uPicture, uv) : max(textureLod(uPicture, uv, 0.0).rgb, 0.0);
+    if (uBlooms) colour = pow(pow(colour, vec3(2.2)) + vBloom * textureLod(uBloom, uv, 0.0).rgb, vec3(1.0 / 2.2));
     if (!uToneMapped) colour = min(colour, 1.0);
     colour = opened(colour, vTimes, vContrast, vPivot);
 

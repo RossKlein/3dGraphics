@@ -15,6 +15,7 @@ in vec3 vRelPos;
 in vec3 vNormal;
 in vec2 vUv;          // metres round and along the wood
 in vec3 vMore;        // the first of those as from the other side, how much that counts, how open to the sky
+in float vSwings;     // metres a second that the wind moves it by
 
 layout(binding = 0) uniform sampler2DArray colours;    // and in the fourth channel the height
 layout(binding = 1) uniform sampler2DArray slopes;
@@ -80,5 +81,5 @@ void main() {
     if (!ditheredIn(vShare, gl_FragCoord.xy)) discard;
 #endif
 
-    writeSurface(Surface(colour * mix(0.30, 1.0, vMore.z), n, dot(facet, vRelPos) > 0.0 ? -facet : facet, AS_PLAIN, 0.0, 1.0));
+    writeSurface(Surface(colour * mix(0.30, 1.0, vMore.z), n, dot(facet, vRelPos) > 0.0 ? -facet : facet, AS_PLAIN, min(vSwings, 1.0), 1.0));
 }

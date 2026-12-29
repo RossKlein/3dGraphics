@@ -78,10 +78,12 @@ final class TemporalBlend {
     /**
      * Ends the frame that {@link #shifted} was asked for. The {@code FrameData} block has to hold its camera.
      *
-     * @param picture a texture with the frame's colours, as {@code depth} has its depth
+     * @param picture a texture with the frame's colours, and in the alpha how fast things move by themselves, see
+     *                {@code common/speed.glsl}, as {@code depth} has its depth
+     * @param seconds since the previous frame
      * @return where the blend is
      */
-    Framebuffer run(FrameSnapshot view, int picture, int depth, int width, int height) {
+    Framebuffer run(FrameSnapshot view, int picture, int depth, int width, int height, double seconds) {
         Framebuffer to = blends[frame & 1], from = blends[~frame & 1];
         if (to == null) to = blends[frame & 1] = new Framebuffer(width, height);
 
@@ -95,7 +97,7 @@ final class TemporalBlend {
         if (before == null || from == null || jumped(then, now)) {
             shader.setNoneBefore();
         } else {
-            shader.setBefore(before.view(), before.projection(), x, y, z);
+            shader.setBefore(before.view(), before.projection(), x, y, z, (float) seconds);
             glActiveTexture(GL_TEXTURE2);
             glBindTexture(GL_TEXTURE_2D, from.getColorTexture());
         }

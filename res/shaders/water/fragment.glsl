@@ -3,6 +3,7 @@
 #include "common/ground.glsl"
 #include "common/atmosphere.glsl"
 #include "common/shadow.glsl"
+#include "common/speed.glsl"
 
 // The water of rivers, streams and ponds: clear and a little brown, darker under trees.  Ripples and long streaks lie along the current and go
 // with it, and where it is fast or falls it is white.
@@ -358,10 +359,11 @@ void main() {
     filtered *= 1.0 - FOAM_THICK * white;
 
     // ---- Haze, as the terrain has it ------------------------------------
-    float haze = hazeOver(far);
+    vec3  haze = hazeOver(far);
     added     = mix(added, horizonColor(uTimeOfDay, ray), haze);
     filtered *= 1.0 - haze;
 
-    light   = vec4(added * there, 0.0);
-    through = vec4(mix(vec3(1.0), filtered, there), 1.0);
+    // The alphas say how fast it moves.
+    light   = vec4(added * there, alphaOfSpeed(SPEED_RIVER) * there);
+    through = vec4(mix(vec3(1.0), filtered, there), 1.0 - there);
 }
