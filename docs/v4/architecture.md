@@ -206,6 +206,8 @@ Fresh leaves are waxy: they mirror the sun as a soft spot and the sky as a pale 
 `light/fragment.glsl`), without any map of light or reflections; on and off in the settings menu (`glossyLeaves`). Every number to tune is at the top of `gloss.glsl`.
 
 - **How strong** is `GLOSS_SUN` for the spot and `GLOSS_SKY` for the sheen. `GLOSS_MOST` holds back the spot, or leaves before the sun turn white.
+- **At midday** all of it is `GLOSS_MIDDAY` times as strong, which comes in with the height of the sun (`GLOSS_HIGH`), so that a low sun looks as it did. From 3.5 on leaves
+  turned milky.
 - **Leaves stay green** by three numbers: `GLOSS_ALONG`, as with more whole branches turned into flat grey sheets at a flat angle; `GLOSS_PALE`, which takes blue
   out of the mirrored sky; and `GLOSS_SHADED`, as with 0.25 crowns in the shade were blue.
 - **The inside of crowns** and the gaps between leaves do not shine. How open a place is, is painted into the colour of a leaf, so `GLOSS_OPEN` goes by how bright that is.
@@ -221,6 +223,8 @@ What is brighter than white glows a little over what is around it: the sun, its 
 - **Two steps:** `shrink` keeps what is brighter than white and halves the picture up to 6 times, `widen` lays all sizes over each other, from the smallest up.
 - **How strong** is `BLOOM_STRENGTH`: 0.10 could hardly be seen, and from 0.28 on clouds got fuzzy rims. `BLOOM_FROM` is the brightness from which on things glow; lower, and all of a
   bright sky does. `BLOOM_MOST` holds back the sun, which has a glow of its own in the sky shader, and glitter, which would make it flicker.
+- **At midday** it is `BLOOM_MIDDAY` times as strong, which comes in with the height of the sun (`BLOOM_HIGH`). The two numbers above are for a low sun: a bright blue sky
+  hides more of the glow. From 4 on clouds got fuzzy rims.
 - **Order:** after the post-processing, and added in `exposure/fragment.glsl` as real light before the eye and AgX, so with tonemapping on or off. The eye does not measure it.
 - **Cost:** 0.10 ms wherever one looks, "bloom" in the profiler, on the same card and at the same size.
 

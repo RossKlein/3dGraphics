@@ -4,7 +4,6 @@
 #include "exposure/tuning.glsl"
 #include "exposure/grade.glsl"
 #include "exposure/opened.glsl"
-#include "bloom/tuning.glsl"
 
 // The finished picture of the world as the eye sees it that is used to its light, and then made fit for a screen by AgX,
 // as it holds light much brighter than white.  Without AgX what is brighter is cut off, and the rest is left as it is with
@@ -18,6 +17,7 @@ flat in float vWhite;
 flat in float vToneContrast;
 flat in float vToneDarks;
 flat in float vToneHighlights;
+flat in float vBloom;
 
 out vec4 fragColor;
 
@@ -39,7 +39,7 @@ void main() {
     // The picture has fewer pixels than the screen if the settings menu says so.
     bool  larger = dFdx(uv.x) * float(textureSize(uPicture, 0).x) < 0.999;
     vec3  colour = larger ? alongCurve(uPicture, uv) : max(textureLod(uPicture, uv, 0.0).rgb, 0.0);
-    if (uBlooms) colour = pow(pow(colour, vec3(2.2)) + BLOOM_STRENGTH * textureLod(uBloom, uv, 0.0).rgb, vec3(1.0 / 2.2));
+    if (uBlooms) colour = pow(pow(colour, vec3(2.2)) + vBloom * textureLod(uBloom, uv, 0.0).rgb, vec3(1.0 / 2.2));
     if (!uToneMapped) colour = min(colour, 1.0);
     colour = opened(colour, vTimes, vContrast, vPivot);
 

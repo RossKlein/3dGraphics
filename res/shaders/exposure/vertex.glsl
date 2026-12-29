@@ -1,6 +1,7 @@
 #version 460 core
 #include "common/frame.glsl"
 #include "exposure/tuning.glsl"
+#include "bloom/tuning.glsl"
 
 in vec2 aPos;
 
@@ -12,6 +13,7 @@ flat out float vWhite;       // what white has become by both
 flat out float vToneContrast;    // of the tonemapping
 flat out float vToneDarks;       // the same for the darks
 flat out float vToneHighlights;  // how far whites are spread
+flat out float vBloom;           // how strong the glow is
 
 layout(binding = 1) uniform sampler2D uOpen;    // as measure.glsl made it
 
@@ -31,4 +33,5 @@ void main() {
     vToneDarks    = mix(TONE_CONTRAST_NIGHT, TONE_CONTRAST_DARKS, day);
     // An open eye makes the brightest parts brighter by itself, and leaves in the sun would wash out.
     vToneHighlights = TONE_HIGHLIGHTS * clamp(2.0 - vTimes, 0.0, 1.0);
+    vBloom = BLOOM_STRENGTH * mix(1.0, BLOOM_MIDDAY, smoothstep(BLOOM_HIGH.x, BLOOM_HIGH.y, uSunDir.y));
 }

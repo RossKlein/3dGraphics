@@ -3,6 +3,8 @@
 
 // ---- Tuning ---------------------------------------------------------------
 const float GLOSS_SUN    = 1.6;                  // times the mirrored sun: the simplest one to change
+const float GLOSS_MIDDAY = 2.5;                  // times all of the shine while the sun is high: 1 is the same all day
+const vec2  GLOSS_HIGH   = vec2(0.35, 0.75);     // sine of the sun's height over which that comes in: below the first, sundown stays as it is
 const float GLOSS_SKY    = 0.7;                  // and the mirrored sky
 const float GLOSS_FACING = 0.04;                 // share of the light that is mirrored looking straight at a leaf
 const float GLOSS_ALONG  = 0.35;                 // and looking along it: more and whole branches turn into flat grey sheets
@@ -42,5 +44,6 @@ vec3 glossOf(vec3 rel, vec3 n, float covers, vec3 colour) {
     const vec3 BRIGHT = vec3(0.30, 0.59, 0.11);
     vec3  sky      = pow(skyGradient(mirrored, uTimeOfDay), vec3(1.0 / LIGHT_ENCODE));
     shine += mix(sky, vec3(dot(sky, BRIGHT)), GLOSS_PALE) * (GLOSS_SKY * mirrors * open);
+    shine *= mix(1.0, GLOSS_MIDDAY, smoothstep(GLOSS_HIGH.x, GLOSS_HIGH.y, uSunDir.y));
     return shine * smoothstep(GLOSS_OPEN.x, GLOSS_OPEN.y, dot(colour, BRIGHT));
 }
