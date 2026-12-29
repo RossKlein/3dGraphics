@@ -46,6 +46,7 @@ void main() {
     }
 
     vec3 rel = placeOf(pixel);
+    lookAround(rel);
     sunReach   = sunShadow(rel, s.facet);
     underCloud = shadeOfClouds(rel);
     vec3 lit = sunAndSky(s.normal, 1.0) * s.colour;

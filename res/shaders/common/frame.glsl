@@ -13,4 +13,6 @@ layout(std140, binding = 0) uniform FrameData {
     vec4  uWind;          // xy: where it blows to, a unit vector; z: how hard, 1 for a fresh wind; w: 1 if clouds shade the ground
     vec4  uClouds;        // 0 to 1 each: low clouds, how tall those get, cirrus, ripples
     float uHazeBend;      // 1: haze thickens evenly beyond uHazeStart; more: hardly at first and then ever faster, see Haze.java
+    float uAroundPer;     // 1 / metres across the map of common/surroundings.glsl, 0 if there is none
+    vec2  uAroundCentre;  // where its middle is from the camera, along x and z
 };

@@ -156,6 +156,9 @@ public final class Renderer {
             for (int i = 0; i < finding.size(); i++) finding.get(i).sendFound();
         }
         for (int i = 0; i < features.size(); i++) groundAway = Math.max(groundAway, features.get(i).groundAway());
+        Surroundings around = null;
+        for (int i = 0; i < features.size(); i++) if (features.get(i).surroundings() != null) around = features.get(i).surroundings();
+        frameUniforms.setAround(around);
         shadows.place(view, world.getHeight(), shadowsOn, shade, groundAway);
         List<Mirror> mirrors = List.of();
         for (int i = 0; i < features.size(); i++) if (!features.get(i).mirrors().isEmpty()) mirrors = features.get(i).mirrors();

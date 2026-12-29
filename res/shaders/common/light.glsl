@@ -1,5 +1,7 @@
 // How sun and sky light a surface, the same for ground, rock and whatever else stands in the world.
 // Needs common/frame.glsl.
+#include "common/atmosphere.glsl"
+#include "common/surroundings.glsl"
 
 // Colours are gamma-encoded and the pipeline has no gamma step, so light is added up as real light and encoded here.
 // Adding it up encoded instead makes everything that faces away from the sun nearly black.
@@ -39,6 +41,12 @@ const float CLOUD_UP   = 0.22;                    // added to SKY_UP: more sets 
 const vec3  CLOUD_SKY  = vec3(0.90, 1.00, 1.14);  // times the red, green and blue of the sky's light
 const float CLOUD_GREY = 0.80;                    // how much less of all three there is if no blue sky is left between the clouds
 
+// ---- Light in the colours of what is around ----
+// Only its colour changes by these, and hardly how bright it is.
+const float DUSK_TINTS   = 0.42;                     // how far shade takes the colours of the sky at dawn and dusk: 0 stays blue, 1 all of it
+const vec3  LEAF_LIGHT   = vec3(0.88, 1.03, 0.78);   // times the light from around where leaves close overhead: green, and a little darker
+const float GROUND_TINTS = 0.70;                     // how far light thrown back takes the colour of the ground there
+
 // The share of the direct sunlight that the shadow map lets through to the pixel being shaded.  Set once by whoever
 // looks it up, before anything is lit, so that every kind of surface at that pixel is in the same shadow.
 float sunReach = 1.0;
@@ -61,6 +69,18 @@ float hideableLight(float haze) { return shareFromAround * (1.0 - clamp(haze, 0.
 const float SUN_GONE = 0.02, SUN_WHOLE = 0.10;    // sines of its height
 float sunUp() { return smoothstep(SUN_GONE, SUN_WHOLE, uSunDir.y); }
 
+// Times the sky's light on a face with the normal n, for its colour at dawn and dusk: that of the sky low on its side and overhead.  1 by day and
+// at night.
+vec3 duskTint(vec3 n) {
+    float dusk = skyFactors(uTimeOfDay).y;
+    if (dusk <= 0.0) return vec3(1.0);
+    const vec3 BRIGHT = vec3(0.30, 0.59, 0.11);
+    vec3 low  = pow(paleSky(uTimeOfDay, n), vec3(1.0 / LIGHT_ENCODE)), high = pow(skyGradient(vec3(0.0, 1.0, 0.0), uTimeOfDay), vec3(1.0 / LIGHT_ENCODE));
+    vec3 sky  = mix(low, high, 0.5 + 0.35 * n.y);
+    vec3 tint = sky / max(dot(sky, BRIGHT), 1e-4) * (dot(SKY_LIGHT, BRIGHT) / SKY_LIGHT);
+    return mix(vec3(1.0), tint, DUSK_TINTS * dusk * (1.0 - 0.7 * underLeaves));
+}
+
 // The light on a surface, encoded, to be multiplied with its colour.  n is its unit normal and lit the share of the
 // direct sunlight that reaches it, 1 unless something stands in the way.
 vec3 sunAndSky(vec3 n, float lit) {
@@ -82,6 +102,9 @@ vec3 sunAndSky(vec3 n, float lit) {
     sky *= 1.0 - (1.0 - SKY_SHADED) * up * (1.0 - max(lit * smoothstep(-SUN_WRAP, SUN_WRAP, facing), CLOUD_OPEN * cloudy));
     vec3 sun  = warm * (SUN_STRENGTH * direct * up * lit);
     vec3 back = GROUND_LIGHT * ((1.0 - 0.5 * n.y) * up * day * mix(GROUND_LIGHT_SHADED, 1.0, lit));
+    sky  *= duskTint(n) * mix(vec3(1.0), LEAF_LIGHT, underLeaves);
+    // As bright as it was, in another colour.
+    back  = mix(back, groundTint.rgb * dot(back, vec3(0.30, 0.59, 0.11)), GROUND_TINTS * groundTint.a);
     sky  *= aroundReach;
     back *= aroundReach;
     const vec3 BRIGHT = vec3(0.30, 0.59, 0.11);

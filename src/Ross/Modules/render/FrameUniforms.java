@@ -21,6 +21,7 @@ final class FrameUniforms {
 
     private final int buffer;
     private boolean clouded;
+    private Surroundings around;
 
     FrameUniforms() {
         buffer = glGenBuffers();
@@ -31,6 +32,9 @@ final class FrameUniforms {
 
     /** Whether the shade of clouds is there to be looked up, see {@code common/cloudshade.glsl}. */
     void setClouded(boolean clouded) { this.clouded = clouded; }
+
+    /** The map of what is around that {@code common/surroundings.glsl} looks up, or null if there is none. */
+    void setAround(Surroundings around) { this.around = around; }
 
     /** Replaces the block's contents and binds it for the draws that follow. */
     void upload(FrameSnapshot f) {
@@ -60,7 +64,9 @@ final class FrameUniforms {
             data.put(49, air.seconds()).put(50, air.driftX()).put(51, air.driftZ())
                 .put(52, air.windX()).put(53, air.windZ()).put(54, air.wind()).put(55, clouded ? 1 : 0)
                 .put(56, air.cover()).put(57, air.tall()).put(58, air.wisps()).put(59, air.waves())
-                .put(60, f.hazeBend());
+                .put(60, f.hazeBend())
+                .put(61, around == null ? 0 : 1 / around.across())
+                .put(62, around == null ? 0 : around.x()).put(63, around == null ? 0 : around.z());
 
             glBindBuffer(GL_UNIFORM_BUFFER, buffer);
             glBufferSubData(GL_UNIFORM_BUFFER, 0, data);

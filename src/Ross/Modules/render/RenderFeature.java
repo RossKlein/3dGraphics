@@ -48,6 +48,9 @@ public interface RenderFeature {
     /** Where this feature keeps the sun from everything, or null if it does not. Good after {@link #prepare}. */
     default SunShade shade() { return null; }
 
+    /** Where the map lies that this feature has made of what is around, or null if it does not. Good after {@link #prepare}. */
+    default Surroundings surroundings() { return null; }
+
     /**
      * What works out what {@link #renderShadow} is going to draw by instances, or null if it draws nothing so. Asked for each layer that is
      * due, before anything is drawn. All that is asked for in a frame may then be worked out at once, by several threads.

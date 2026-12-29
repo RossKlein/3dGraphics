@@ -27,6 +27,7 @@ void main() {
     return;
 #endif
     underCloud  = shadeOfClouds(vRelPos);
+    lookAround(vRelPos);
     vec3 lit    = sunAndSky(n, 1.0) * colour * vOpen;
 
     lit += colour * grassGlow(vRelPos) * (vOpen * vThin);

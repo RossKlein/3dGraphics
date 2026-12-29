@@ -16,6 +16,7 @@ import Ross.Instance.features.rocks.StoneGalleryFeature;
 import Ross.Instance.features.sea.SeaRenderer;
 import Ross.Instance.features.sky.SkyRenderer;
 import Ross.Instance.features.teapot.TeapotFeature;
+import Ross.Instance.features.terrain.SurroundingsRenderer;
 import Ross.Instance.features.terrain.TerrainFeature;
 import Ross.Instance.features.trees.ForestFeature;
 import Ross.Instance.features.trees.TreeGalleryFeature;
@@ -94,6 +95,7 @@ public final class Worlds {
                 new AccentFeature(sharedStore(), terrain.squares()),
                 SceneFeature.drawing(new GrassRenderer(terrain.drawnGround())),
                 terrain,
+                SceneFeature.drawing(new SurroundingsRenderer(terrain.drawnGround())),
                 new RockFeature(made, sharedStore(), terrain.rocks(), terrain.squares(), terrain.drawnGround()),
                 new CoralFeature(sharedStore(), terrain.squares(), terrain.drawnGround()),
                 SceneFeature.drawing(new SeaRenderer(terrain.drawnGround())),

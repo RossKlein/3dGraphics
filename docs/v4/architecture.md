@@ -228,6 +228,20 @@ What is brighter than white glows a little over what is around it: the sun, its 
 - **Order:** after the post-processing, and added in `exposure/fragment.glsl` as real light before the eye and AgX, so with tonemapping on or off. The eye does not measure it.
 - **Cost:** 0.10 ms wherever one looks, "bloom" in the profiler, on the same card and at the same size.
 
+### Light from the surroundings
+Shade is lit by the sky and by light that the ground throws back. Both take the colours of what is around, in `sunAndSky` of `common/light.glsl`, so ground, rock, trees and grass
+all have it. Only the colour changes, and hardly how bright it is. The numbers to tune are at the top of `light.glsl`.
+
+- **Dawn and dusk:** `DUSK_TINTS` is how far shade takes the colours of the sky: orange on the side of the sun, violet on the other. By day and at night it does nothing. At 0.6
+  cliffs were too red.
+- **Under trees:** `LEAF_LIGHT` is green and a little darker. It ends between 22 and 55 m above the ground (`UNDER_CROWNS`). `GroundType.leafy` says how closed the leaves are
+  over each kind of ground. Any greener and trunks turned olive.
+- **The ground:** `GROUND_TINTS` is how far the light thrown back takes its colour: yellowish over sand, green over grass.
+- **How the light knows:** `SurroundingsRenderer` makes a small map each frame, right after the terrain is prepared, with a point every 16 m up to 2 km from the camera.
+  Whoever lights something calls `lookAround` of `common/surroundings.glsl` first. Worlds without that map, such as the galleries, have only the colours of dusk.
+- **Not done:** water and foam have light of their own, and mist its own colour.
+- **Cost:** 0.01 ms for the map and 0.01 ms in "light", at 2560 x 1351 on an RTX 4080 Super.
+
 ### Colour correction
 Last of all, in the same step (`exposure/grade.glsl`), with tonemapping on or off: greens lose some of their colour and go towards olive,
 at the same brightness; reds and oranges get a little more; what is dark gets slightly cool, what is bright slightly warm, but not the blue sky; and the whole picture gets warmer by `WARMTH`. Yellow, turquoise and blue do
