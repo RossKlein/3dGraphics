@@ -20,13 +20,13 @@ const float CLOSING = 0.6;        // into the light
 
 // ---- Which pixels the eye measures, to find how bright the picture is (the mean brightness above) ----
 // The first two together have to stay below 1.  Neither makes those pixels themselves darker or brighter.
-const float IGNORE_DARKEST   = 0.23;  // 0.23: the darkest 23 % of the pixels are not measured.  Higher: dark places are brightened less
+const float IGNORE_DARKEST   = 0.28;  // 0.23: the darkest 23 % of the pixels are not measured.  Higher: dark places are brightened less
 const float IGNORE_BRIGHTEST = 0.22;  // 0.22: nor are the brightest 22 %, such as sky between leaves.  Higher: dark places are brightened more
 const float CORNERS_COUNT    = 0.45;  // how much a pixel in the corners counts: 1 as much as one in the middle, 0 not at all
 
 // ---- How it is shown, all of it only as far as the eye has opened ----
 const float CONTRAST    = 0.30;   // more contrast for every doubling of the brightness
-const float BRIGHTENS   = 0.15;   // how much of that contrast what is brighter than the pivot gets: 1 all of it, which washes out leaves in the sun
+const float BRIGHTENS   = 0.20;   // how much of that contrast what is brighter than the pivot gets: 1 all of it, which washes out leaves in the sun
 const float HOLDS_BACK  = 0.50;   // how much less than the rest the sunlit parts of a dark place are brightened: 0 is as much
 const vec2  SUNLIT      = vec2(0.25, 0.70);    // brightness as drawn from which on that begins, and is full
 const float PIVOT_DAY   = 0.27;   // brightness that contrast leaves alone: darker gets darker, brighter gets brighter
