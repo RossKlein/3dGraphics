@@ -42,10 +42,13 @@ endif()
 
 # Output directly into the engine's natives/ folder so Java picks it up
 set(NATIVES_DIR "${CMAKE_SOURCE_DIR}/../natives")
+# Visual Studio would add a folder named after the configuration, such as Release, where Java does not look.
+# It does not if the path has a generator expression, even one that says nothing.
+set(NATIVES_OUTPUT "${NATIVES_DIR}$<0:>")
 
 set_target_properties(rmlui_java PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "${NATIVES_DIR}"   # .so on Linux/macOS
-    RUNTIME_OUTPUT_DIRECTORY "${NATIVES_DIR}"   # .dll on Windows
+    LIBRARY_OUTPUT_DIRECTORY "${NATIVES_OUTPUT}"   # .so on Linux/macOS
+    RUNTIME_OUTPUT_DIRECTORY "${NATIVES_OUTPUT}"   # .dll on Windows
 )
 
 message(STATUS "Native lib will be written to: ${NATIVES_DIR}")
