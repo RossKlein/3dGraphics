@@ -2,7 +2,7 @@ package Ross.Instance.features.trees;
 
 import Ross.Modules.shaders.TreeShader;
 import Ross.Modules.texture.Noise;
-import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.BufferUtils;
 
 import java.nio.ByteBuffer;
 
@@ -24,10 +24,10 @@ final class SunSpots {
 
     private SunSpots() { }
 
-    /** 0 to 1 for each texel, as a byte. Free it with {@link MemoryUtil#memFree}. */
+    /** 0 to 1 for each texel, as a byte. Left to the garbage collector, as it is dropped if the world is left while it loads. */
     static ByteBuffer paint() {
         float[] spots = values(SPOT, 1), smaller = values(SMALLER, 2), specks = values(SPECK, 3);
-        ByteBuffer texels = MemoryUtil.memAlloc(TEXELS * TEXELS);
+        ByteBuffer texels = BufferUtils.createByteBuffer(TEXELS * TEXELS);
         for (int i = 0; i < TEXELS * TEXELS; i++) {
             float share = Noise.smooth(OPENS, OPEN, .65f * spots[i] + .35f * smaller[i]);
             // The shadow map shows but four steps of brightness, see weave in the shader. Specks hide them.
@@ -57,14 +57,13 @@ final class SunSpots {
         return out;
     }
 
-    /** A texture of what {@link #paint} made, which is freed. GL thread. */
+    /** A texture of what {@link #paint} made. GL thread. */
     static int upload(ByteBuffer texels) {
         int texture = glCreateTextures(GL_TEXTURE_2D);
         glTextureStorage2D(texture, 1, GL_R8, TEXELS, TEXELS);
         glTextureSubImage2D(texture, 0, 0, 0, TEXELS, TEXELS, GL_RED, GL_UNSIGNED_BYTE, texels);
         glTextureParameteri(texture, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTextureParameteri(texture, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        MemoryUtil.memFree(texels);
         return texture;
     }
 }
