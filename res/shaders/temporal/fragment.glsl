@@ -1,6 +1,7 @@
 #version 460 core
 #include "common/frame.glsl"
 #include "common/curve.glsl"
+#include "common/speed.glsl"
 
 // Blends the picture of this frame into those before it, known as TAA.  Every frame is drawn shifted by another part of
 // a pixel, so that together they show what is thinner than one, such as leaves and vines, instead of now and then.  What
@@ -8,11 +9,13 @@
 // What is there in some frames only, such as a vine that dissolves in a weave of pixels, would keep flickering by the share that every new
 // frame has.  So what stays in its place gets a much smaller one, and while the camera stands each pixel keeps in mind how far apart the
 // colours around it have been.
+// What moves by itself, such as waves and leaves, is not found where it was, and would smear over as many pixels as it moves by in a frame, divided
+// by that share.  So the share is no smaller than those pixels, up to that of a moving camera, and then nothing is kept in mind either.
 
 in  vec2 uv;
 out vec4 fragColor;      // a: how far old ones may be in brightness, as reach.x below
 
-layout(binding = 0) uniform sampler2D uScene;
+layout(binding = 0) uniform sampler2D uScene;      // a: how fast it moves by itself, see common/speed.glsl
 layout(binding = 1) uniform sampler2D uSceneDepth;
 layout(binding = 2) uniform sampler2D uBefore;     // all frames so far, blended
 layout(location = 0) uniform vec2 uShift;          // pixels that this frame is shifted by
@@ -20,6 +23,7 @@ layout(location = 1) uniform mat4 uViewBefore;
 layout(location = 2) uniform vec2 uZoomBefore;     // of the projection: its scale across and up
 layout(location = 3) uniform vec3 uMoved;          // metres that the camera has moved since
 layout(location = 4) uniform bool uAnyBefore;
+layout(location = 5) uniform float uSeconds;       // since the picture before
 
 // These two go from the first number near by to the second far away.
 const vec2  NEW      = vec2(0.15, 0.08);    // share of the new frame: less is steadier, but shows its trails longer
@@ -93,6 +97,10 @@ void main() {
     // Any move at all counts here, or what is uncovered behind something near would remember it.
     mat3  turned = mat3(uView) - mat3(uViewBefore);
     float stands = 1.0 - min(1000.0 * (length(uMoved) + length(turned[0]) + length(turned[1]) + length(turned[2])), 1.0);
+    // Pixels that it has moved by itself, and how much of the new frame that asks for.
+    float speed  = speedOfAlpha(max(texelFetch(uScene, pixel, 0).a, texelFetch(uScene, nearestAt, 0).a));
+    float most   = mix(NEW.x, NEW.y, far), own = min(speed * uSeconds / covers, most);
+    stands      *= 1.0 - own / most;
     reach        = max(reach, stands * KEPT * textureLod(uBefore, at, 0.0).a * vec3(1.0, TINTS, TINTS));
     fragColor.a  = reach.x;
     // Along a curve, as plain mixing would blur the old picture more with every frame that the camera moves.
@@ -101,5 +109,5 @@ void main() {
     vec3  parts = abs(away / reach);
     vec3  old   = mean + away / max(1.0, max(parts.x, max(parts.y, parts.z)));
     float moves = min(length((at - uv) * size), 1.0);
-    fragColor.rgb = max(join(mix(old, now, mix(STILL, mix(NEW.x, NEW.y, far), moves))), 0.0);
+    fragColor.rgb = max(join(mix(old, now, max(mix(STILL, most, moves), own))), 0.0);
 }

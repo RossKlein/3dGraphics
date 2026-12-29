@@ -3,10 +3,11 @@
 #include "common/light.glsl"
 #include "common/shadow.glsl"
 #include "common/glow.glsl"
+#include "common/speed.glsl"
 #define SURFACE_READ
 #include "common/surface.glsl"
 
-// Lights each pixel of the solid world once, in place, by what common/surface.glsl says is there.
+// Lights each pixel of the solid world once, in place, by what common/surface.glsl says is there.  The alpha is as common/speed.glsl has it.
 
 out vec4 outColor;
 
@@ -34,10 +35,11 @@ void main() {
     Surface s     = surfaceOf(drawn, texelFetch(uShape, pixel, 0).rg, kind);
     // In both cases it says how far it may be darkened.
     if (uOccluded && drawn.a > 0.004) aroundReach = 1.0 - (1.0 - lightFromAround(pixel)) * drawn.a;
-    if (s.kind == AS_FINISHED) {
-        if (aroundReach >= 1.0) discard;
+    if (s.kind == AS_FINISHED || s.kind == AS_BLOWN) {
+        bool blown = s.kind == AS_BLOWN;
+        if (aroundReach >= 1.0 && !blown) discard;
         // Colours are encoded, and what is taken off is light.
-        outColor = vec4(drawn.rgb * pow(aroundReach, LIGHT_ENCODE), 1.0);
+        outColor = vec4(drawn.rgb * pow(aroundReach, LIGHT_ENCODE), alphaOfSpeed(blown ? speedInWind(uWind.z) : 0.0));
         return;
     }
 
@@ -50,5 +52,6 @@ void main() {
     if (s.kind == AS_CORAL) lit += s.colour * tipGlow() * s.glow;
 
     float haze = hazeOver(length(rel));
-    outColor = vec4(mix(lit, horizonColor(uTimeOfDay, rel), clamp(haze, 0.0, 1.0)), 1.0);
+    float speed = s.kind == AS_LEAF ? speedInWind(uWind.z) : s.kind == AS_PLAIN ? s.glow : 0.0;
+    outColor = vec4(mix(lit, horizonColor(uTimeOfDay, rel), clamp(haze, 0.0, 1.0)), alphaOfSpeed(speed));
 }

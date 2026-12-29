@@ -32,5 +32,5 @@ void main() {
     lit += colour * grassGlow(vRelPos) * (vOpen * vThin);
 
     float haze = hazeOver(length(vRelPos));
-    writeFinished(vec4(mix(lit, horizonColor(uTimeOfDay, vRelPos), clamp(haze, 0.0, 1.0)), hideableLight(haze)));
+    writeBlown(vec4(mix(lit, horizonColor(uTimeOfDay, vRelPos), clamp(haze, 0.0, 1.0)), hideableLight(haze)));
 }

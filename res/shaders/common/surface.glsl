@@ -6,7 +6,8 @@ struct Surface {
     vec3  normal;    // that is lit, bumps included; a unit vector
     vec3  facet;     // of the face itself, turned to the camera, for the shadow; a unit vector.  That to the sun if its own faces are not to count
     int   kind;
-    float glow;      // 0 to 1: how much sunlight comes through it, which each kind does in its own way
+    float glow;      // 0 to 1: how much sunlight comes through it, which each kind does in its own way.  Of AS_PLAIN, which has none: metres a second
+                     // that the wind swings it by, see common/speed.glsl
     float darkens;   // 0 to 1: how far things close by may darken it, see occlusion/around.glsl.  Mind what moves or morphs: the dark in its gaps
                      // comes and goes with them.  The rock of mountains has 0 for that, as it is so large and flat that it showed with every change of detail
 };
@@ -16,6 +17,7 @@ const int AS_PLAIN    = 1;    // does not glow
 const int AS_GRASS    = 2;    // as grassGlow of common/glow.glsl has it
 const int AS_LEAF     = 3;    // as leafGlow there
 const int AS_CORAL    = 4;    // evenly, from wherever one looks: tipGlow there
+const int AS_BLOWN    = 5;    // as AS_FINISHED, but it moves in the wind
 
 // Not a kind yet, but the number of the thing that is in front there, see writeNumber.
 const int AS_NUMBER   = 255;
@@ -69,5 +71,11 @@ void writeFinished(vec4 lit) {
     outColor = lit;
     outShape = vec2(0.5);
     outKind  = vec4(0.0);
+}
+
+// The same for what moves in the wind.
+void writeBlown(vec4 lit) {
+    writeFinished(lit);
+    outKind.a = float(AS_BLOWN) / 255.0;
 }
 #endif

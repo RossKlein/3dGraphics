@@ -186,7 +186,7 @@ public final class Renderer {
 
         Framebuffer picture;
         try (Profiler.Scope s = timer.scope("smoothing")) {
-            picture = smoothing.run(view, world, depth);
+            picture = smoothing.run(view, world, depth, seconds);
         }
         // The passes and the UI are not to be shifted.
         frameUniforms.upload(view);

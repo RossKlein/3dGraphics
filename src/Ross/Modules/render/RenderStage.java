@@ -30,7 +30,7 @@ public enum RenderStage {
      * <p>A fragment shader writes two colours: {@code layout(location = 0, index = 0)} is the light added, and
      * {@code layout(location = 0, index = 1)} is how much of what is behind still shows, per channel. One alpha could
      * not do that, and water swallows red long before blue. To leave the target's alpha alone, the first has alpha 0
-     * and the second alpha 1.
+     * and the second alpha 1. Water does not: it says there how fast it moves, see {@code common/speed.glsl}.
      */
     TRANSPARENT(false, false, Blend.ADD_AND_FILTER),
 

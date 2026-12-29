@@ -25,13 +25,15 @@ public class TemporalShader extends Shader {
     /**
      * The camera of the picture before.
      *
-     * @param x metres that the camera has moved since, as {@code y} and {@code z}
+     * @param x       metres that the camera has moved since, as {@code y} and {@code z}
+     * @param seconds since then
      */
-    public void setBefore(Mat4f view, Mat4f projection, float x, float y, float z) {
+    public void setBefore(Mat4f view, Mat4f projection, float x, float y, float z, float seconds) {
         uniform1i("uAnyBefore", 1);
         bindUniformMatrix4fvLocation(view, "uViewBefore", false);
         uniform2f("uZoomBefore", projection.m00(), projection.m11());
         uniform3f("uMoved", x, y, z);
+        uniform1f("uSeconds", seconds);
     }
 
     @Override
