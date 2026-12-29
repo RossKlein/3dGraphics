@@ -15,5 +15,6 @@
 	<classpathentry kind="lib" path="B:/bin/lwjgl-3.3.6/lwjgl-stb-natives-windows.jar"/>
 	<classpathentry kind="lib" path="B:/bin/lwjgl-3.3.6/lwjgl-assimp.jar"/>
 	<classpathentry kind="lib" path="B:/bin/lwjgl-3.3.6/lwjgl-assimp-natives-windows.jar"/>
+	<classpathentry kind="lib" path="lib/jolt-jni-Windows64-8.1.0.jar"/>
 	<classpathentry kind="output" path="out/production/Graphicsv3"/>
 </classpath>

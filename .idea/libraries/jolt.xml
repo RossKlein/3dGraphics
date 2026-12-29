@@ -1,0 +1,9 @@
+<component name="libraryTable">
+  <library name="jolt">
+    <CLASSES>
+      <root url="jar://$PROJECT_DIR$/lib/jolt-jni-Windows64-8.1.0.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES />
+  </library>
+</component>

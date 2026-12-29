@@ -10,6 +10,7 @@ set "NATIVES=%ROOT%\natives"
 
 set "CP=%OUT%"
 for %%f in ("%LWJGL_DIR%\*.jar") do set "CP=!CP!;%%f"
+for %%f in ("%ROOT%\lib\*.jar") do set "CP=!CP!;%%f"
 
 if not exist "%OUT%\Ross\Instance\Main.class" (
   echo ERROR: No compiled classes in "%OUT%".
