@@ -50,16 +50,17 @@ void main() {
     underCloud = shadeOfClouds(rel);
     vec3 lit = sunAndSky(s.normal, 1.0) * s.colour;
     if (s.kind == AS_GRASS) lit += s.colour * grassGlow(rel) * s.glow;
-    if (s.kind == AS_LEAF)  lit += s.colour * leafGlow(rel, s.normal) * s.glow;
+    bool leaf = s.kind == AS_LEAF || s.kind == AS_DULL;
+    if (leaf) lit += s.colour * leafGlow(rel, s.normal) * s.glow;
     if (s.kind == AS_LEAF && uGlossy) {
-        // Fresh leaves have a glow of 0.3 and more, withered ones and moss as little as 0.1, and those are dull.
+        // Fresh leaves have a glow of 0.3 and more, withered ones of bushes and moss as little as 0.1, and those are dull.
         float covers = length(rel) * 2.0 / (uProjection[1][1] * float(textureSize(uSceneDepth, 0).y));
-        vec3  gloss  = glossOf(rel, s.normal, covers) * smoothstep(0.10, 0.28, s.glow);
+        vec3  gloss  = glossOf(rel, s.normal, covers, s.colour) * smoothstep(0.10, 0.28, s.glow);
         lit = pow(pow(lit, vec3(1.0 / LIGHT_ENCODE)) + gloss, vec3(LIGHT_ENCODE));
     }
     if (s.kind == AS_CORAL) lit += s.colour * tipGlow() * s.glow;
 
     float haze = hazeOver(length(rel));
-    float speed = s.kind == AS_LEAF ? speedInWind(uWind.z) : s.kind == AS_PLAIN ? s.glow : 0.0;
+    float speed = leaf ? speedInWind(uWind.z) : s.kind == AS_PLAIN ? s.glow : 0.0;
     outColor = vec4(mix(lit, horizonColor(uTimeOfDay, rel), clamp(haze, 0.0, 1.0)), alphaOfSpeed(speed));
 }

@@ -13,8 +13,8 @@
 
         .setting {
             display: flex;
-            height: 38dp;
-            line-height: 38dp;
+            height: 36dp;
+            line-height: 36dp;
             font-size: 16dp;
         }
 
@@ -35,7 +35,7 @@
             box-sizing: border-box;
             height: 30dp;
             line-height: 28dp;
-            margin-top: 4dp;
+            margin-top: 3dp;
             border: 1dp #ffffff1f;
             border-radius: 6dp;
             background-color: #0000008c;

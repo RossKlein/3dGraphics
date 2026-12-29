@@ -146,6 +146,6 @@ void main() {
 
     float open = mix(0.35, 1.0, vMore.y);
     // Its own faces are not asked for the shadow: leaves let some light by, and the pieces of mesh are not to show.
-    writeSurface(Surface(colour * open, n, uSunDir, AS_LEAF, GLOW, 1.0));
+    writeSurface(Surface(colour * open, n, uSunDir, tint > 1.5 ? AS_DULL : AS_LEAF, GLOW, 1.0));
 #endif
 }

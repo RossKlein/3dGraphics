@@ -18,6 +18,7 @@ const int AS_GRASS    = 2;    // as grassGlow of common/glow.glsl has it
 const int AS_LEAF     = 3;    // as leafGlow there
 const int AS_CORAL    = 4;    // evenly, from wherever one looks: tipGlow there
 const int AS_BLOWN    = 5;    // as AS_FINISHED, but it moves in the wind
+const int AS_DULL     = 6;    // as AS_LEAF, but withered, so that it does not shine
 
 // Not a kind yet, but the number of the thing that is in front there, see writeNumber.
 const int AS_NUMBER   = 255;
