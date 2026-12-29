@@ -18,9 +18,21 @@ vec3 skyFactors(float tod) {
 }
 
 // ---- Haze ----
-// 0 to 1: how much of something so many metres off is hidden.
-float hazeOver(float metres) {
-    return 1.0 - exp(-pow(max(metres - uHazeStart, 0.0) * uHazeDensity, uHazeBend));
+// There are two kinds.  Haze hides all colours alike, from uHazeStart on, and with it where the land ends.  Before that the clear air itself
+// begins to show, most in blue and least in red, so that hills turn blue the further off they are.
+const float AIR_FROM  = 150.0;                      // metres off at which it begins
+const float AIR_THICK = 0.00013;                    // share of the light lost on a metre: the simplest one to change
+const vec3  AIR_TINT  = vec3(0.30, 0.75, 2.00);     // times that for red, green and blue: all alike and it is pale and not blue
+const float AIR_DEEP  = 1500.0;                     // metres up at which there is a third of it left, so that there is less over the land seen from high up
+
+// 0 to 1 for red, green and blue: how much of something so many metres off is hidden.
+vec3 hazeOver(float metres) {
+    float haze = pow(max(metres - uHazeStart, 0.0) * uHazeDensity, uHazeBend);
+    // None in worlds without haze, nor under water, which has a colour of its own.
+    if (uHazeDensity <= 0.0 || uCameraPos.y <= 0.0) return vec3(1.0 - exp(-haze));
+    // On the whole way down from the camera.
+    float up  = uCameraPos.y / AIR_DEEP, thin = (1.0 - exp(-up)) / up;
+    return 1.0 - exp(-haze - AIR_TINT * (AIR_THICK * thin * max(metres - AIR_FROM, 0.0)));
 }
 
 // ---- How deep the horizon lies ----

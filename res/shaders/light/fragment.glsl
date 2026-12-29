@@ -60,7 +60,7 @@ void main() {
     }
     if (s.kind == AS_CORAL) lit += s.colour * tipGlow() * s.glow;
 
-    float haze = hazeOver(length(rel));
+    vec3  haze  = hazeOver(length(rel));
     float speed = leaf ? speedInWind(uWind.z) : s.kind == AS_PLAIN ? s.glow : 0.0;
-    outColor = vec4(mix(lit, horizonColor(uTimeOfDay, rel), clamp(haze, 0.0, 1.0)), alphaOfSpeed(speed));
+    outColor = vec4(mix(lit, horizonColor(uTimeOfDay, rel), haze), alphaOfSpeed(speed));
 }

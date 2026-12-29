@@ -359,7 +359,7 @@ void main() {
     filtered *= 1.0 - FOAM_THICK * white;
 
     // ---- Haze, as the terrain has it ------------------------------------
-    float haze = hazeOver(far);
+    vec3  haze = hazeOver(far);
     added     = mix(added, horizonColor(uTimeOfDay, ray), haze);
     filtered *= 1.0 - haze;
 
