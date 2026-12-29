@@ -67,6 +67,8 @@ final class SettingsMenu {
             onOff("correction", "Colour correction", UserSettings::colourCorrected, UserSettings::withColourCorrected),
             onOff("occlusion", "Ambient occlusion (GTAO)", UserSettings::ambientOcclusion, UserSettings::withAmbientOcclusion),
             onOff("shafts", "Light shafts", UserSettings::lightShafts, UserSettings::withLightShafts),
+            onOff("gloss", "Shiny leaves", UserSettings::glossyLeaves, UserSettings::withGlossyLeaves),
+            onOff("bloom", "Bloom", UserSettings::bloom, UserSettings::withBloom),
             onOff("maximized", "Open maximized", UserSettings::maximized, UserSettings::withMaximized),
             onOff("vsync", "V-sync", UserSettings::vsync, UserSettings::withVsync),
             // No limit is the most there can be, though it is written as 0.

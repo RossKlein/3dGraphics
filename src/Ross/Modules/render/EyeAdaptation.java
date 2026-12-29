@@ -60,15 +60,19 @@ final class EyeAdaptation {
     /**
      * Draws the picture as the eye sees it, with depth test and blending off.
      *
+     * @param glow       a texture of {@link Bloom} to add, or 0
      * @param toneMapped by AgX, or else what is brighter than white is cut off
      * @param corrected  whether greens are calmer, shadows cooler and highlights warmer
      */
-    void show(Framebuffer picture, RenderTarget to, boolean toneMapped, boolean corrected) {
+    void show(Framebuffer picture, int glow, RenderTarget to, boolean toneMapped, boolean corrected) {
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_BLEND);
         show.startShader();
         show.setToneMapped(toneMapped);
         show.setColourCorrected(corrected);
+        show.setBlooms(glow != 0);
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, glow);
         draw(show, to, picture, open[latest]);
     }
 

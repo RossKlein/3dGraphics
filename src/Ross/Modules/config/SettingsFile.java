@@ -47,6 +47,8 @@ final class SettingsFile {
                 yes(lines, "colourCorrected", d.colourCorrected()),
                 yes(lines, "ambientOcclusion", d.ambientOcclusion()),
                 yes(lines, "lightShafts", d.lightShafts()),
+                yes(lines, "glossyLeaves", d.glossyLeaves()),
+                yes(lines, "bloom", d.bloom()),
                 yes(lines, "wireframe", d.wireframe()),
                 (int) number(lines, "shadowResolution", d.shadowResolution(), 256, 8192),
                 (float) number(lines, "shadowDistance", d.shadowDistance(), 10, 20000));
@@ -83,6 +85,8 @@ final class SettingsFile {
         values.put("colourCorrected", s.colourCorrected());
         values.put("ambientOcclusion", s.ambientOcclusion());
         values.put("lightShafts", s.lightShafts());
+        values.put("glossyLeaves", s.glossyLeaves());
+        values.put("bloom", s.bloom());
         values.put("wireframe", s.wireframe());
         values.put("shadowResolution", s.shadowResolution());
         values.put("shadowDistance", s.shadowDistance());

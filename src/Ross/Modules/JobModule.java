@@ -81,6 +81,8 @@ public class JobModule {
         renderer.setColourCorrected(chosen.colourCorrected());
         renderer.setAmbientOcclusion(chosen.ambientOcclusion());
         renderer.setLightShafts(chosen.lightShafts());
+        renderer.setGlossyLeaves(chosen.glossyLeaves());
+        renderer.setBloom(chosen.bloom());
 
         // Returns once the world can be drawn, so the first frame has something to show.
         scenes.start(aspect());
@@ -113,6 +115,8 @@ public class JobModule {
         renderer.setColourCorrected(wanted.colourCorrected());
         renderer.setAmbientOcclusion(wanted.ambientOcclusion());
         renderer.setLightShafts(wanted.lightShafts());
+        renderer.setGlossyLeaves(wanted.glossyLeaves());
+        renderer.setBloom(wanted.bloom());
     }
 
     /** Turns the sun's shadows off, or on again. GL thread only. */

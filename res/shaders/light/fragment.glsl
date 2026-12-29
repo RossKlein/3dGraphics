@@ -4,6 +4,7 @@
 #include "common/shadow.glsl"
 #include "common/glow.glsl"
 #include "common/speed.glsl"
+#include "common/gloss.glsl"
 #define SURFACE_READ
 #include "common/surface.glsl"
 
@@ -16,6 +17,7 @@ layout(binding = 1) uniform sampler2D uShape;
 layout(binding = 2) uniform sampler2D uKind;
 layout(binding = 3) uniform sampler2D uSceneDepth;
 layout(location = 0) uniform bool uOccluded;      // whether things that stand close together darken each other
+layout(location = 1) uniform bool uGlossy;        // whether leaves shine
 #include "occlusion/around.glsl"
 
 // Where a pixel is, from the camera, along the axes of the world.
@@ -49,6 +51,12 @@ void main() {
     vec3 lit = sunAndSky(s.normal, 1.0) * s.colour;
     if (s.kind == AS_GRASS) lit += s.colour * grassGlow(rel) * s.glow;
     if (s.kind == AS_LEAF)  lit += s.colour * leafGlow(rel, s.normal) * s.glow;
+    if (s.kind == AS_LEAF && uGlossy) {
+        // Fresh leaves have a glow of 0.3 and more, withered ones and moss as little as 0.1, and those are dull.
+        float covers = length(rel) * 2.0 / (uProjection[1][1] * float(textureSize(uSceneDepth, 0).y));
+        vec3  gloss  = glossOf(rel, s.normal, covers) * smoothstep(0.10, 0.28, s.glow);
+        lit = pow(pow(lit, vec3(1.0 / LIGHT_ENCODE)) + gloss, vec3(LIGHT_ENCODE));
+    }
     if (s.kind == AS_CORAL) lit += s.colour * tipGlow() * s.glow;
 
     float haze = hazeOver(length(rel));
