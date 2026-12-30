@@ -1,0 +1,5 @@
+# Made by build.sh and the scripts
+*.so
+*.png
+*.pkl
+__pycache__/

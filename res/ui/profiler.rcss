@@ -1,0 +1,57 @@
+/* The profiler's lanes, whose positions and sizes come from code: see ProfilerPanel. */
+
+.lane {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    background-color: #191919f2;
+}
+
+.lane-title {
+    padding: 0 10px;
+    height: 20px;
+    line-height: 20px;
+    font-size: 12px;
+    color: #9c9c9c;
+    white-space: nowrap;
+    overflow: hidden;
+}
+
+.graph {
+    position: absolute;
+    left: 10px;
+    top: 20px;
+}
+
+.box {
+    position: absolute;
+    height: 16px;
+    line-height: 16px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    color: #efefef;
+}
+
+/* The table beside the jobs, and what stands above its columns. */
+.cell, .head {
+    position: absolute;
+    height: 16px;
+    line-height: 16px;
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    color: #efefef;
+}
+
+.head { color: #9c9c9c; }
+
+/* The more time of its own, or the more jobs running, the brighter. */
+.own0 { background-color: #0e3d7e; }
+.own1 { background-color: #1757ac; }
+.own2 { background-color: #2370cd; }
+.own3 { background-color: #519ced; color: #111111; }
+.own4 { background-color: #9dc8f7; color: #111111; }
+.wait { background-color: #4c4c4c; }

@@ -61,7 +61,10 @@ public class ModelBuilder {
         return vboId;
     }
 
-    /** Uploads a float attribute buffer and returns its VBO id. */
+    /**
+     * Uploads a float attribute buffer and returns its VBO id.  The attribute is
+     * enabled here because the enabled state is stored in the bound VAO.
+     */
     private int storeDataInAttributeList(int attributeNr, int size, float[] data) {
         int vboId = GL15.glGenBuffers();
         GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, vboId);
@@ -70,13 +73,11 @@ public class ModelBuilder {
             buffer.put(data).flip();
             GL15.glBufferData(GL15.GL_ARRAY_BUFFER, buffer, GL15.GL_STATIC_DRAW);
             GL20.glVertexAttribPointer(attributeNr, size, GL11.GL_FLOAT, false, 0, 0);
+            GL20.glEnableVertexAttribArray(attributeNr);
             GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
         } finally {
             MemoryUtil.memFree(buffer);
         }
         return vboId;
     }
-
-    /** No-op — individual Model/TexturedModel instances handle their own disposal. */
-    public void exit() { }
 }

@@ -3,8 +3,9 @@
 You can download extract and run on a windows computer!
 
 Hold ctrl to rotate teapot
-hold enter to see flamegraph of jobs and frames
-press backspace to clear flamegraph
+press enter for a flame graph of frames, jobs and the graphics card
+press enter again to hold it still: click a box to copy its numbers, right click to zoom in
+press tab for the slowest frame and backspace to start over
 
 move around with WASD and QE to move up and down﻿
 

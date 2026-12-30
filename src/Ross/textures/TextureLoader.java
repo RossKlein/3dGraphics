@@ -2,77 +2,89 @@ package Ross.textures;
 
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL30;
 import org.lwjgl.stb.STBImage;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
 
-import java.io.FileInputStream;
 import java.io.IOException;
-import java.net.URISyntaxException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
-import java.nio.channels.FileChannel;
-import java.util.ArrayList;
 
-public class TextureLoader {
+/**
+ * Loads images from the classpath in two halves, so that the slow decode can run
+ * on a worker thread and only the upload needs the GL thread.
+ */
+public final class TextureLoader {
 
-    private static ArrayList<Integer> textureIdList = new ArrayList<>();
-    public TextureLoader() {
+    /** Decoded pixels, tightly packed, top row first. */
+    public record Image(ByteBuffer pixels, int width, int height, int channels) {}
+
+    private TextureLoader() {}
+
+    /**
+     * Reads and decodes a JPEG/PNG from the classpath.  Makes no GL calls.
+     *
+     * @param channels components per pixel of the result: 3 (RGB) or 4 (RGBA)
+     */
+    public static Image decode(String classpathPath, int channels) {
+        ByteBuffer file = readResource(classpathPath);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            IntBuffer w = stack.mallocInt(1);
+            IntBuffer h = stack.mallocInt(1);
+            IntBuffer c = stack.mallocInt(1);
+
+            ByteBuffer decoded = STBImage.stbi_load_from_memory(file, w, h, c, channels);
+            if (decoded == null) {
+                throw new IllegalStateException("STB failed to load [" + classpathPath + "]: "
+                        + STBImage.stbi_failure_reason());
+            }
+            // Copied to a garbage-collected buffer: a cancelled load drops the
+            // result without ever freeing it.
+            ByteBuffer pixels = BufferUtils.createByteBuffer(decoded.remaining());
+            // A duplicate, because STB is given the address at the buffer's position to free.
+            pixels.put(decoded.duplicate()).flip();
+            STBImage.stbi_image_free(decoded);
+            return new Image(pixels, w.get(0), h.get(0), channels);
+        } finally {
+            MemoryUtil.memFree(file);
+        }
     }
 
-    public Texture loadTexture(String filepath) {
-        IntBuffer w = BufferUtils.createIntBuffer(1);
-        IntBuffer h = BufferUtils.createIntBuffer(1);
-        IntBuffer c = BufferUtils.createIntBuffer(1);
+    /** Creates a mipmapped, repeating texture.  Must be called on the GL thread. */
+    public static Texture upload(Image image) {
+        int format = image.channels() == 3 ? GL11.GL_RGB : GL11.GL_RGBA;
 
-        ByteBuffer imageBuffer = null;
-        try {
-            imageBuffer = STBImage.stbi_load_from_memory(readImageFile(filepath),w,h,c,0);
-            if(imageBuffer==null){
-                throw new IllegalStateException("couldnt load image file" + filepath);
-            }
-        } catch (IOException e) {
-            e.printStackTrace();
-        } catch (URISyntaxException e) {
-            e.printStackTrace();
-        }
-        int width = w.get(0);
-        int height = h.get(0);
-        int comp = c.get(0);
-        int textureId = GL11.glGenTextures();
-        textureIdList.add( textureId);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, textureId);
-        if (comp == 3){
-            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGB,width,height, 0, GL11.GL_RGB,GL11.GL_UNSIGNED_BYTE, imageBuffer);
-        } else {
-            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA,width,height, 0, GL11.GL_RGBA,GL11.GL_UNSIGNED_BYTE, imageBuffer);
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-        }
+        int id = GL11.glGenTextures();
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, id);
+        // RGB rows are not necessarily a multiple of the default four bytes.
+        GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 1);
+        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, format,
+                image.width(), image.height(), 0, format, GL11.GL_UNSIGNED_BYTE, image.pixels());
+        GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 4);
+        GL30.glGenerateMipmap(GL11.GL_TEXTURE_2D);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR_MIPMAP_LINEAR);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
 
-        return new Texture(textureId, width, height);
-
+        return new Texture(id, image.width(), image.height());
     }
 
-    private ByteBuffer readImageFile(String filepath) throws URISyntaxException, IOException {
-        FileInputStream fis = new FileInputStream( TextureLoader.class.getResource(filepath).toURI().getPath());
-        FileChannel fc = fis.getChannel();
-        ByteBuffer buffer = BufferUtils.createByteBuffer( (int)(fc.size()+1));
-
-        while(fc.read( buffer) != -1){
-
-        }
-        fis.close();
-        fc.close();
-        buffer.flip();
-        return buffer;
-    }
-
-    public void exit(){
-        for( Integer integer : textureIdList) {
-            GL11.glDeleteTextures(integer);
+    /** The whole resource in native memory, which the caller must free. */
+    private static ByteBuffer readResource(String classpathPath) {
+        try (InputStream in = TextureLoader.class.getResourceAsStream(classpathPath)) {
+            if (in == null) {
+                throw new IllegalStateException("Texture not found on classpath: " + classpathPath);
+            }
+            byte[] bytes = in.readAllBytes();
+            ByteBuffer buffer = MemoryUtil.memAlloc(bytes.length);
+            buffer.put(bytes).flip();
+            return buffer;
+        } catch (IOException e) {
+            throw new IllegalStateException("Couldn't read texture " + classpathPath, e);
         }
     }
 }

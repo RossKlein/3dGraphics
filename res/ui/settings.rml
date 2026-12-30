@@ -1,0 +1,73 @@
+<rml>
+<head>
+    <title>Settings</title>
+    <link type="text/rcss" href="/res/ui/style.rcss"/>
+    <link type="text/rcss" href="/res/ui/menu.rcss"/>
+    <style>
+        #settings {
+            width: 420dp;
+            box-sizing: border-box;
+            margin-bottom: 20dp;
+            padding: 8dp 16dp;
+        }
+
+        .setting {
+            display: flex;
+            height: 44dp;
+            line-height: 44dp;
+            font-size: 16dp;
+        }
+
+        .setting .label {
+            flex-grow: 1;
+        }
+
+        .setting .value {
+            width: 96dp;
+            flex-shrink: 0;
+            text-align: center;
+            color: #ffcc44;
+        }
+
+        .step, .flip {
+            cursor: pointer;
+            flex-shrink: 0;
+            box-sizing: border-box;
+            height: 32dp;
+            line-height: 30dp;
+            margin-top: 6dp;
+            border: 1dp #ffffff1f;
+            border-radius: 6dp;
+            background-color: #0000008c;
+            text-align: center;
+        }
+
+        .step {
+            width: 36dp;
+        }
+
+        /* As wide as the two steps and the value between them. */
+        .flip {
+            width: 168dp;
+            color: #ffcc44;
+        }
+
+        .step:hover, .flip:hover {
+            border-color: #ffffff73;
+            background-color: #464646d9;
+        }
+    </style>
+</head>
+<body data-model="settings">
+    <div id="overlay">
+        <h1>Settings</h1>
+        <div id="settings" class="panel">
+            <!-- settings -->
+        </div>
+        <div id="settings-back" class="button">Back</div>
+        <div id="settings-reset" class="button">Reset to defaults</div>
+        <p class="hint">Changes are saved and apply at once</p>
+        <p class="hint">[ and ] still change the flying speed while you fly, until the next start</p>
+    </div>
+</body>
+</rml>

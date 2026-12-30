@@ -1,37 +1,50 @@
 package Ross.Modules.shaders;
 
 import Ross.Modules.math.Mat4f;
-import Ross.Modules.math.Vec3f;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL41;
+import org.lwjgl.opengl.GL43;
 import org.lwjgl.system.MemoryStack;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.nio.FloatBuffer;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public abstract class Shader {
 
     private int programId;
-    private int vertexShaderId, fragmentShaderId;
+    private final int[] stages;
     // Cached uniform locations — avoids a glGetUniformLocation call every frame.
     private final Map<String, Integer> uniformCache = new HashMap<>();
 
     public Shader(String vertexShaderFile, String fragmentShaderFile) {
+        this(vertexShaderFile, fragmentShaderFile, ShaderDefines.NONE);
+    }
+
+    /** {@code defines} are visible to both stages. */
+    protected Shader(String vertexShaderFile, String fragmentShaderFile, ShaderDefines defines) {
+        stages = new int[] {loadShader(vertexShaderFile, GL20.GL_VERTEX_SHADER, defines),
+                            loadShader(fragmentShaderFile, GL20.GL_FRAGMENT_SHADER, defines)};
+        link(vertexShaderFile + " and " + fragmentShaderFile);
+    }
+
+    /** A compute shader, which has no other stage. */
+    protected Shader(String computeShaderFile, ShaderDefines defines) {
+        stages = new int[] {loadShader(computeShaderFile, GL43.GL_COMPUTE_SHADER, defines)};
+        link(computeShaderFile);
+    }
+
+    private void link(String files) {
         programId = GL20.glCreateProgram();
-        vertexShaderId = loadShader(vertexShaderFile, GL20.GL_VERTEX_SHADER);
-        fragmentShaderId = loadShader(fragmentShaderFile, GL20.GL_FRAGMENT_SHADER);
-
-        GL20.glAttachShader(programId, vertexShaderId);
-        GL20.glAttachShader(programId, fragmentShaderId);
-
+        for (int stage : stages) GL20.glAttachShader(programId, stage);
         bindAttributes();
         GL20.glLinkProgram(programId);
-        GL20.glValidateProgram(programId);
+        if (GL20.glGetProgrami(programId, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
+            throw new IllegalStateException("Failed to link shaders " + files + "\n" + GL20.glGetProgramInfoLog(programId));
+        }
     }
 
     protected abstract void bindAttributes();
@@ -55,15 +68,6 @@ public abstract class Shader {
         }
     }
 
-    protected void bindUniform3vLocation(Vec3f vector, String name) {
-        GL20.glUniform3fv(uniformLocation(name),
-                new float[]{vector.x(), vector.y(), vector.z()});
-    }
-
-    public void bindUniformBool(String name, boolean value) {
-        GL20.glUniform1i(uniformLocation(name), value ? 1 : 0);
-    }
-
     protected void uniform1f(String name, float v) {
         GL20.glUniform1f(uniformLocation(name), v);
     }
@@ -80,15 +84,11 @@ public abstract class Shader {
         GL20.glUniform1i(uniformLocation(name), v);
     }
 
-    protected void uniformMatrix3fv(String name, boolean transpose, float[] values) {
-        GL20.glUniformMatrix3fv(uniformLocation(name), transpose, values);
+    /** Sets a {@code vec3} for good from a colour written as {@code 0xRRGGBB}. The shader need not be started. */
+    protected void setColour(String name, int rgb) {
+        GL41.glProgramUniform3f(programId, uniformLocation(name),
+                (rgb >> 16 & 0xFF) / 255f, (rgb >> 8 & 0xFF) / 255f, (rgb & 0xFF) / 255f);
     }
-
-    // ---- Geometry-shader helpers (optional to override) -------------------
-
-    public void loadMatrix(Mat4f matrix, String name, boolean transpose) {}
-
-    public void loadLightSource(Vec3f vector) {}
 
     // ---- Program lifecycle -------------------------------------------------
 
@@ -100,36 +100,30 @@ public abstract class Shader {
         GL20.glUseProgram(0);
     }
 
-    private static int loadShader(String file, int type) {
-        InputStream in = Shader.class.getResourceAsStream(file);
-        StringBuilder source = new StringBuilder();
-        try {
-            BufferedReader reader = new BufferedReader(new InputStreamReader(in));
-            String line;
-            while ((line = reader.readLine()) != null) {
-                source.append(line).append('\n');
-            }
-            reader.close();
-        } catch (IOException e) {
-            System.err.println("Couldn't load vertex/fragment shader file " + file);
-        }
+    private static int loadShader(String file, int type, ShaderDefines defines) {
+        List<String> files = new ArrayList<>();
+        String source = ShaderSource.load(file, defines, files);
         int shaderId = GL20.glCreateShader(type);
         GL20.glShaderSource(shaderId, source);
         GL20.glCompileShader(shaderId);
         if (GL20.glGetShaderi(shaderId, GL20.GL_COMPILE_STATUS) == GL11.GL_FALSE) {
-            System.err.println("Failed to compile vertex/fragment shader " + file);
-            System.out.println(GL20.glGetShaderInfoLog(shaderId, 500));
-            System.exit(-1);
+            StringBuilder message = new StringBuilder("Failed to compile shader " + file + "\n");
+            // The log identifies files only by their source-string number.
+            for (int i = 0; i < files.size(); i++) {
+                message.append("source ").append(i).append(": ").append(files.get(i)).append('\n');
+            }
+            message.append(GL20.glGetShaderInfoLog(shaderId));
+            throw new IllegalStateException(message.toString());
         }
         return shaderId;
     }
 
     public void exit() {
         stopShader();
-        GL20.glDetachShader(programId, vertexShaderId);
-        GL20.glDetachShader(programId, fragmentShaderId);
-        GL20.glDeleteShader(vertexShaderId);
-        GL20.glDeleteShader(fragmentShaderId);
+        for (int stage : stages) {
+            GL20.glDetachShader(programId, stage);
+            GL20.glDeleteShader(stage);
+        }
         GL20.glDeleteProgram(programId);
     }
 }

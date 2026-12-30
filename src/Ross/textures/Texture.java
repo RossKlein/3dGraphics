@@ -34,4 +34,9 @@ public class Texture {
     public void unbind() {
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
     }
+
+    /** Frees the GL texture.  Must be called on the GL thread. */
+    public void dispose() {
+        GL11.glDeleteTextures(textureId);
+    }
 }

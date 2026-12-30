@@ -1,0 +1,55 @@
+<rml>
+<head>
+    <title>Loading</title>
+    <link type="text/rcss" href="/res/ui/style.rcss"/>
+    <style>
+        body {
+            /* Above the pause menu, without taking the mouse from its buttons. */
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        #loading {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 20dp;
+        }
+
+        /* With no world behind it, the bar is the only thing to look at. */
+        #loading.first {
+            bottom: 45%;
+        }
+
+        #loading .panel {
+            width: 260dp;
+            margin: 0 auto;
+        }
+
+        #loading .row {
+            justify-content: space-between;
+            margin-bottom: 6dp;
+        }
+
+        .track {
+            height: 8dp;
+            border-radius: 4dp;
+            background-color: #ffffff26;
+        }
+
+        .fill {
+            height: 8dp;
+            border-radius: 4dp;
+            background-color: #ffcc44;
+        }
+    </style>
+</head>
+<body data-model="loading">
+    <div id="loading" data-if="active" data-class-first="first">
+        <div class="panel">
+            <div class="row"><span>{{label}}</span><span>{{percent}}</span></div>
+            <div class="track"><div class="fill" data-style-width="percent"/></div>
+        </div>
+    </div>
+</body>
+</rml>

@@ -1,0 +1,43 @@
+/* Shared by every document. RmlUi has no built-in styles, so even block layout has to be asked for.
+   Translucent colours are written #rrggbbaa: rgba() here takes alpha as 0 to 255, not 0 to 1. */
+
+body {
+    font-family: Roboto;
+    font-size: 13dp;
+    color: #ffffff;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+}
+
+div, p, h1 {
+    display: block;
+}
+
+.panel {
+    background-color: #0000008c;
+    padding: 10dp 14dp;
+    border-radius: 6dp;
+}
+
+.title {
+    font-size: 12dp;
+    color: #999999;
+    letter-spacing: 1dp;
+    margin-bottom: 8dp;
+}
+
+.separator {
+    height: 1dp;
+    background-color: #ffffff1f;
+    margin: 6dp 0;
+}
+
+.row {
+    display: flex;
+    line-height: 19dp;
+}
+
+.key {
+    color: #ffcc44;
+}

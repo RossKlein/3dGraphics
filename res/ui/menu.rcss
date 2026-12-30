@@ -1,0 +1,46 @@
+/* What the pages of the pause menu have in common. */
+
+#overlay {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background-color: #000000a6;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+
+h1 {
+    font-size: 32dp;
+    margin-bottom: 20dp;
+    color: #eeeeee;
+}
+
+#overlay .title {
+    margin-top: 20dp;
+}
+
+.button {
+    cursor: pointer;
+    width: 240dp;
+    box-sizing: border-box;
+    padding: 0 16dp;
+    height: 40dp;
+    line-height: 40dp;
+    margin-bottom: 8dp;
+    border: 1dp #ffffff1f;
+    border-radius: 6dp;
+    background-color: #0000008c;
+    font-size: 16dp;
+    text-align: center;
+}
+
+.button:hover {
+    border-color: #ffffff73;
+    background-color: #464646d9;
+}
+
+.hint {
+    margin-top: 10dp;
+    color: #aaaaaa;
+}

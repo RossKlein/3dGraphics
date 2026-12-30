@@ -1,23 +1,21 @@
 package Ross.Modules;
 
-import org.lwjgl.glfw.GLFW;
-
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import Ross.Modules.profile.Lane;
+import Ross.Modules.profile.Profile;
+import Ross.Modules.profile.Profiler;
 
 public class Engine {
 
-    public boolean run = false;
-    public ExecutorService pool = null;
+    public volatile boolean run = false;
     public Engine (JobModule jobModule) {
         jobModule.setEngine(this);
     }
 
     protected Runnable updateLoop(JobModule jobModule) {
         return () -> {
+            Profiler.join(Lane.TICK);
 
-            final long TIME_PER_TICK = (long) (1e9 / Settings.maxTPS);
+            final long TIME_PER_TICK = (long) (1e9 / jobModule.config.ticksPerSecond());
             long lastTime, thisTime, elapsedTime, sleepTime = 0;
             double deltaTime;
             lastTime = System.nanoTime();
@@ -30,38 +28,20 @@ public class Engine {
                 deltaTime = elapsedTime / 1e9;
                 sleepTime += TIME_PER_TICK - elapsedTime;
                 lastTime = thisTime;
-//
-//                float fps = (float) (1/deltaTime);
-//                if(fps > 0){
-//                    System.out.format("%.2f", fps);
-//                    System.out.println("  and  " +  deltaTime*1e3 + " ms");
-//
-//                }
-                ///////////////
 
-                //from futures get function, maybe handle differently in the future.
-                try {
+                try (Profiler.Scope tick = Profiler.scope(Lane.TICK.run)) {
                     jobModule.updateJobs(deltaTime);
-                } catch (ExecutionException e) {
-                    e.printStackTrace();
-                } catch (InterruptedException e) {
-                    e.printStackTrace();
                 }
-
-
+                // Not part of the tick, or the sleep would hide its work.
                 sleep( sleepTime);
-
-
-
-
             }
-            pool.shutdown();
-
         };
     }
     protected void renderLoop(JobModule jobModule) {
+        Profiler.join(Lane.FRAME);
 
-        final long TIME_PER_TICK = (long) (1e9 / Settings.maxFPS);
+        double maxFps = 0;
+        long timePerFrame = 0;
         long lastTime, thisTime, elapsedTime, sleepTime = 0;
         double deltaTime;
         lastTime = System.nanoTime();
@@ -71,28 +51,27 @@ public class Engine {
             thisTime = System.nanoTime();
             elapsedTime = thisTime-lastTime;
             deltaTime = elapsedTime / 1e9;
-            sleepTime += TIME_PER_TICK - elapsedTime;
+            if (jobModule.settings.now().maxFps() != maxFps) {
+                maxFps       = jobModule.settings.now().maxFps();
+                timePerFrame = maxFps > 0 ? (long) (1e9 / maxFps) : 0;
+                sleepTime    = 0;    // the time that is owed was counted with the old limit
+            }
+            sleepTime += timePerFrame - elapsedTime;
             lastTime = thisTime;
 
-
-            jobModule.renderJobs(deltaTime);
-
-            jobModule.getWindow().update();
-
-
-
-            run = !jobModule.getWindow().isClosed();
-
-
-            sleep( sleepTime);
+            try (Profiler.Scope frame = Profiler.scope(Lane.FRAME.run)) {
+                jobModule.renderJobs(deltaTime);
+                jobModule.getWindow().update();
+                run = !jobModule.getWindow().isClosed();
+                try (Profiler.Scope s = Profiler.waiting(Profile.FRAME_RATE_PAUSE)) {
+                    sleep( sleepTime);
+                }
+            }
         }
+        // The update thread may be waiting on a tick; shutdown releases it.
+        jobModule.scheduler.shutdown();
     }
 
-    protected ExecutorService getPool(int N_THREADS) {
-        ExecutorService pool = Executors.newWorkStealingPool(N_THREADS);
-        this.pool = pool;
-        return pool;
-    }
     private void sleep(long time) {
         if(time<=0) {
             return;
