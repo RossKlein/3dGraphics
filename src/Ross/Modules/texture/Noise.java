@@ -35,6 +35,12 @@ public final class Noise {
         return x < i ? i - 1 : i;
     }
 
+    /** As {@link Math#floorDiv}, faster for what is mostly within the first tile. */
+    static int whole(int x, int size) { return x >= 0 && x < size ? 0 : Math.floorDiv(x, size); }
+
+    /** As {@link Math#floorMod}, faster for what is mostly within the first tile. */
+    static int within(int x, int size) { return x >= 0 && x < size ? x : Math.floorMod(x, size); }
+
     public static float smooth(float from, float to, float x) {
         float t = (x - from) / (to - from);
         t = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -49,7 +55,7 @@ public final class Noise {
         float x = u * fx, y = v * fy;
         int   ix = floor(x), iy = floor(y);
         float dx = x - ix, dy = y - iy;
-        int   x0 = Math.floorMod(ix, fx), y0 = Math.floorMod(iy, fy);
+        int   x0 = within(ix, fx), y0 = within(iy, fy);
         int   x1 = x0 + 1 == fx ? 0 : x0 + 1, y1 = y0 + 1 == fy ? 0 : y0 + 1;
 
         float a = dot(x0, y0, seed, dx,     dy);

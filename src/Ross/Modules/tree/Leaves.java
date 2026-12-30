@@ -93,6 +93,50 @@ final class Leaves {
         for (int j = 0; j < steps; j++) for (int i = 0; i < 2; i++) mesh.quad(first + j * 3 + i, 3);
     }
 
+    /** Metres that a strand is at least long. */
+    private static final double SHORTEST = .8;
+    /** How far the sides of a strand stand back from its middle, as a share of its width: with no fold it would be gone when seen from the side. */
+    private static final double FOLD = .28;
+    /** Share of a column of the picture that is left out at either side, where the next one shows through from afar. */
+    private static final double BETWEEN = .01;
+
+    /**
+     * A strand of leaves that hangs straight down, as one strip folded along its middle; as two, one below the other, if it is longer than the
+     * picture is high. See {@link Clump#strands}.
+     *
+     * @param length metres; it is cut to what there is of a strand
+     * @param turn   radians, the way that it faces
+     * @param wide   metres across a column of the picture, in which the strand has some room
+     * @param which  picks one of those that look different
+     */
+    static void strand(TreeMesh mesh, int layer, V from, double length, double turn, double wide, int which, Lit lit) {
+        length = Math.min(length, Clump.STRAND);
+        if (length < SHORTEST) return;
+        V       face = V.towards(turn, 0), right = V.UP.times(-1).cross(face);
+        double  side = side(from.plus(V.UP, -length / 2), face, lit), height = Clump.STRANDS, down = 0;
+        boolean mirrored = (which & 1) == 1;
+        int     strand = Math.floorMod(which >> 1, Clump.DIFFERENT), first = mesh.vertexCount(), strips = 0;
+        while (down < length - 1e-6) {
+            // counted from the upper end of a strand of full length
+            double upper = Clump.STRAND - length + down;
+            int    part  = Math.min(Clump.PARTS - 1, (int) (upper / height + 1e-6));
+            double lower = Math.min((part + 1) * height, Clump.STRAND);
+            for (int j = 0; j < 2; j++) {
+                double at = j == 0 ? upper : lower, v = at / height - part;
+                for (int i = 0; i < 3; i++) {
+                    double x = i - 1, u = mirrored ? 1 - i / 2.0 : i / 2.0;
+                    V p = from.plus(V.UP, -(at - Clump.STRAND + length)).plus(right, x * wide / 2).plus(face, -FOLD * wide * Math.abs(x));
+                    mesh.vertex(p, blended(p, face.plus(right, .5 * x).unit().times(side), lit),
+                            (strand * Clump.PARTS + part + BETWEEN + (1 - 2 * BETWEEN) * u) / Clump.COLUMNS, .002 + .996 * v, layer, lit.open(), lit.tint());
+                }
+            }
+            down = lower - (Clump.STRAND - length);
+            strips++;
+        }
+        // from the lowest up, by which TreeMesh.strew takes them for one piece and leaves out all of it or nothing
+        for (int k = strips - 1; k >= 0; k--) for (int i = 0; i < 2; i++) mesh.quad(first + 6 * k + i, 3);
+    }
+
     /** Flat on the ground, or on whatever is there, its foot towards {@code -way}. */
     static void flat(TreeMesh mesh, int layer, V middle, double turn, double size, double tint) {
         V way = V.towards(turn, 0), right = way.cross(V.UP);

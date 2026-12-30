@@ -141,7 +141,7 @@ public final class TreeGallery {
         TreeMesh mesh = new TreeMesh();
         for (int i = 0; i < PAIRS.size(); i++) {
             double z = 1.8;
-            for (LeafRecipe.Sort sort : LeafRecipe.Sort.values()) {
+            for (LeafRecipe.Sort sort : LeafRecipe.USUAL) {
                 double size = LeafRecipe.metres(PAIRS.get(i).spray(), sort);
                 box(mesh, new V(place(i), 0, z + size / 2), size + .1);
                 z += size + .5;
@@ -157,7 +157,7 @@ public final class TreeGallery {
         for (int i = 0; i < PAIRS.size(); i++) {
             Spray  spray = PAIRS.get(i).spray();
             double z = 1.8;
-            for (LeafRecipe.Sort sort : LeafRecipe.Sort.values()) {
+            for (LeafRecipe.Sort sort : LeafRecipe.USUAL) {
                 double size = LeafRecipe.metres(spray, sort);
                 Leaves.flat(mesh, LeafRecipe.layer(spray, sort), new V(place(i), THICK + .02, z + size / 2), -Math.PI / 2, size, 0);
                 z += size + .5;

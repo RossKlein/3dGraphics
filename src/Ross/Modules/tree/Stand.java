@@ -104,6 +104,25 @@ public final class Stand {
         public TreeParts grow(Detail detail) {
             if (habit == Habit.COCONUT) return TreeParts.of(new PalmTree(Palm.COCONUT, seed, 0., detail));
             if (habit == Habit.CANE)    return TreeParts.of(new PalmTree(Palm.CANE, seed, null, detail));
+            Cell       cell = cell();
+            JungleTree tree = new JungleTree(Species.of(habit).spray, habit.roll(seed), seed, cell, detail);
+            for (List<TreeMesh> meshes : List.of(tree.wood, tree.lianas, tree.leaves, tree.litter)) {
+                for (TreeMesh mesh : meshes) mesh.move(-cell.x(), -cell.z());
+            }
+            return TreeParts.of(tree);
+        }
+
+        /** Trunk and limbs of that, as something to fly into, or null if its stems are too thin to stop anything. */
+        public TreeMesh solid() {
+            if (habit == Habit.COCONUT) return new PalmTree(Palm.COCONUT, seed, 0., Detail.MIDDLE).wood;
+            if (habit == Habit.CANE)    return null;
+            Cell     cell = cell();
+            TreeMesh wood = JungleTree.solid(Species.of(habit).spray, habit.roll(seed), seed, cell);
+            wood.move(-cell.x(), -cell.z());
+            return wood;
+        }
+
+        private Cell cell() {
             SplittableRandom random = new SplittableRandom(seed);
             // Somewhere of its own, as the noise that bends its outline goes by the place.
             double x = random.nextDouble(-500, 500), z = random.nextDouble(-500, 500), first = random.nextDouble(Math.PI);
@@ -115,11 +134,7 @@ public final class Stand {
                 double a = first + k * Math.PI / 3 + random.nextDouble(-.2, .2), far = apart * random.nextDouble(.95, 1.1);
                 crowns.add(new Cell.Crown(x + far * Math.cos(a), z + far * Math.sin(a), radius));
             }
-            JungleTree tree = new JungleTree(Species.of(habit).spray, habit.roll(seed), seed, new Cell(crowns, 0), detail);
-            for (List<TreeMesh> meshes : List.of(tree.wood, tree.lianas, tree.leaves, tree.litter)) {
-                for (TreeMesh mesh : meshes) mesh.move(-x, -z);
-            }
-            return TreeParts.of(tree);
+            return new Cell(crowns, 0);
         }
     }
 

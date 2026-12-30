@@ -2,6 +2,7 @@ package Ross.Modules.soil;
 
 import Ross.Modules.made.Recipe;
 import Ross.Modules.made.TextureRecipe;
+import Ross.Modules.made.WorkingMemory;
 import Ross.Modules.texture.ColourPacker;
 import Ross.Modules.texture.ColourTexture;
 import Ross.Modules.texture.Painting;
@@ -21,6 +22,9 @@ public record SoilRecipe(Soil soil) implements Recipe<SoilTextures> {
 
     private static final int SEED = 12;
 
+    /** That one takes while it is painted. */
+    private static final int MEGABYTES = 450;
+
     /** Only for how it turns a texture into bytes and back. */
     private static final TextureRecipe ONE = new TextureRecipe("sand", "", 0, "", cancelled -> null);
 
@@ -36,13 +40,15 @@ public record SoilRecipe(Soil soil) implements Recipe<SoilTextures> {
 
     @Override
     public SoilTextures make(BooleanSupplier cancelled) {
-        if (cancelled.getAsBoolean()) return null;
-        // twice as fine as it is kept, which smooths the edges
-        Painting painting = new Painting(2 * TEXELS, METRES, SEED + soil.ordinal());
-        soil.paint.accept(painting);
-        if (cancelled.getAsBoolean()) return null;
-        ColourTexture made = ColourPacker.pack(painting, soil.mean(), soil.relief, MAX_SLOPE, new float[3]);
-        return new SoilTextures(texture(made, made.colour(), 4), texture(made, made.slope(), 2));
+        return WorkingMemory.with(MEGABYTES, () -> {
+            if (cancelled.getAsBoolean()) return null;
+            // twice as fine as it is kept, which smooths the edges
+            Painting painting = new Painting(2 * TEXELS, METRES, SEED + soil.ordinal());
+            soil.paint.accept(painting);
+            if (cancelled.getAsBoolean()) return null;
+            ColourTexture made = ColourPacker.pack(painting, soil.mean(), soil.relief, MAX_SLOPE, new float[3]);
+            return new SoilTextures(texture(made, made.colour(), 4), texture(made, made.slope(), 2));
+        });
     }
 
     /** With whatever channels there are in the first of four. */

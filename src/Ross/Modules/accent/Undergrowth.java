@@ -519,7 +519,7 @@ final class Undergrowth {
             int    colour = m.vary(0x808478, .10, .03);
             m.wood(hold, Skin.plain(m.variant == 0 ? 0x6E8A48 : 0x7A3E3A), 4);
             m.frond(Skin.of(CALATHEA).colour(colour), at, way, facing, long1, wide, droop, -.07, 4);
-            if (m.variant > 0) m.frond(Skin.of(CALATHEA).colour(0xC8344C), at.plus(facing.square(way.unit()), -.008), way, facing, long1, wide * .98, droop, -.07, 4);
+            if (m.variant > 0) m.underside(Skin.of(CALATHEA).colour(0xC8344C), at, way, facing, long1, wide, droop, -.07, 4);
         }
     }
 

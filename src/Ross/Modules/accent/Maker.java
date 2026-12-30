@@ -305,6 +305,12 @@ public final class Maker {
         mesh.grid(first, steps + 1, 3);
     }
 
+    /** The other side of the frond before it, in a colour of its own: just below it, and only there close by. */
+    public void underside(Skin picture, V foot, V way, V facing, double long1, double wide, double droop, double cup, int steps) {
+        frond(picture, foot.plus(facing.square(way.unit()), -.008), way, facing, long1, wide * .98, droop, cup, steps);
+        mesh.underside();
+    }
+
     /** Flat on the ground, or on whatever is there, turned by so many radians. */
     public void flat(Skin picture, V middle, double turn, double size) {
         V   way = V.towards(turn, 0), right = way.cross(V.UP);

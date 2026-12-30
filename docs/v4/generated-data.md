@@ -40,7 +40,7 @@ The two are kept apart on purpose. A new version of the game throws `made/` away
 `world.save`. It also keeps a save small: a world can be given to somebody else as `world.save` alone.
 
 **`world.save`** (step 5): a version, the seed, a name, the time of day, where the player is, when it was last played. Later:
-whatever the player changes. Written on leaving a world and every few minutes, to a new file that then takes the place of the
+whatever the player changes, see [collisions-and-changes.md](collisions-and-changes.md). Written on leaving a world and every few minutes, to a new file that then takes the place of the
 old one, with the one before kept as `world.save.old`. An older version is read and brought up to date, never rejected.
 
 **`MadeStore`** (`Modules/made`, one for each loaded world) does everything that is the same for all of it: magic number,
@@ -70,6 +70,13 @@ A file is read into one direct buffer, and what goes to the GPU are slices of it
 | `RockRecipe` | the packed levels of one rock | `RockRecipe.VERSION` |
 | `SandRecipe` | colours and slopes of one sand | `SandRecipe.version()` |
 | `TextureRecipe` | any `Texture`, whatever the bytes to a texel | by who builds it; `StoneMaker.VERSION` for stones |
+
+**The first start** makes everything, and nearly all of that time went into the barks: one took over a minute on a single core, and only
+two were painted at once. Now a picture is painted on all cores (`Rows`, `Painting.everywhere`), `Fractal` remembers the cell of its
+lattice, and `WorkingMemory` lets only as many large ones be made at once as there is memory for. Bark "cedar", RTX 3080 laptop with
+an i7-11800H: 80 s before, 7.5 s now. The whole first start of the overworld from an empty folder, on the same laptop: 401 s before,
+77 s now, and all 442 files the same byte for byte. What is asked in `everywhere` may change its own texel only and may
+not ask for chance; `Cells` keep what they found, so each thread has a copy.
 
 **Left-overs.** At the first tick of a world, `*.bin` and `*.tmp` files more than a day old in the folders that were asked for,
 and that nobody asked for, are deleted. So everything a world keeps has to be asked for while it loads. The galleries share a

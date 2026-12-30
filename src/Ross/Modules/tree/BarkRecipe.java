@@ -1,5 +1,6 @@
 package Ross.Modules.tree;
 
+import Ross.Modules.made.WorkingMemory;
 import Ross.Modules.texture.ColourPacker;
 import Ross.Modules.texture.ColourTexture;
 import Ross.Modules.texture.Painting;
@@ -8,10 +9,9 @@ import Ross.Modules.texture.Texture;
 import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.Semaphore;
 import java.util.function.BooleanSupplier;
 
-/** The texture of a {@link Bark} as a thing that is made once and kept. It takes ten seconds or more to make. */
+/** The texture of a {@link Bark} as a thing that is made once and kept. It takes some seconds of all cores to make. */
 public record BarkRecipe(Bark bark) implements TreeTextureRecipe {
 
     public static final int   TEXELS    = 2048;
@@ -20,8 +20,8 @@ public record BarkRecipe(Bark bark) implements TreeTextureRecipe {
     private static final int   SEED   = 12;
     private static final float RELIEF = .8f;
 
-    /** One being painted takes some 400 MB, so not every worker may be at it at once. */
-    private static final Semaphore PAINTING = new Semaphore(2);
+    /** That one takes while it is painted. */
+    private static final int MEGABYTES = 450;
 
     @Override public String folder() { return "bark"; }
 
@@ -34,8 +34,7 @@ public record BarkRecipe(Bark bark) implements TreeTextureRecipe {
 
     @Override
     public TreeTexture make(BooleanSupplier cancelled) {
-        PAINTING.acquireUninterruptibly();
-        try {
+        return WorkingMemory.with(MEGABYTES, () -> {
             if (cancelled.getAsBoolean()) return null;
             // twice as fine as it is kept, which smooths the edges
             Painting painting = new Painting(2 * TEXELS, Bark.METRES, SEED + bark.ordinal());
@@ -43,9 +42,7 @@ public record BarkRecipe(Bark bark) implements TreeTextureRecipe {
             if (cancelled.getAsBoolean()) return null;
             ColourTexture made = ColourPacker.pack(painting, mean(painting), RELIEF, MAX_SLOPE, new float[3]);
             return new TreeTexture(texture(made, made.colour(), 4), texture(made, made.slope(), 2));
-        } finally {
-            PAINTING.release();
-        }
+        });
     }
 
     /** Its own mean colour, so that packing changes nothing about it. */

@@ -5,6 +5,8 @@ import Ross.Modules.texture.Painting;
 import Ross.Modules.texture.Strokes;
 
 import java.util.Arrays;
+import java.util.SplittableRandom;
+import java.util.stream.IntStream;
 
 /**
  * A bunch of leaves in one picture: many copies of a {@link Spray}, each turned, tilted, sized and tinted its own way,
@@ -22,6 +24,25 @@ public final class Clump {
     /** Metres across a bunch, to a metre of its spray. */
     private static final float SPREAD = 2.3f;
 
+    /** Metres that a picture of strands covers. */
+    static final float STRANDS = 4;
+    /**
+     * Metres of one strand, which is cut into so many parts that stand side by side in the picture, its upper end first; and how many strands
+     * there are, one behind the other. Every part is as high as the picture and a column wide.
+     */
+    static final float STRAND = 8;
+    static final int   PARTS = Math.round(STRAND / STRANDS), DIFFERENT = 2, COLUMNS = PARTS * DIFFERENT;
+
+    /** Metres from one spray of a strand to the next in each of its layers, which lie over each other, and how large they are. */
+    private static final float STRAND_STEP = .42f, STRAND_SIZE = .84f;
+    private static final int   STRAND_LAYERS = 2;
+    /** Share of its sprays that have red young leaves; on all of them, a strand looks like a garland. */
+    private static final float YOUNG = .3f;
+    /** How light a red leaf is made that is to be green, with its red and its green exchanged, and how much of its blue is left. */
+    private static final float GROWN = .66f, BLUE = .55f;
+    /** Metres from its lower end over which a strand gets thinner, and how thin. */
+    private static final float THINNING = 2.2f, THIN = .55f;
+
     private Clump() { }
 
     /** Metres that the picture of a bunch covers. */
@@ -34,10 +55,10 @@ public final class Clump {
      */
     public static Painting paint(Spray spray, boolean end, int texels, int seed) {
         Painting[] sprays = new Painting[SPRAYS];
-        for (int i = 0; i < SPRAYS; i++) {
+        IntStream.range(0, SPRAYS).parallel().forEach(i -> {
             sprays[i] = new Painting(texels / 2, spray.metres, Noise.hash(seed, i, 53), false);
             spray.paint(sprays[i]);
-        }
+        });
         Painting p = new Painting(texels, metres(spray), seed, false);
         Arrays.fill(p.height, Spray.NOTHING);
 
@@ -45,6 +66,52 @@ public final class Clump {
         else round(p, sprays, spray.metres);
         return p;
     }
+
+    /**
+     * Strands of many sprays one below the other, so that a single strip of mesh is a whole one. Up in the picture is down
+     * the strand. A shorter strand is the lower end of one.
+     */
+    static Painting strands(Spray spray, int texels, int seed) {
+        Painting[] sprays = new Painting[SPRAYS];
+        for (int i = 0; i < SPRAYS; i++) {
+            sprays[i] = new Painting(texels / 4, spray.metres, Noise.hash(seed, i, 53), false);
+            spray.paint(sprays[i]);
+        }
+        Painting p = new Painting(texels, STRANDS, seed, false);
+        Arrays.fill(p.height, Spray.NOTHING);
+        for (int column = 0; column < COLUMNS; column++) {
+            // the parts of a strand have the same dice, so that what is cut in one goes on in the next
+            strand(p, sprays, spray.metres, column, new SplittableRandom(seed * 31L + column / PARTS), column % PARTS * STRANDS);
+        }
+        return p;
+    }
+
+    /** @param above metres of the strand that come before this part */
+    private static void strand(Painting p, Painting[] sprays, float m, int column, SplittableRandom dice, float above) {
+        float wide = STRANDS / COLUMNS, left = column * wide, up = (float) Math.PI / 2, first = (float) dice.nextDouble(2 * Math.PI);
+        for (float down = 0; down < STRAND - .5f; down += .1f) {
+            if (down < above - .2f || down > above + STRANDS) continue;
+            Strokes.blade(p, left + wide / 2 + swing(down, first), down - above, up, .13f, .007f, 0, .02f, .02f, 0, 0, 0, 0x54483A, 0x5E5240);
+        }
+        for (int layer = 0; layer < STRAND_LAYERS; layer++) {
+            int side = 1;
+            for (float down = -.6f + layer * STRAND_STEP / STRAND_LAYERS; ; down += STRAND_STEP * (float) dice.nextDouble(.6, 1.35), side = -side) {
+                float thin = 1 - (1 - THIN) * Noise.smooth(STRAND - THINNING, STRAND, down), grow = STRAND_SIZE * thin * (float) dice.nextDouble(.72, 1.12);
+                float out  = side * (float) dice.nextDouble(.02, .38), off = (float) dice.nextDouble(-.05, .05);
+                float light = (.76f + .24f * layer) * (float) dice.nextDouble(.9, 1.08), warm = (float) dice.nextDouble(-.05, .07);
+                int   which = dice.nextInt(SPRAYS);
+                boolean mirrored = dice.nextBoolean(), young = dice.nextDouble() < YOUNG;
+                if (down + grow * m > STRAND - .03f) break;
+                if (down > above + STRANDS || down + 1.2f * grow * m < above) continue;
+                lay(p, sprays[which], left + wide / 2 + swing(down, first) + off, down - above, up + out, grow, 1, mirrored,
+                        layer * .13f + .02f * (down / STRAND), light, warm, left, left + wide, young);
+            }
+        }
+    }
+
+    /** Metres to the side that a strand is so far down. */
+    private static float swing(float down, float first) { return .035f * (float) Math.sin(1.3f * down + first); }
+
 
     /**
      * Rings from the back to the front. The further forward, the less a copy points outward: the last ones start beyond the
@@ -102,10 +169,20 @@ public final class Clump {
      */
     private static void lay(Painting p, Painting spray, float x, float y, float heading, float grow, float tilt,
                             boolean mirrored, float z, float light, float warm) {
+        lay(p, spray, x, y, heading, grow, tilt, mirrored, z, light, warm, 0, p.metres, true);
+    }
+
+    /**
+     * @param left  metres from which on it is laid, up to {@code right}; what reaches over that is cut off
+     * @param young whether leaves that are red stay so; otherwise they are green like the others
+     */
+    private static void lay(Painting p, Painting spray, float x, float y, float heading, float grow, float tilt,
+                            boolean mirrored, float z, float light, float warm, float left, float right, boolean young) {
         float ex = (float) Math.cos(heading), ey = (float) Math.sin(heading), m = spray.metres;
         float long1 = m * grow * tilt, wide = m * grow, texel = spray.texel();
         p.around(x + ex * long1 / 2, y + ey * long1 / 2, .5f * (float) Math.sqrt(long1 * long1 + wide * wide), (i, dx, dy) -> {
             float px = dx + ex * long1 / 2, py = dy + ey * long1 / 2;
+            if (x + px < left || x + px >= right) return;
             float along = (px * ex + py * ey) / (grow * tilt), across = (py * ex - px * ey) / grow;
             if (mirrored) across = -across;
             int sx = Noise.floor((across + m / 2) / texel), sy = Noise.floor(along / texel);
@@ -116,8 +193,13 @@ public final class Clump {
             float high = z + spray.height[from] - .10f * along * along / m;
             // where its twig comes out from among the others it is darker
             float here = light * (.72f + .28f * Noise.smooth(0, .45f * m, along));
-            p.put(i, high, Painting.rgb(spray.red[from] * here * (1 + warm), spray.green[from] * here,
-                    spray.blue[from] * here * (1 - warm)));
+            float red = spray.red[from], green = spray.green[from], blue = spray.blue[from];
+            if (!young && red > green) {
+                float grown = GROWN * red;
+                red   = GROWN * green;
+                green = grown;
+            }
+            p.put(i, high, Painting.rgb(red * here * (1 + warm), green * here, blue * here * (1 - warm)));
         });
     }
 }

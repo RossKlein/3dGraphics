@@ -57,6 +57,15 @@ public final class TreeMesh {
         indices[indexCount++] = c;
     }
 
+    /** Turns the front of all triangles there are so far to the other side. Nothing drawn needs it, as trees are drawn from both. */
+    void turnOver() {
+        for (int i = 0; i < indexCount; i += 3) {
+            int kept = indices[i + 1];
+            indices[i + 1] = indices[i + 2];
+            indices[i + 2] = kept;
+        }
+    }
+
     /** Moves all of it, level. */
     void move(double x, double z) {
         for (int i = 0; i < vertexCount * FLOATS; i += FLOATS) {
@@ -195,6 +204,16 @@ public final class TreeMesh {
 
     /** Metres of a vertex along x, y or z, by the number of the axis. */
     float at(int vertex, int axis) { return vertices[vertex * FLOATS + axis]; }
+
+    /** x, y and z of each vertex, metres. */
+    public float[] positions() {
+        float[] out = new float[3 * vertexCount];
+        for (int i = 0; i < out.length; i++) out[i] = at(i / 3, i % 3);
+        return out;
+    }
+
+    /** The three vertices of each triangle. */
+    public int[] corners() { return Arrays.copyOf(indices, indexCount); }
 
     public int vertexCount() { return vertexCount; }
 

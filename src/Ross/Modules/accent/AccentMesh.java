@@ -41,8 +41,8 @@ public final class AccentMesh {
     /** Wood is left out that is thinner than how far the surface may stray, times this. */
     private static final double THIN = .25;
 
-    /** A grid of vertices: {@code rows} of them, each of {@code row}. */
-    private record Grid(int first, int rows, int row) { }
+    /** A grid of vertices: {@code rows} of them, each of {@code row}. An {@code underside} is only in the finest version. */
+    private record Grid(int first, int rows, int row, boolean underside) { }
 
     private ByteBuffer vertices = buffer(STRIDE * 1024);
     private int        vertexCount;
@@ -75,7 +75,16 @@ public final class AccentMesh {
     /** Joins the last vertices, from {@code first} on, to a surface: {@code rows} of them, each of {@code row}. */
     void grid(int first, int rows, int row) {
         if (first + rows * row != vertexCount) throw new IllegalArgumentException("A grid must be made of all vertices since " + first);
-        grids.add(new Grid(first, rows, row));
+        grids.add(new Grid(first, rows, row, false));
+    }
+
+    /**
+     * Makes the last grid the underside of the card before it. The versions for further off leave it out: they thin out the
+     * cards one by one, and might otherwise keep the underside and not the leaf.
+     */
+    void underside() {
+        Grid last = grids.remove(grids.size() - 1);
+        grids.add(new Grid(last.first, last.rows, last.row, true));
     }
 
     int vertexCount() { return vertexCount; }
@@ -112,7 +121,7 @@ public final class AccentMesh {
      */
     private ScatterModel.Level level(double cell, double off, Coarser how, float[] centre, double radius) {
         int cards = 0;
-        for (Grid grid : grids) if (card(grid)) cards++;
+        for (Grid grid : grids) if (card(grid) && !grid.underside) cards++;
         boolean[] shown = cards > 0 || off == 0 ? null : largest(how, off);
         double left = Math.min(1, Math.max(how.cards, how.fewest / (double) Math.max(1, cards))), most = Math.min(LARGEST, Math.sqrt(1 / left));
         ByteBuffer out = buffer(vertexCount * STRIDE);
@@ -120,6 +129,7 @@ public final class AccentMesh {
         int   used = 0, count = 0, card = 0;
         for (int g = 0; g < grids.size(); g++) {
             Grid    grid = grids.get(g);
+            if (off > 0 && grid.underside) continue;
             boolean thinned = off > 0 && card(grid);
             if (shown != null ? !shown[g] : off > 0 && !thinned && thick(grid) < THIN * off) continue;
             // evenly from those in a row, which mostly go round what they are on

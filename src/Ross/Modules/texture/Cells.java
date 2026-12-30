@@ -24,6 +24,9 @@ public final class Cells {
         this.seed = seed;
     }
 
+    /** The same cells for another thread. */
+    public Cells copy() { return new Cells(px, py, seed); }
+
     /** {@code u} and {@code v} in tiles. */
     public void at(float u, float v) {
         float x = u * px, y = v * py;
@@ -31,7 +34,7 @@ public final class Cells {
         float near = 99, next = 99, nx = 0, ny = 0, mx = 0, my = 0;
         for (int j = iy - 1; j <= iy + 1; j++) {
             for (int i = ix - 1; i <= ix + 1; i++) {
-                int   h  = Noise.hash(Math.floorMod(i, px), Math.floorMod(j, py), seed);
+                int   h  = Noise.hash(Noise.within(i, px), Noise.within(j, py), seed);
                 float dx = x - i - (h & 0xFFFF) / 65536f;
                 float dy = y - j - (h >>> 16) / 65536f;
                 float d  = dx * dx + dy * dy;

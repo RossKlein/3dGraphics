@@ -72,8 +72,9 @@ public enum Bark {
         Fractal cloud = new Fractal(p.next(), p.cells(.35f), p.texels, .55);
         Fibre   streak = fibre(p, .30f, 9), grain = fibre(p, .08f, 8);
         int     across = 27, up = 3;
-        Cells   runs = cells(p, across, up), flakes = cells(p, 48, 34);
-        p.everywhere((i, u, v) -> {
+        Cells   allRuns = cells(p, across, up), allFlakes = cells(p, 48, 34);
+        p.everywhere(() -> new Cells[] {allRuns.copy(), allFlakes.copy()}, (i, u, v, cells) -> {
+            Cells runs = cells[0], flakes = cells[1];
             float g = ragged.fbm(u, v), a = u + (.040f * sway.fbm(u, v) + .015f * g) / p.metres;
             runs.at(a, v);
             float own = unit(runs.id, 3), d = apart(runs, across, up), open = .013f * (.5f + own) * beside(runs, across, up);
@@ -335,10 +336,10 @@ public enum Bark {
         Fibre   grain = fibre(p, .10f, 7);
         Fractal wobble = new Fractal(p.next(), p.cells(.07f), p.texels, .55), slow = new Fractal(p.next(), p.cells(Math.max(.12f, 2 * r.scale)), p.texels, .5);
         Fractal whole = new Fractal(p.next(), p.cells(.09f), p.texels, .5);
-        Cells   runs = cells(p, r.across, r.up);
+        Cells   all  = cells(p, r.across, r.up);
         int     rows = p.cells(r.scale);
         float   wide = COUNTED / r.across, tall = p.metres / rows;
-        p.everywhere((i, u, v) -> {
+        p.everywhere(all::copy, (i, u, v, runs) -> {
             float g = ragged.fbm(u, v), f = grain.fbm(u, v);
             float a = u + (r.wander * sway.fbm(u, v) + .009f * g) / p.metres;
             runs.at(a, v);

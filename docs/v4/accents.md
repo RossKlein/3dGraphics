@@ -58,7 +58,7 @@ only on gravel. All other bushes looked wrong on a beach and are not wanted ther
 which `GrassPatches` finds by the same sums as the shader (`patchField` in `grass/noise.glsl`): **change both together**. The gallery still
 shows every kind that names the beach.
 
-**Levels of detail** are cut from the finished mesh by `AccentMesh`: fewer rows and columns, no thin wood, fewer and larger cards. A
+**Levels of detail** are cut from the finished mesh by `AccentMesh`: fewer rows and columns, no thin wood, fewer and larger cards. Undersides of leaves in a colour of their own (calathea) are only in the finest. A
 bush of 5,000 vertices goes down to about 1,900, 500, 200 and 90.
 
 ## Still to do

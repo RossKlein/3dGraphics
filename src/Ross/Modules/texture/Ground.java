@@ -17,9 +17,9 @@ public final class Ground {
 
     /** As the other {@code earth}, with clouds of light and dark about {@code broad} metres across. */
     public static void earth(Painting p, int dark, int light, float crumb, float high, float broad) {
-        Cells cells  = new Cells(p.cells(crumb), p.cells(crumb), p.next());
+        Cells all    = new Cells(p.cells(crumb), p.cells(crumb), p.next());
         int   clouds = p.next(), grain = p.next(), f = p.cells(broad), texels = p.texels;
-        p.everywhere((i, u, v) -> {
+        p.everywhere(all::copy, (i, u, v, cells) -> {
             cells.at(u, v);
             float own   = (cells.id >>> 9 & 255) / 255f;
             float dome  = Math.max(0, 1 - 1.6f * cells.f1 * cells.f1);
@@ -86,12 +86,12 @@ public final class Ground {
      * @param share of the surface that has cracked
      */
     public static void cracked(Painting p, float plate, float width, float depth, float share, int inside) {
-        Cells   cells = new Cells(p.cells(plate), p.cells(plate), p.next());
+        Cells   all   = new Cells(p.cells(plate), p.cells(plate), p.next());
         Fractal bendU = new Fractal(p.next(), p.cells(.15f), 512, .6);
         Fractal bendV = new Fractal(p.next(), p.cells(.15f), 512, .6);
         Fractal dry   = new Fractal(p.next(), p.cells(.3f), 256, .55);
         float   bend  = .35f * plate / p.metres, cell = p.metres / p.cells(plate);
-        p.everywhere((i, u, v) -> {
+        p.everywhere(all::copy, (i, u, v, cells) -> {
             float wet = Noise.smooth(.25f - share, .45f - share, .5f * dry.fbm(u, v) * 2);
             if (wet <= 0) return;
             cells.at(u + bend * bendU.fbm(u, v), v + bend * bendV.fbm(u, v));

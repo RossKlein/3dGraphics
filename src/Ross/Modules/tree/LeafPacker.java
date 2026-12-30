@@ -1,6 +1,7 @@
 package Ross.Modules.tree;
 
 import Ross.Modules.texture.Painting;
+import Ross.Modules.texture.Rows;
 import Ross.Modules.texture.Texture;
 
 import java.nio.ByteBuffer;
@@ -38,19 +39,20 @@ public final class LeafPacker {
             int       wide = n >> level;
             float[][] from = all[level], to = new float[7][wide * wide];
             float     boost = boost(from[3], covered);
-            colour[level] = ByteBuffer.allocateDirect(wide * wide * 4);
-            for (int y = 0, i = 0; y < wide; y++) {
-                for (int x = 0; x < wide; x++, i++) {
+            float[][]  next    = coarser;
+            ByteBuffer colours = colour[level] = ByteBuffer.allocateDirect(wide * wide * 4);
+            Rows.each(wide, y -> {
+                for (int x = 0, i = y * wide; x < wide; x++, i++) {
                     float a = from[3][i];
                     for (int c = 0; c < 7; c++) {
                         if (c == 3) continue;
                         to[c][i] = a > 0 ? from[c][i] / a
-                                : coarser == null ? 0 : coarser[c][(y / 2) * (wide / 2) + x / 2];
+                                : next == null ? 0 : next[c][(y / 2) * (wide / 2) + x / 2];
                     }
-                    for (int c = 0; c < 3; c++) colour[level].put(i * 4 + c, unorm(to[c][i] / 255f));
-                    colour[level].put(i * 4 + 3, unorm(a * boost));
+                    for (int c = 0; c < 3; c++) colours.put(i * 4 + c, unorm(to[c][i] / 255f));
+                    colours.put(i * 4 + 3, unorm(a * boost));
                 }
-            }
+            });
             if (level > 0) {
                 ByteBuffer out = slope[level - 1] = ByteBuffer.allocateDirect(wide * wide * 4);
                 for (int i = 0; i < wide * wide; i++) {
@@ -69,8 +71,8 @@ public final class LeafPacker {
     private static float[][] finest(Painting p, int n) {
         float[][] out = new float[7][n * n];
         float[][] from = {p.red, p.green, p.blue};
-        for (int y = 0, i = 0; y < n; y++) {
-            for (int x = 0; x < n; x++, i++) {
+        Rows.each(n, y -> {
+            for (int x = 0, i = y * n; x < n; x++, i++) {
                 for (int k = 0; k < 4; k++) {
                     int at = (2 * y + (k >> 1)) * p.texels + 2 * x + (k & 1);
                     if (p.height[at] == Spray.NOTHING) continue;
@@ -79,7 +81,7 @@ public final class LeafPacker {
                     out[4][i] += .25f * p.height[at];
                 }
             }
-        }
+        });
         float twice = 2 * p.metres / n;
         for (int y = 1; y < n - 1; y++) {
             for (int x = 1; x < n - 1; x++) {
@@ -125,12 +127,12 @@ public final class LeafPacker {
     private static float[] halved(float[] from, int wide) {
         int     half = wide / 2;
         float[] to   = new float[half * half];
-        for (int y = 0; y < half; y++) {
+        Rows.each(half, y -> {
             for (int x = 0; x < half; x++) {
                 int i = 2 * y * wide + 2 * x;
                 to[y * half + x] = .25f * (from[i] + from[i + 1] + from[i + wide] + from[i + wide + 1]);
             }
-        }
+        });
         return to;
     }
 }

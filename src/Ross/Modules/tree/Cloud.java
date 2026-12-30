@@ -21,6 +21,9 @@ final class Cloud {
     /** How much larger the flat pictures of {@link Detail#DISTANT} are, for the sprays at the sides that they lack. */
     private static final double ALONE = 1.15;
 
+    /** Metres across a hanging strand in {@link Detail#MIDDLE}, and further off, where there are fewer. */
+    private static final double STRAND = 1.4, FAR_STRAND = 2.6;
+
     /** Wood that has leaves about it from a share of its length on: as many metres to its side at its foot, and less at its end. */
     private record Part(Limb wood, double from, double wide, double rise) { }
 
@@ -152,10 +155,7 @@ final class Cloud {
         }
         if (growth.strands == 0) return;
         double length = Math.min(growth.strands * (.65 + .3 * chance(which, 0, 8)), at.y() - 2.5);
-        for (double down = 0; down < length; down += (far ? 1.9 : .95) * Species.SPRAY) {
-            Leaves.frond(mesh, LeafRecipe.layer(spray, LeafRecipe.Sort.SPRAY), at.plus(V.UP, -down), new V(.2 * Math.cos(turn + down), -1, .2 * Math.sin(turn + down)),
-                    V.towards(turn + 2.4 * down, 0), (far ? 2.8 : 1.6) * Species.SPRAY, .15, .12, lit, far ? 1 : 2);
-        }
+        Leaves.strand(mesh, LeafRecipe.layer(spray, LeafRecipe.Sort.STRAND), at, length, turn, far ? FAR_STRAND : STRAND, which, lit);
     }
 
     private double chance(int i, int j, int which) { return 2 * Noise.unit(i, j, seed + which) - 1; }

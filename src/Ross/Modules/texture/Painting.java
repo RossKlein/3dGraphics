@@ -1,6 +1,7 @@
 package Ross.Modules.texture;
 
 import java.util.SplittableRandom;
+import java.util.function.Supplier;
 
 /**
  * A square that repeats in both directions, on which things are laid: at every texel the height and the colour of what
@@ -158,10 +159,25 @@ public final class Painting {
         void at(int i, float u, float v);
     }
 
+    /** The same with something that only one thread at a time may use. */
+    public interface FieldWith<T> {
+        void at(int i, float u, float v, T own);
+    }
+
+    /** Asks on several threads at once and in no order: only that one texel may be changed, and no chance be asked for. */
     public void everywhere(Field field) {
-        for (int y = 0, i = 0; y < texels; y++) {
-            for (int x = 0; x < texels; x++, i++) field.at(i, (x + .5f) / texels, (y + .5f) / texels);
-        }
+        Rows.each(texels, y -> {
+            for (int x = 0, i = y * texels; x < texels; x++, i++) field.at(i, (x + .5f) / texels, (y + .5f) / texels);
+        });
+    }
+
+    /** As the other {@code everywhere}. @param own gives a thread one of its own, such as {@link Cells#copy} */
+    public <T> void everywhere(Supplier<T> own, FieldWith<T> field) {
+        ThreadLocal<T> owns = ThreadLocal.withInitial(own);
+        Rows.each(texels, y -> {
+            T mine = owns.get();
+            for (int x = 0, i = y * texels; x < texels; x++, i++) field.at(i, (x + .5f) / texels, (y + .5f) / texels, mine);
+        });
     }
 
     /** Whole cells across the tile for features of about this size. */

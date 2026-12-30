@@ -64,6 +64,18 @@ public final class JungleTree {
         this(spray, growth, seed, cell.x(), cell.z(), cell, detail);
     }
 
+    /** Steps from the ridge of a buttress to the hollow, how much further apart the rings of the trunk are, every which point of a limb and its sides. */
+    private static final int    SOLID_HALF = 3, SOLID_HIGHER = 5, SOLID_EVERY = 4, SOLID_SIDES = 7;
+    /** Metres of radius below which wood gives way. */
+    private static final double SOLID_FROM = .07;
+
+    /** Only what would stop something that flies into it, trunk and limbs, in the same places as those of any {@link Detail}; as one mesh. */
+    static TreeMesh solid(Spray spray, Growth growth, long seed, Cell cell) {
+        JungleTree tree = new JungleTree(spray, growth, seed, cell.x(), cell.z(), cell, null);
+        return tree.wood.get(0);
+    }
+
+    /** @param detail null for {@link #solid} */
     private JungleTree(Spray spray, Growth growth, long seed, double x, double z, Cell cell, Detail detail) {
         this.seed   = seed;
         this.cell   = cell;
@@ -73,6 +85,23 @@ public final class JungleTree {
         this.random = new SplittableRandom(seed);
         this.trunk  = new Trunk(growth, random.split());
         TreeMesh column = new TreeMesh();
+        if (detail == null) {
+            trunk.mesh(column, SOLID_HALF, SOLID_HIGHER);
+            // a trunk faces inwards, unlike limbs: one could fly into it, and not out again
+            column.turnOver();
+            wood.add(column);
+            place();
+            for (int i = 0; i < limbs.size(); i++) {
+                Limb   limb = limbs.get(i);
+                double tail = growth.young() + 5 * limb.radius()[0], h = limb.at()[0].y();
+                Limb   whole = i < stems ? limb : limb.tailed(beside(limb, h - tail, 1.05), beside(limb, h - .45 * tail, .85));
+                int    end = whole.at().length;
+                while (end > 2 && whole.radius()[end - 1] < SOLID_FROM) end--;
+                new Limb(Arrays.copyOf(whole.at(), end), Arrays.copyOf(whole.radius(), end)).coarse(SOLID_EVERY).mesh(column, SOLID_SIDES, 0, 0, 0, 0);
+            }
+            column.move(x, z);
+            return;
+        }
         if (detail == Detail.NEAR) trunk.mesh(column);
         else if (detail == Detail.DISTANT) trunk.mesh(column, 1, 25);
         else if (detail == Detail.FURTHEST) trunk.mesh(column, 1, 60);
@@ -365,7 +394,7 @@ public final class JungleTree {
                     Leaves.frond(mesh, loose, tip.at().plus(to, .22 * s), to, V.UP.plus(chance, .3), Species.SPRAY * range(.85, 1.25),
                             range(.5, 1.2), .08, lit, SPRAY_BENDS);
                 }
-                if (growth.strands > 0) strand(mesh, loose, tip.at(), lit);
+                if (growth.strands > 0) strands(mesh, tip.at(), lit);
                 V way = tip.way().plus(out, .6).plus(chance, .3).unit();
                 for (int k = 0; k < 2; k++) {
                     V face = V.UP.plus(way.cross(V.UP).unit(), k == 0 ? .75 : -.75);
@@ -395,16 +424,15 @@ public final class JungleTree {
         leaves.add(mesh);
     }
 
-    /** Sprays one below the other, down to well above the ground. */
-    private void strand(TreeMesh mesh, int layer, V from, Leaves.Lit lit) {
+    /** Metres across a hanging strand. */
+    private static final double STRAND = 1.15;
+
+    /** Two that hang from the end of a twig, down to well above the ground. */
+    private void strands(TreeMesh mesh, V from, Leaves.Lit lit) {
         for (int k = 0; k < 2; k++) {
             double length = Math.min(growth.strands * range(.35, 1), from.y() - 2.5), a = range(0, 2 * Math.PI);
             V      at = from.plus(new V(range(-.7, .7), 0, range(-.7, .7)), 1);
-            for (double down = 0; down < length; down += .55 * Species.SPRAY) {
-                V way = new V(.22 * Math.cos(a + 2.4 * down), -1, .22 * Math.sin(a + 2.4 * down));
-                Leaves.frond(mesh, layer, at.plus(V.UP, -down), way, V.towards(a + GOLDEN * down, 0),
-                        Species.SPRAY * (1.05 - .45 * down / length), .15, .12, lit, SPRAY_BENDS);
-            }
+            Leaves.strand(mesh, LeafRecipe.layer(spray, LeafRecipe.Sort.STRAND), at, length, a, STRAND, (int) (a * 1000), lit);
         }
     }
 
