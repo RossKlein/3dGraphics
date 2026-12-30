@@ -11,7 +11,7 @@ final class UiTemplate {
     private UiTemplate() { }
 
     /**
-     * The file with {@code placeholder} replaced. The result is loaded from memory, where RmlUi cannot resolve paths
+     * The file with {@code placeholder} replaced, wherever it stands. The result is loaded from memory, where RmlUi cannot resolve paths
      * relative to the file, so links in it have to start with {@code /} (the working directory).
      */
     static String fill(String path, String placeholder, String content) {

@@ -64,15 +64,16 @@ public final class Smoothing {
     /**
      * @param depth   a texture with the depth of what is in {@code world}
      * @param seconds since the previous frame
+     * @param skyZoom see {@link RenderFeature#skyZoom}
      * @return where the smoothed picture is: {@code world} itself if smoothing is off
      */
-    Framebuffer run(FrameSnapshot view, Framebuffer world, int depth, double seconds) {
+    Framebuffer run(FrameSnapshot view, Framebuffer world, int depth, double seconds, float skyZoom) {
         if (mode == Mode.OFF) return world;
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_BLEND);
         Framebuffer picture = mode.edges || mode.blurs ? smooth(world, depth) : world;
         if (!mode.blends) return picture;
-        return blend.run(view, picture.getColorTexture(), depth, world.getWidth(), world.getHeight(), seconds);
+        return blend.run(view, picture.getColorTexture(), depth, world.getWidth(), world.getHeight(), seconds, skyZoom);
     }
 
     private Framebuffer smooth(Framebuffer world, int depth) {

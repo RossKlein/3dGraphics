@@ -15,7 +15,7 @@ layout(rg16f, binding = 0) uniform writeonly image2D outShafts;    // x: how muc
 layout(binding = 5) uniform sampler2D uSceneDepth;
 
 // ---- Tuning ---------------------------------------------------------------
-const float STRENGTH = 1.0;       // times all of it: the simplest one to change
+const float STRENGTH = 0.90;      // times all of it: the simplest one to change
 const float THIN     = 0.0030;    // share of the light that a metre of clear air by the ground sends on
 const float MISTY    = 0.0040;    // and that mist does beside, where it is thickest
 const float DEEP     = 35.0;      // metres up at which there is about a third of that left, so that there is next to none over the trees
@@ -35,7 +35,7 @@ void main() {
     // The projection has no far plane, so depth = 1 - near / distance, and the sky is endlessly far.
     float nearness = (1.0 - texelFetch(uSceneDepth, pixel, 0).r) * -2.0 / uProjection[3][2];
     float away  = along / max(nearness, 1e-6), to = min(away, ENDS.y), light = 0.0;
-    float sun   = uShadowTexel.w * smoothstep(0.0, 0.10, uSunDir.y);
+    float sun   = uShadowPieces.y * smoothstep(0.0, 0.10, uSunDir.y);
 
     if (sun > 0.0) {
         // Short steps at first and longer ones further out.  Each pixel begins a little further on, and even.glsl blends them.

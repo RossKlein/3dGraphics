@@ -2,13 +2,15 @@ package Ross.Modules.scene;
 
 import Ross.Modules.Job;
 import Ross.Modules.math.Vec3f;
+import Ross.Modules.physics.PhysicsFeature;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.view.Tick;
 
 import java.util.List;
 
 /**
- * One addable piece of a world, such as terrain. This is the half without OpenGL; {@link #renderer()} is the other.
+ * One addable piece of a world, such as terrain. This is the half without OpenGL; {@link #renderer()} is the other, and {@link #physics()}
+ * a third.
  * All methods are optional. A feature belongs to one {@link Scene} and is never reused.
  */
 public interface SceneFeature {
@@ -22,6 +24,12 @@ public interface SceneFeature {
 
     /** What draws this feature, or null. Returns the same object every time. */
     default RenderFeature renderer() { return null; }
+
+    /** What can be touched of this feature, or null. Asked for once. */
+    default PhysicsFeature<?> physics() { return null; }
+
+    /** The sequence that the world can play, or null. Returns the same object every time; one feature of a world at most has any. */
+    default Staged staged() { return null; }
 
     /** Asks for the data the world must have before it is first shown. Called once. */
     default void load(FeatureLoader loader) { }

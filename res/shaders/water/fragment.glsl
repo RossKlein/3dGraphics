@@ -167,7 +167,7 @@ Places placesAround(vec2 rel, float wide) {
 
 // Places cannot lie closer than the points of a ring do, so what has them so many metres apart is gone, 1 to 0, before a coarser ring begins.
 float coveredBy(vec2 rel, float wide) {
-    vec2 at = abs(rel);
+    vec2 at = abs(rel - uMiddle.xy);
     return 1.0 - smoothstep(0.65, 0.95, max(at.x, at.y) / (wide * MORPH_END));
 }
 

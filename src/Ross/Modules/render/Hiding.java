@@ -208,7 +208,7 @@ public final class Hiding {
         glBindTextureUnit(0, layer.marks().needed());
         for (HidingShader find : new HidingShader[] {needed, neededParts}) {
             find.startShader();
-            find.loadLayer(layer.rows(), 2 * layer.radius() / layer.texel() / ShadowMarks.PIECE, layer.layer(), layer.marks().all());
+            find.loadLayer(layer.rows(), 2 * layer.radius() / layer.texel() / ShadowMarks.PIECE, layer.layer(), layer.all());
             dispatch(find, find == needed ? boxes.count : boxes.parts);
         }
         command(write, records, boxes);

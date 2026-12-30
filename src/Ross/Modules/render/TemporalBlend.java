@@ -20,11 +20,14 @@ final class TemporalBlend {
 
     /** Metres of the camera's move in one frame from which on it is taken to have been put elsewhere. */
     private static final float JUMP = 100f;
+    /** And how many more for each metre above the sea: from high up even a fast dive changes little in the picture. */
+    private static final float JUMP_HIGHER = .1f;
 
     private final TemporalShader shader = new TemporalShader();
     private final FullscreenQuad quad;
     private final Framebuffer[]  blends = new Framebuffer[2];    // written in turn; null until needed
     private int           frame;
+    private float         zoomBefore = 1;                        // of its sky
     private FrameSnapshot before;                                // whose blend is in the one written last, or null
 
     TemporalBlend(FullscreenQuad quad) { this.quad = quad; }
@@ -33,7 +36,8 @@ final class TemporalBlend {
     static boolean jumped(Vec3f then, Vec3f now) {
         if (then == null) return true;
         float x = now.x() - then.x(), y = now.y() - then.y(), z = now.z() - then.z();
-        return x * x + y * y + z * z > JUMP * JUMP;
+        float most = JUMP + JUMP_HIGHER * Math.max(0, Math.max(then.y(), now.y()));
+        return x * x + y * y + z * z > most * most;
     }
 
     /** What was before is not to show in the next frame. */
@@ -81,9 +85,10 @@ final class TemporalBlend {
      * @param picture a texture with the frame's colours, and in the alpha how fast things move by themselves, see
      *                {@code common/speed.glsl}, as {@code depth} has its depth
      * @param seconds since the previous frame
+     * @param skyZoom see {@link RenderFeature#skyZoom}
      * @return where the blend is
      */
-    Framebuffer run(FrameSnapshot view, int picture, int depth, int width, int height, double seconds) {
+    Framebuffer run(FrameSnapshot view, int picture, int depth, int width, int height, double seconds, float skyZoom) {
         Framebuffer to = blends[frame & 1], from = blends[~frame & 1];
         if (to == null) to = blends[frame & 1] = new Framebuffer(width, height);
 
@@ -91,6 +96,7 @@ final class TemporalBlend {
         glViewport(0, 0, width, height);
         shader.startShader();
         shader.setShift(shiftX(), shiftY());
+        shader.setSkyZoom(skyZoom, zoomBefore);
         Vec3f now  = view.cameraPos();
         Vec3f then = before == null ? now : before.cameraPos();
         float x = now.x() - then.x(), y = now.y() - then.y(), z = now.z() - then.z();
@@ -108,7 +114,8 @@ final class TemporalBlend {
         quad.draw();
         shader.stopShader();
 
-        before = view;
+        before     = view;
+        zoomBefore = skyZoom;
         // Kept even at the wrap of FRAMES, as the two blends take turns by it too.
         frame = (frame + 1) % (2 * FRAMES);
         return to;

@@ -3,6 +3,7 @@ package Ross.Modules.render;
 import Ross.Modules.math.Vec3f;
 import Ross.Modules.shaders.ExposureShader;
 import Ross.Modules.view.FrameSnapshot;
+import Ross.Modules.view.Rounding;
 
 import static org.lwjgl.opengl.GL33.*;
 
@@ -58,19 +59,22 @@ final class EyeAdaptation {
     }
 
     /**
-     * Draws the picture as the eye sees it, with depth test and blending off.
+     * Draws the picture as the eye sees it, with depth test and blending off. The {@code FrameData} block has to hold the frame that it was
+     * drawn with.
      *
+     * @param rounding   how it is bent
      * @param glow       a texture of {@link Bloom} to add, or 0
      * @param toneMapped by AgX, or else what is brighter than white is cut off
      * @param corrected  whether greens are calmer, shadows cooler and highlights warmer
      */
-    void show(Framebuffer picture, int glow, RenderTarget to, boolean toneMapped, boolean corrected) {
+    void show(Framebuffer picture, Rounding rounding, int glow, RenderTarget to, boolean toneMapped, boolean corrected) {
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_BLEND);
         show.startShader();
         show.setToneMapped(toneMapped);
         show.setColourCorrected(corrected);
         show.setBlooms(glow != 0);
+        show.setRounding(rounding);
         glActiveTexture(GL_TEXTURE2);
         glBindTexture(GL_TEXTURE_2D, glow);
         draw(show, to, picture, open[latest]);

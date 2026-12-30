@@ -10,7 +10,7 @@ import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.function.Supplier;
+import java.util.function.LongFunction;
 
 /**
  * The keys that change world, and the list of the worlds a player can choose from.
@@ -25,23 +25,24 @@ public class WorldKeys implements SceneFeature {
      * @param id      the {@link SceneDefinition#name} of the world this entry stands for, or an id of its own if the
      *                entry makes a new one
      * @param title   the choice's name on screen
-     * @param orbits  whether the camera circles a point instead of flying, which changes what the controls do
-     * @param world   the recipe to load when it is chosen
+     * @param gallery whether it is one of the galleries, which the pause menu lists on a page of their own
+     * @param world   gives the recipe to load when it is chosen, from the seed of the land that the player is in, or the usual one
      */
-    public record Entry(int key, String keyName, String id, String title, boolean orbits,
-                        Supplier<SceneDefinition> world) { }
+    public record Entry(int key, String keyName, String id, String title, boolean gallery,
+                        LongFunction<SceneDefinition> world) { }
 
-    /** Every choice, in the order the HUD and the pause menu list them. */
+    /** Every choice, in the order the pause menu lists them. */
     public static final List<Entry> WORLDS = List.of(
-            new Entry(GLFW.GLFW_KEY_F1, "F1", "overworld", "Overworld",    false, () -> Worlds.OVERWORLD),
-            new Entry(GLFW.GLFW_KEY_F2, "F2", "teapot",    "Teapot",       true,  () -> Worlds.TEAPOT),
-            new Entry(GLFW.GLFW_KEY_F3, "F3", "gallery",   "Rock gallery", false, () -> Worlds.GALLERY),
-            new Entry(GLFW.GLFW_KEY_F4, "F4", "new",       "New world",    false, WorldKeys::newWorld),
-            new Entry(GLFW.GLFW_KEY_F5, "F5", "stones",    "Stone gallery", false, () -> Worlds.STONES),
-            new Entry(GLFW.GLFW_KEY_F7, "F7", "trees",     "Tree gallery", false, () -> Worlds.TREES),
-            new Entry(GLFW.GLFW_KEY_F8, "F8", "forest",    "Test forest",  false, () -> Worlds.FOREST),
-            new Entry(GLFW.GLFW_KEY_F11, "F11", "grasses", "Grass gallery", false, () -> Worlds.GRASSES),
-            new Entry(GLFW.GLFW_KEY_F10, "F10", "accents", "Shrub gallery", false, () -> Worlds.ACCENTS));
+            new Entry(GLFW.GLFW_KEY_F1, "F1", "overworld", "Overworld",    false, seed -> Worlds.OVERWORLD),
+            new Entry(GLFW.GLFW_KEY_F2, "F2", "teapot",    "Teapot",       false, seed -> Worlds.TEAPOT),
+            new Entry(GLFW.GLFW_KEY_F3, "F3", "gallery",   "Rock gallery", true, seed -> Worlds.GALLERY),
+            new Entry(GLFW.GLFW_KEY_F4, "F4", "new",       "New world",    false, seed -> newWorld()),
+            new Entry(GLFW.GLFW_KEY_F5, "F5", "stones",    "Stone gallery", true, seed -> Worlds.STONES),
+            new Entry(GLFW.GLFW_KEY_F7, "F7", "trees",     "Tree gallery", true, seed -> Worlds.TREES),
+            new Entry(GLFW.GLFW_KEY_F8, "F8", "forest",    "Test forest",  false, seed -> Worlds.FOREST),
+            new Entry(GLFW.GLFW_KEY_F11, "F11", "grasses", "Grass gallery", true, seed -> Worlds.GRASSES),
+            new Entry(GLFW.GLFW_KEY_F10, "F10", "accents", "Shrub gallery", true, seed -> Worlds.ACCENTS),
+            new Entry(GLFW.GLFW_KEY_N, "N", Worlds.DIVE, "Dive to the nest", false, Worlds::dive));
 
     /** An overworld that has not been seen before. Its seed is printed, so that it can be found again. */
     private static SceneDefinition newWorld() {
@@ -49,6 +50,12 @@ public class WorldKeys implements SceneFeature {
         long seed = ThreadLocalRandom.current().nextInt() & 0xFFFFFFFFL;
         System.out.println("[World] New world, seed=" + Long.toHexString(seed));
         return Worlds.overworld(seed);
+    }
+
+    /** Loads what was chosen, or plays it if it is the dive, for which a world that is there stays as it is. */
+    static void load(Entry entry, SceneManager scenes) {
+        SceneDefinition world = entry.world().apply(Worlds.seedOf(scenes.drawn().scene()));
+        if (entry.id().equals(Worlds.DIVE)) scenes.play(world); else scenes.request(world);
     }
 
     /** The entry with this {@link Entry#id}, or null if there is none. */
@@ -77,7 +84,7 @@ public class WorldKeys implements SceneFeature {
         for (int i = 0; i < wasDown.length; i++) {
             boolean down = tick.input().isKeyDown(WORLDS.get(i).key());
             // On the press only: a request every tick while held would keep restarting the load.
-            if (down && !wasDown[i]) scenes.request(WORLDS.get(i).world().get());
+            if (down && !wasDown[i]) load(WORLDS.get(i), scenes);
             wasDown[i] = down;
         }
         return List.of();

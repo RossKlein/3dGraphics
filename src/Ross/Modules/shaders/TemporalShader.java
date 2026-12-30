@@ -12,6 +12,9 @@ public class TemporalShader extends Shader {
         super("/shaders/smoothing/vertex.glsl", "/shaders/temporal/fragment.glsl");
     }
 
+    /** How many times larger than it is the sky is drawn, now and in the frame before. The shader has to be started. */
+    public void setSkyZoom(float now, float before) { uniform2f("uSkyZoom", now, before); }
+
     /** Pixels right and up that the picture is shifted by. The shader has to be started, as for the others. */
     public void setShift(float x, float y) {
         uniform2f("uShift", x, y);

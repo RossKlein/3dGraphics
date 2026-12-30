@@ -6,9 +6,10 @@ const int NQ = NV - 1;       // quads per side
 
 // ---- Morphing to the next coarser ring --------------------------------
 // From its inner edge to its outer one a ring slides vertically onto the surface of the next coarser one, so that the two meshes are
-// one surface where they meet.  Both distances are in cells of the finer ring, measured from the camera along the
-// longer axis, so the morph moves smoothly as the camera does, not in jumps as rings recentre.
-// END: the finer ring reaches at least 126.5 cells from the camera and the coarser ring's hole begins at least 125
+// one surface where they meet.  Both distances are in cells of the finer ring, measured along the longer axis from the place
+// that the rings lie around, which is the camera's own unless it comes down on one from afar.  So the morph moves smoothly as
+// the camera does, not in jumps as rings recentre.
+// END: the finer ring reaches at least 126.5 cells from there and the coarser ring's hole begins at least 125
 // cells out, so wherever both are drawn the morph is complete.
 // START: the finer ring reaches at most 128 cells, which are 64 of the coarser one, and what it slides onto must not
 // itself have begun to slide.  Any later and the ground changes its shape in a hurry as the camera comes near.
@@ -25,6 +26,8 @@ layout(binding = 1) uniform sampler2DArray groundColour;   // RGBA8: r = kind of
 layout(std140, binding = 1) uniform GroundRings {
     vec4  uRings[LOD_COUNT];         // xy: camera-relative xz of the ring's centre; z: metres per cell
     ivec4 uRingOrigins[LOD_COUNT];   // xy: world step of cell (0, 0)
+    vec4  uMiddle;                   // xy: camera-relative xz of the place that the rings lie around
+    vec4  uFar;                      // xy: camera-relative xz of the corner of the map in common/farland.glsl, z: 1 / metres along its side, 0 if there is none, w: 1 while even the farthest trees have shadows
 };
 
 // The table of the kinds of ground, see GroundType.  A block and not constants: an array of constants that is indexed
@@ -40,7 +43,7 @@ layout(std140, binding = 3) uniform GroundKinds {
     vec4 uShingleDampSecond;         // rgb, w: how much sand is dusted over it
     vec4 uClimate;                   // x: dampness up to which shingle has its dry colours, y: from which those of humid places, z: which kind is mud
     vec4 uWithered;                  // rgb, w: how lush it is where nothing has withered
-    vec4 uWitheredSecond;            // rgb, w: metres along the ground from the camera at which the last trees end
+    vec4 uWitheredSecond;            // rgb, w: metres along the ground from the place that the rings lie around at which the last trees end
     ivec4 uSoils[5];                 // layers of soilTextures, see Soil: x: colour, y: slope
     vec4 uGrass[2 * GROUND_TYPES];   // two rows a kind: how dense there grow the grasses whose pictures lie on the ground
     vec4 uBeds[GROUND_TYPES];        // what a stream lays bare of it: rgb of the silt, w: share with stones on it, below 0 if it stays as it is
@@ -166,7 +169,7 @@ Ground coarseGround(int ring, ivec2 step) {
 // How far a vertex of a ring has slid onto the coarser one; the outermost ring has none to slide onto.
 float morphOf(int ring, ivec2 cell) {
     if (ring + 1 >= LOD_COUNT) return 0.0;
-    vec2  at = abs(ringPosition(ring, cell));
+    vec2  at = abs(ringPosition(ring, cell) - uMiddle.xy);
     return smoothstep(MORPH_START, MORPH_END, max(at.x, at.y) / uRings[ring].z);
 }
 

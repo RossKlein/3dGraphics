@@ -146,8 +146,7 @@ final class TreeGalleryRenderer implements RenderFeature {
         for (Shown piece : leaves) {
             if (!piece.casts(shadow, camera)) continue;
             Version of = piece.version();
-            // the widest layer is too coarse for spots of light
-            if (of == null || shadow.layer() == ShadowFrame.LAYERS - 1) leafShadow.loadNoCrown();
+            if (of == null || shadow.coarse()) leafShadow.loadNoCrown();
             else leafShadow.loadCrown((float) of.x() - camera.x(), CROWN - camera.y(), (float) of.z() - camera.z(),
                     1 + (Objects.hash(of.x(), of.z()) & 0xFFFF));
             draw(leafShadow, piece, camera, sight);

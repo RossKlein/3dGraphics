@@ -63,7 +63,7 @@ Rules
 - Later: `Chunk`, for props and edits
 
 **Streaming** - set difference and priority ordering, plain Java
-- `TerrainStreamer`: camera position -> regions, tiles and squares of each `Scatter` to make, keep, cancel. Chunks later
+- `TerrainStreamer`: a list of `Anchor`s, the most urgent first (what is drawn, then whatever `TerrainFeature.hold` was asked for, such as the tree of the dive) -> regions, tiles and squares of each `Scatter` to make, keep, cancel. Chunks later
 
 **World View** - quaternions, matrices, elapsed-time movement
 - Exists today in `Ross.Modules.view`; `WorldView` owns the pieces below
@@ -124,6 +124,7 @@ Two loops run at once, both targeting 100 per second (10 ms). They never wait fo
 1. Platform: poll window and input events, after the wait for the screen, so that they are fresh.
 2. Renderer: read the newest snapshot once and use only that for the whole frame. `WorldView.look` turns it by what the mouse
    has moved since its tick. The camera itself stays with the update thread, which turns it by the same movement at the next tick.
+   Its place is the one between two ticks (`Trail`), a little over a tick ago, as frames and ticks do not keep step: at 57 frames a second every fourth would move half as far as the others.
 3. Jobs: run queued GL uploads, up to 2 ms.
 4. Renderer: shift each terrain ring to the snapshot camera and copy newly exposed strips from `TerrainStore`.
    Missing tile: use the coarser parent tile and mark the area for replacement. Meanwhile `FrameHelpers` look up the squares of trees and
@@ -403,7 +404,7 @@ Three concepts, kept separate:
   All levels are computed the same way; levels 4 and 5 could read region cells directly if that ever costs too much.
 - **Chunk** = what lives in a 64x64-unit area: props, edits, save state. Not a mesh.
 
-Flow: `TerrainStreamer` lists the tiles each ring needs plus 32 points of margin -> stored already, or a job (after its regions) ->
+Flow: `TerrainStreamer` lists the tiles each ring around an anchor needs plus 32 points of margin -> stored already, or a job (after its regions) ->
 tile immutable once stored -> ring copies the parts it needs.
 
 - **Memory:** 36 KB per tile (float height, kind of ground, how bare the rock is, dampness), 3 MB per region. While flying, at most about 360 tiles
@@ -411,7 +412,7 @@ tile immutable once stored -> ring copies the parts it needs.
 - **Missing tile:** the ring shows the coarser level there, then replaces it. The render thread never waits.
 - **Cancellation:** queued tiles more than one tile outside the needed area are dropped; stored ones more than two outside are forgotten.
 - **Ring textures** are addressed by world position, so one tile is always one unbroken rectangle.
-- **Disk:** the seed reproduces terrain, so save only edits. Rock meshes are kept on disk only to load faster.
+- **Disk:** the seed reproduces terrain, so save only edits, see [collisions-and-changes.md](collisions-and-changes.md). Rock meshes are kept on disk only to load faster.
 - **LOD:** the clipmap handles terrain. Rocks pick a mesh level by size on screen. Props and edits would use `Chunk`.
 
 ## 7. Config
@@ -421,7 +422,7 @@ tile immutable once stored -> ring copies the parts it needs.
 | Record | Holds |
 |---|---|
 | `EngineConfig` | tick rate, workers, streaming cap, GL upload budget |
-| `UserSettings` | window size, open maximized, FOV, mouse sensitivity, flying speed, vsync, frame cap, resolution, light shafts, wireframe, shadow map |
+| `UserSettings` | window size, open maximized, FOV, mouse sensitivity, flight sensitivity, flying speed, vsync, frame cap, resolution, light shafts, wireframe, shadow map |
 | `SceneConfig` | per world: seed, starting time of day, haze, near plane, camera start and speed |
 
 **Settings that are saved.** `settings.properties` in the working directory (not in git) is read once, when the program
@@ -472,6 +473,7 @@ structure, uniform caching, and explicit native memory frees.
 9. `MeshPool`, `FrameList`, `Scatter` and `ScatterRenderer`: **implemented**, for rocks. Still to do: chunks, and
    one thing drawn as several pieces, for the trees ([trees.md](trees.md)).
 10. Generated data: a save per world, a texture pool and one way to upload. **Planned** in [generated-data.md](generated-data.md).
+    Collisions, permanent numbers for things, and what is saved of a changed world: **planned** in [collisions-and-changes.md](collisions-and-changes.md).
 11. Water surface: waves and foam. **The open sea and the coast are implemented**, rivers are planned, see [water.md](water.md).
 
 ## 10. How to check each step

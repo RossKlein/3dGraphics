@@ -7,7 +7,8 @@ import Ross.Modules.ui.RmlUi;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * The document {@code res/ui/pause.rml}: resume, change the {@link SettingsMenu settings}, choose a world, or quit.
+ * The document {@code res/ui/pause.rml}: resume, change the {@link SettingsMenu settings}, choose a world, or quit. The galleries have a
+ * page of their own, {@code res/ui/galleries.rml}.
  * {@link ControlsHud} decides when it is shown.
  * Every method runs on the GL thread.
  */
@@ -15,19 +16,24 @@ final class PauseMenu {
 
     private static final String RESUME_ID    = "resume-btn";
     private static final String SETTINGS_ID  = "settings-btn";
+    private static final String GALLERIES_ID = "galleries-btn";
+    private static final String BACK_ID      = "galleries-back";
     private static final String QUIT_ID      = "quit-btn";
     private static final String WORLD_PREFIX = "world-";
+
+    private enum Page { FIRST, SETTINGS, GALLERIES }
 
     private final JobModule    engine;
     private final SceneManager scenes;
     private final RmlUi        rmlUi;
     private final Runnable     resume;
     private final long         document;
+    private final long         galleries;
     private final SettingsMenu settings;
 
-    /** Whether the settings are wanted instead of the first page, and whether they are up. */
-    private boolean inSettings;
-    private boolean settingsShown;
+    /** The page that is wanted, and the one that is up. */
+    private Page wanted = Page.FIRST;
+    private Page shown  = Page.FIRST;
 
     private final boolean[] prevMouseButtons = new boolean[8];
 
@@ -42,24 +48,42 @@ final class PauseMenu {
         this.rmlUi  = rmlUi;
         this.resume = resume;
 
-        rmlUi.setEventCallback((elementId, eventType, value) -> clicked(elementId));
-        settings = new SettingsMenu(engine, rmlUi, () -> inSettings = false);
+        rmlUi.setEventCallback(this::happened);
+        settings = new SettingsMenu(engine, rmlUi, () -> wanted = Page.FIRST);
         document = rmlUi.loadDocumentFromMemory(
-                UiTemplate.fill("res/ui/pause.rml", "<!-- world-buttons -->", worldButtons()));
-        if (document == 0) return;
-
-        rmlUi.addEventListener(document, RESUME_ID, "click");
-        rmlUi.addEventListener(document, SETTINGS_ID, "click");
-        rmlUi.addEventListener(document, QUIT_ID, "click");
-        for (WorldKeys.Entry entry : WorldKeys.WORLDS) {
-            rmlUi.addEventListener(document, WORLD_PREFIX + entry.id(), "click");
-        }
-        rmlUi.hideDocument(document);
+                UiTemplate.fill("res/ui/pause.rml", "<!-- world-buttons -->", worldButtons(false))
+                          .replace("<!-- in-a-gallery -->", inAGallery()));
+        listen(document, false, RESUME_ID, SETTINGS_ID, GALLERIES_ID, QUIT_ID);
+        galleries = rmlUi.loadDocumentFromMemory(
+                UiTemplate.fill("res/ui/galleries.rml", "<!-- world-buttons -->", worldButtons(true)));
+        listen(galleries, true, BACK_ID);
     }
 
-    private static String worldButtons() {
+    /** Hears the clicks on these buttons of a page and on those of its worlds, and hides it until it is wanted. */
+    private void listen(long page, boolean ofGalleries, String... buttons) {
+        if (page == 0) return;
+        for (String button : buttons) rmlUi.addEventListener(page, button, "click");
+        for (WorldKeys.Entry entry : WorldKeys.WORLDS) {
+            if (entry.gallery() == ofGalleries) rmlUi.addEventListener(page, WORLD_PREFIX + entry.id(), "click");
+        }
+        rmlUi.hideDocument(page);
+    }
+
+    /** Whether the world that is shown is a gallery, as the page asks it. */
+    private static String inAGallery() {
+        StringBuilder any = new StringBuilder();
+        for (WorldKeys.Entry entry : WorldKeys.WORLDS) {
+            if (!entry.gallery()) continue;
+            if (any.length() > 0) any.append(" || ");
+            any.append("worldId == '").append(entry.id()).append("'");
+        }
+        return any.toString();
+    }
+
+    private static String worldButtons(boolean ofGalleries) {
         StringBuilder rml = new StringBuilder();
         for (WorldKeys.Entry entry : WorldKeys.WORLDS) {
+            if (entry.gallery() != ofGalleries) continue;
             String id      = entry.id();
             String current = "worldId == '" + id + "'";
             rml.append("<div id=\"").append(WORLD_PREFIX).append(id)
@@ -74,14 +98,15 @@ final class PauseMenu {
 
     /** Always opens on the first page. */
     void show() {
-        inSettings    = false;
-        settingsShown = false;
+        wanted = Page.FIRST;
+        shown  = Page.FIRST;
         if (document != 0) rmlUi.showDocument(document);
         syncMouseButtons();
     }
 
     void hide() {
         settings.hide();
+        if (galleries != 0) rmlUi.hideDocument(galleries);
         if (document != 0) rmlUi.hideDocument(document);
         syncMouseButtons();
     }
@@ -103,17 +128,20 @@ final class PauseMenu {
             }
         }
         // Not in the click itself, which RmlUi is still working through.
-        if (inSettings != settingsShown) turnPage();
+        if (wanted != shown) turnPage();
     }
 
     private void turnPage() {
-        settingsShown = inSettings;
-        if (inSettings) {
-            if (document != 0) rmlUi.hideDocument(document);
-            settings.show();
-        } else {
-            settings.hide();
-            if (document != 0) rmlUi.showDocument(document);
+        switch (shown) {
+            case FIRST     -> { if (document != 0) rmlUi.hideDocument(document); }
+            case GALLERIES -> { if (galleries != 0) rmlUi.hideDocument(galleries); }
+            case SETTINGS  -> settings.hide();
+        }
+        shown = wanted;
+        switch (shown) {
+            case FIRST     -> { if (document != 0) rmlUi.showDocument(document); }
+            case GALLERIES -> { if (galleries != 0) rmlUi.showDocument(galleries); }
+            case SETTINGS  -> settings.show();
         }
     }
 
@@ -124,18 +152,27 @@ final class PauseMenu {
         }
     }
 
+    private void happened(String elementId, String eventType, String value) {
+        if (eventType.equals("change")) settings.slid(elementId, value);
+        else clicked(elementId);
+    }
+
     private void clicked(String elementId) {
         if (RESUME_ID.equals(elementId)) {
             resume.run();
         } else if (SETTINGS_ID.equals(elementId)) {
-            inSettings = true;
+            wanted = Page.SETTINGS;
+        } else if (GALLERIES_ID.equals(elementId)) {
+            wanted = Page.GALLERIES;
+        } else if (BACK_ID.equals(elementId)) {
+            wanted = Page.FIRST;
         } else if (QUIT_ID.equals(elementId)) {
             // The same as the window's close button: the render loop sees the flag after this frame.
             GLFW.glfwSetWindowShouldClose(engine.window.getWindowId(), true);
         } else if (elementId.startsWith(WORLD_PREFIX)) {
             WorldKeys.Entry entry = WorldKeys.entry(elementId.substring(WORLD_PREFIX.length()));
             if (entry == null) return;
-            scenes.request(entry.world().get());
+            WorldKeys.load(entry, scenes);
             resume.run();
         } else {
             settings.clicked(elementId);

@@ -33,7 +33,7 @@ public enum GroundType {
 
     private static final GroundType[] ALL = values();
 
-    static GroundType at(int ordinal) { return ALL[ordinal]; }
+    public static GroundType at(int ordinal) { return ALL[ordinal]; }
 
     /** How the two colours lie. The ordinal reaches the shader. */
     public enum Style { FLECKS, RIPPLES, PEBBLES }
@@ -116,6 +116,18 @@ public enum GroundType {
             case DENSE_JUNGLE -> new Litter(0x2F4D2C, .28);
             case SWAMP_FOREST -> new Litter(0x51562B, .70);
             default           -> null;
+        };
+    }
+
+    /**
+     * Its colour from high up, as {@code 0xRRGGBB}: of closed forests that of the crowns in the sun and the gaps between them taken together, to
+     * go with real trees beside it. Lighter than {@link Litter#canopy}, which goes with trees that are seen from their side.
+     */
+    public int fromAbove(double damp, double lush) {
+        return switch (this) {
+            case DENSE_JUNGLE -> 0x50672A;
+            case SWAMP_FOREST -> 0x4F602C;
+            default           -> mean(damp, lush);
         };
     }
 

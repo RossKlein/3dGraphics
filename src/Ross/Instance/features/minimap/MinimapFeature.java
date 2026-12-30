@@ -17,6 +17,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 /**
  * A map of the ground around the camera, north up, in the colours of {@link MapPainter}. It only shows regions that the
@@ -25,16 +26,20 @@ import java.util.Set;
 public final class MinimapFeature implements SceneFeature {
 
     private final Regions         regions;
-    private final MinimapRenderer renderer = new MinimapRenderer();
+    private final MinimapRenderer renderer;
 
     /** Those painted or being painted. Of the update thread. */
     private final Set<RegionCoord> asked = new HashSet<>();
 
     private boolean wasDown;
 
-    /** @param regions finished ones, from any thread; null for those that are not */
-    public MinimapFeature(Regions regions) {
-        this.regions = regions;
+    /**
+     * @param regions finished ones, from any thread; null for those that are not
+     * @param hidden  whether the map is not to be seen now, from any thread
+     */
+    public MinimapFeature(Regions regions, BooleanSupplier hidden) {
+        this.regions  = regions;
+        this.renderer = new MinimapRenderer(hidden);
     }
 
     @Override public RenderFeature renderer() { return renderer; }

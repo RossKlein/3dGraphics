@@ -1,0 +1,19 @@
+<rml>
+<head>
+    <title>Galleries</title>
+    <link type="text/rcss" href="/res/ui/style.rcss"/>
+    <link type="text/rcss" href="/res/ui/menu.rcss"/>
+    <style>
+        #galleries-back {
+            margin-top: 16dp;
+        }
+    </style>
+</head>
+<body data-model="hud">
+    <div id="overlay">
+        <h1>Galleries</h1>
+        <!-- world-buttons -->
+        <div id="galleries-back" class="button">Back</div>
+    </div>
+</body>
+</rml>

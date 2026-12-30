@@ -187,7 +187,7 @@ void main() {
                                         (vRelPos.xz - uRings[under.ring].xy) / uRings[under.ring].z + float(NV / 2),
                                         vRelPos.y + uCameraPos.y, dpdx.xz, dpdy.xz);
             lushHere   = ground.lush;
-            awayHere   = length(vRelPos.xz);
+            awayHere   = length(vRelPos.xz - uMiddle.xy);
             // Bare rock has no soil to leave on a ledge.
             amount *= 1.0 - smoothstep(0.5, 0.9, ground.colour.a);
         }

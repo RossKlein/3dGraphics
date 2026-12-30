@@ -15,8 +15,10 @@ import Ross.Modules.world.terrain.surface.Surface;
 import Ross.Modules.world.terrain.tile.TerrainTile;
 import Ross.Modules.world.terrain.tile.TileKey;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -27,22 +29,26 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /**
- * Keeps the ground around the camera in a {@link TerrainStore}: decides which regions, tiles and squares of what is
- * strewn over the ground are needed, creates the background jobs that make the missing ones, cancels those no longer
- * wanted, and forgets old ground. Used by one thread at a time; its jobs run on workers.
+ * Keeps the ground around some {@link Anchor}s in a {@link TerrainStore}: decides which regions, tiles and squares of what is
+ * strewn over the ground they need, creates the background jobs that make the missing ones, cancels those no longer
+ * wanted, and forgets old ground. It does not know what the anchors are for. Used by one thread at a time; its jobs run on workers.
+ *
+ * <p>The first anchor is the most urgent, as that of the player is. Its jobs are all given out at once, in the order they are needed. As jobs
+ * of the same priority run in the order they came, the other anchors get only a few at a time, or the first would wait for them.
  *
  * <p>A job that fails is made again after each of the {@link #RETRY_AFTER}, and then no more. The ground follows from the
  * seed, so that helps only if something passing was to blame, such as a lack of memory.
  */
 public final class TerrainStreamer {
 
-    /** Side of the squares, in metres, between which the camera has to move before the wanted ground is worked out. */
+    /** Side of the squares, in metres, between which an anchor has to move before the ground it wants is worked out anew. */
     private static final double SQUARE = RegionCoord.CELL_SIZE;
 
-    /** Steps wanted beyond a ring on each side. More than a ring can move while the camera stays in one square. */
+    /** Steps wanted beyond a ring on each side. More than a ring can move while its anchor stays in one square. */
     private static final int LEAD = 32;
 
     /** How many tiles outside the wanted rectangle a job survives, and a finished tile. Stops churn at its edge. */
@@ -63,6 +69,96 @@ public final class TerrainStreamer {
     /** Nanoseconds after a first failure, and after a second, until the same is tried again. */
     private static final long[] RETRY_AFTER = { 1_000_000_000L, 5_000_000_000L };
 
+    /** Jobs that may be under way at once for each anchor but the first. */
+    private static final int AT_ONCE = 48;
+
+    /** Nanoseconds from one look at whether all of an anchor's ground is there to the next. */
+    private static final long LOOK_AGAIN_AFTER = 1_000_000_000L;
+
+    /** The ground that one anchor wants, from the square on that it was in when this was made. */
+    private final class Place {
+        final Anchor           anchor;
+        final double           x, z;
+        final Window[]         windows = new Window[World.LOD_COUNT];
+        /** Nearest first in each layer. */
+        final List<SquareKey>  squares = new ArrayList<>();
+        final Set<RegionCoord> regions = new HashSet<>();
+        /** What no job was looked for yet, each a {@link TileKey} or a {@link SquareKey}, and the jobs that are under way. */
+        final Deque<Object>    missing = new ArrayDeque<>();
+        final List<Job>        making  = new ArrayList<>();
+        final int all;
+        /** Whether all of it is there, which it then stays, and when to look again if not. */
+        boolean whole;
+        long    lookAt = clock.getAsLong();
+
+        /** @param horizon metres beyond which no squares are wanted */
+        Place(Anchor anchor, double horizon) {
+            this.anchor = anchor;
+            this.x      = anchor.x();
+            this.z      = anchor.z();
+            int tiles = 0;
+            for (int level = 0; level < World.LOD_COUNT; level++) {
+                Window w = windows[level] = Window.around(level, x, z);
+                regions.addAll(touching(new TileKey(level, w.minX, w.minZ), new TileKey(level, w.maxX, w.maxZ)));
+                tiles += (w.maxX - w.minX + 1) * (w.maxZ - w.minZ + 1);
+            }
+            for (Scatter scatter : pipeline.scatters) {
+                for (Layer layer : scatter.layers()) {
+                    List<SquareKey> keys = squares(layer, x, z, Math.min(layer.reach() + SQUARE_LEAD, horizon));
+                    for (SquareKey key : keys) regions.addAll(touching(key, scatter.margin()));
+                    squares.addAll(keys);
+                }
+            }
+            all = tiles + squares.size();
+        }
+
+        boolean isAround(Anchor at) {
+            return Math.floor(x / SQUARE) == Math.floor(at.x() / SQUARE) && Math.floor(z / SQUARE) == Math.floor(at.z() / SQUARE);
+        }
+
+        boolean wants(TileKey key, int slack) { return windows[key.level()].contains(key, slack); }
+
+        boolean wants(SquareKey key, double slack) { return distance(key, x, z) <= key.layer().reach() + SQUARE_LEAD + slack; }
+
+        /** @param key of a region, a tile or a square */
+        boolean needs(Object key) {
+            if (key instanceof TileKey tile)     return wants(tile, 0);
+            if (key instanceof SquareKey square) return wants(square, 0);
+            return key instanceof RegionCoord region && regions.contains(region);
+        }
+
+        /** Lists what is not there: coarse tiles first, as they cover the most, and what stands on them last. */
+        void look() {
+            missing.clear();
+            for (int level = World.LOD_COUNT - 1; level >= 0; level--) {
+                Window        w    = windows[level];
+                List<TileKey> keys = new ArrayList<>();
+                for (int tz = w.minZ; tz <= w.maxZ; tz++) {
+                    for (int tx = w.minX; tx <= w.maxX; tx++) {
+                        TileKey key = new TileKey(level, tx, tz);
+                        if (store.tile(key) == null) keys.add(key);
+                    }
+                }
+                keys.sort(Comparator.comparingDouble(key -> {
+                    double width = TileKey.SAMPLES * (double) key.spacing();
+                    double dx    = (key.x() + 0.5) * width - x;
+                    double dz    = (key.z() + 0.5) * width - z;
+                    return dx * dx + dz * dz;
+                }));
+                missing.addAll(keys);
+            }
+            for (SquareKey key : squares) if (store.square(key) == null) missing.add(key);
+        }
+
+        /** Once nothing is left to do for it, looks whether that has made all of it: some may have failed or been cancelled. */
+        void settle(long now) {
+            making.removeIf(job -> job.getStatus().isFinished());
+            if (whole || !missing.isEmpty() || !making.isEmpty() || now - lookAt < 0) return;
+            look();
+            whole  = missing.isEmpty();
+            lookAt = now + LOOK_AGAIN_AFTER;
+        }
+    }
     /** How often something has failed. */
     private static final class Failure {
         Job  job;       // the last that did
@@ -101,7 +197,8 @@ public final class TerrainStreamer {
     /** By the key of the region, tile or square, until it is made after all. */
     private final Map<Object, Failure> failures = new HashMap<>();
 
-    private double squareX = Double.NaN, squareZ = Double.NaN;
+    /** One for each anchor, in their order. */
+    private final List<Place> places = new ArrayList<>();
 
     public TerrainStreamer(TerrainPipeline pipeline, TerrainStore store) {
         this(pipeline, store, System::nanoTime);
@@ -116,88 +213,149 @@ public final class TerrainStreamer {
     /**
      * Call every tick.
      *
-     * @param x camera position in metres
-     * @param z camera position in metres
+     * @param anchors all there are now, the most urgent first. Ground that none of them wants is forgotten
      * @return new jobs to submit, in this order; all are {@link Job#background}
      */
-    public List<Job> update(double x, double z) {
-        return update(x, z, Double.MAX_VALUE);
+    public List<Job> update(List<Anchor> anchors) {
+        long    now     = clock.getAsLong();
+        boolean again   = anyToAskAgain(now);
+        boolean changed = follow(anchors);
+        if (again || changed) {
+            dropFinished(now);
+            forget();
+        }
+        if (again) for (Place place : places) if (!place.whole) place.look();
+        for (Place place : places) place.settle(now);
+        return newJobs(now);
     }
 
     /**
      * Like {@link #update}, but with only the nearer squares, for the jobs a world waits for before it is shown. The next
      * update asks for the rest.
      */
-    public List<Job> start(double x, double z) {
-        List<Job> jobs = update(x, z, SQUARES_AT_START);
-        squareX = Double.NaN;
+    public List<Job> start(Anchor anchor) {
+        long  now   = clock.getAsLong();
+        Place place = new Place(anchor, SQUARES_AT_START);
+        place.look();
+        places.clear();
+        places.add(place);
+        List<Job> jobs = newJobs(now);
+        places.clear();
         return jobs;
     }
 
-    private List<Job> update(double x, double z, double horizon) {
-        double sx = Math.floor(x / SQUARE);
-        double sz = Math.floor(z / SQUARE);
-        long   now = clock.getAsLong();
-        if (sx == squareX && sz == squareZ && !anyToAskAgain(now)) return List.of();
-        squareX = sx;
-        squareZ = sz;
+    /** How much of the ground around an anchor is there, 0 to 1. */
+    public float made(Anchor anchor) {
+        Place place = placeOf(anchor);
+        if (place == null) return 0;
+        return place.whole ? 1 : Math.min(.99f, 1 - (place.missing.size() + place.making.size()) / (float) place.all);
+    }
 
-        dropFinished(regionJobs, now);
-        dropFinished(tileJobs, now);
-        dropFinished(squareJobs, now);
+    /** Whether some of that was given up, so that it will never all be there. */
+    public boolean failed(Anchor anchor) {
+        Place place = placeOf(anchor);
+        return place != null && failures.entrySet().stream()
+                .anyMatch(failure -> failure.getValue().count > RETRY_AFTER.length && place.needs(failure.getKey()));
+    }
 
-        Window[]         windows = new Window[World.LOD_COUNT];
-        Set<RegionCoord> needed  = new HashSet<>();
-        for (int level = 0; level < World.LOD_COUNT; level++) {
-            Window w = windows[level] = Window.around(level, x, z);
-            needed.addAll(touching(new TileKey(level, w.minX, w.minZ), new TileKey(level, w.maxX, w.maxZ)));
+    /** The last, if there are several: the first of them may move on. */
+    private Place placeOf(Anchor anchor) {
+        for (int i = places.size() - 1; i >= 0; i--) if (places.get(i).anchor.equals(anchor)) return places.get(i);
+        return null;
+    }
+
+    /** Works out anew what the anchors want that have moved. Returns whether any has, or whether there are more or fewer. */
+    private boolean follow(List<Anchor> anchors) {
+        boolean changed = places.size() != anchors.size();
+        while (places.size() > anchors.size()) places.remove(places.size() - 1);
+        for (int i = 0; i < anchors.size(); i++) {
+            if (i < places.size() && places.get(i).isAround(anchors.get(i))) continue;
+            Place place = new Place(anchors.get(i), Double.MAX_VALUE);
+            place.look();
+            if (i < places.size()) places.set(i, place); else places.add(place);
+            changed = true;
         }
+        return changed;
+    }
 
-        List<Job> regions = new ArrayList<>();
-        List<Job> tiles   = new ArrayList<>();
-        for (int level = World.LOD_COUNT - 1; level >= 0; level--) {
-            for (TileKey key : missing(windows[level], x, z)) {
-                Job job = tileJob(key, regions);
-                if (job != null) {
-                    tileJobs.put(key, job);
-                    tiles.add(job);
-                }
-            }
-        }
-
-        for (Scatter scatter : pipeline.scatters) {
-            for (Layer layer : scatter.layers()) {
-                for (SquareKey key : squares(layer, x, z, Math.min(layer.reach() + SQUARE_LEAD, horizon))) {
-                    List<RegionCoord> coords = touching(key, scatter.margin());
-                    needed.addAll(coords);
-                    if (store.square(key) != null || squareJobs.containsKey(key)) continue;
-                    Job job = squareJob(scatter, key, coords, regions);
-                    if (job != null) {
-                        squareJobs.put(key, job);
-                        tiles.add(job);
-                    }
-                }
-            }
-        }
-
+    /** Cancels jobs and drops ground that no anchor wants any more. */
+    private void forget() {
+        Set<RegionCoord> needed = new HashSet<>();
+        for (Place place : places) needed.addAll(place.regions);
         // Cancelling comes before forgetting: the jobs for tiles and squares rely on that order.
-        cancel(tileJobs, key -> !windows[key.level()].contains(key, JOB_SLACK));
-        cancel(squareJobs, key -> distance(key, x, z) > key.layer().reach() + SQUARE_LEAD + SQUARE_JOB_SLACK);
+        cancel(tileJobs, key -> !wanted(key, JOB_SLACK));
+        cancel(squareJobs, key -> !wanted(key, SQUARE_JOB_SLACK));
         cancel(regionJobs, coord -> !needed.contains(coord));
-        store.tiles.keySet().removeIf(key -> !windows[key.level()].contains(key, TILE_SLACK));
-        store.squares.keySet().removeIf(key -> distance(key, x, z) > key.layer().reach() + SQUARE_LEAD + SQUARE_SLACK);
+        store.tiles.keySet().removeIf(key -> !wanted(key, TILE_SLACK));
+        store.squares.keySet().removeIf(key -> !wanted(key, SQUARE_SLACK));
         store.regions.keySet().removeIf(coord -> needed.stream().noneMatch(
                 n -> Math.abs(n.x() - coord.x()) <= 1 && Math.abs(n.z() - coord.z()) <= 1));
+    }
 
-        regions.addAll(tiles);
+    private boolean wanted(TileKey key, int slack) {
+        for (Place place : places) if (place.wants(key, slack)) return true;
+        return false;
+    }
+
+    private boolean wanted(SquareKey key, double slack) {
+        for (Place place : places) if (place.wants(key, slack)) return true;
+        return false;
+    }
+
+    /** Jobs for what is missing, as many as each place may have: first those for new regions, as the others wait for them. */
+    private List<Job> newJobs(long now) {
+        if (places.stream().allMatch(place -> place.missing.isEmpty())) return List.of();
+        dropFinished(now);
+        List<Job> regions = new ArrayList<>(), made = new ArrayList<>();
+        for (int i = 0; i < places.size(); i++) {
+            Place place = places.get(i);
+            int   most  = i == 0 ? Integer.MAX_VALUE : AT_ONCE;
+            while (place.making.size() < most && !place.missing.isEmpty()) {
+                Object key = place.missing.poll();
+                Job    job = key instanceof TileKey tile ? jobFor(tile, regions, made) : jobFor((SquareKey) key, regions, made);
+                if (job != null) place.making.add(job);
+            }
+        }
+        regions.addAll(made);
         return regions;
     }
 
+    /** The job that makes it, which goes into {@code made} if it is new. Null if it is there by now, or cannot be made. */
+    private Job jobFor(TileKey key, List<Job> regions, List<Job> made) {
+        if (store.tile(key) != null) return null;
+        return tracked(tileJobs, key, made, () -> tileJob(key, regions));
+    }
+
+    private Job jobFor(SquareKey key, List<Job> regions, List<Job> made) {
+        if (store.square(key) != null) return null;
+        return tracked(squareJobs, key, made, () -> {
+            for (Scatter scatter : pipeline.scatters) {
+                if (scatter.layers().contains(key.layer())) return squareJob(scatter, key, touching(key, scatter.margin()), regions);
+            }
+            throw new IllegalStateException("Nobody strews " + key);
+        });
+    }
+
+    private static <K> Job tracked(Map<K, Job> jobs, K key, List<Job> made, Supplier<Job> make) {
+        Job job = jobs.get(key);
+        if (job != null) return job;
+        job = make.get();
+        if (job == null) return null;
+        jobs.put(key, job);
+        made.add(job);
+        return job;
+    }
     /** Whether a tracked job was cancelled from outside, or failed a while ago, so that its ground may be missing. */
     private boolean anyToAskAgain(long now) {
         return Stream.of(regionJobs, tileJobs, squareJobs).flatMap(jobs -> jobs.entrySet().stream())
                 .anyMatch(entry -> entry.getValue().getStatus() == Job.Status.CANCELLED
                         || isRetryDue(entry.getKey(), entry.getValue(), now));
+    }
+
+    private void dropFinished(long now) {
+        dropFinished(regionJobs, now);
+        dropFinished(tileJobs, now);
+        dropFinished(squareJobs, now);
     }
 
     /** Failed jobs stay until it is time to try again, so that they are not made again before. */
@@ -209,7 +367,6 @@ public final class TerrainStreamer {
                     || isRetryDue(entry.getKey(), entry.getValue(), now);
         });
     }
-
     /** Whether the job has failed and it is time for another. Counts the failure when it first sees it. */
     private boolean isRetryDue(Object key, Job job, long now) {
         if (job.getStatus() != Job.Status.FAILED) return false;
@@ -224,24 +381,6 @@ public final class TerrainStreamer {
             }
         }
         return failure.count <= RETRY_AFTER.length && now - failure.retryAt >= 0;
-    }
-
-    /** The window's tiles that are neither stored nor being made, nearest the camera first. */
-    private List<TileKey> missing(Window w, double x, double z) {
-        List<TileKey> keys = new ArrayList<>();
-        for (int tz = w.minZ; tz <= w.maxZ; tz++) {
-            for (int tx = w.minX; tx <= w.maxX; tx++) {
-                TileKey key = new TileKey(w.level, tx, tz);
-                if (store.tile(key) == null && !tileJobs.containsKey(key)) keys.add(key);
-            }
-        }
-        keys.sort(Comparator.comparingDouble(key -> {
-            double width = TileKey.SAMPLES * (double) key.spacing();
-            double dx    = (key.x() + 0.5) * width - x;
-            double dz    = (key.z() + 0.5) * width - z;
-            return dx * dx + dz * dz;
-        }));
-        return keys;
     }
 
     /** The squares of one layer that have any point within {@code radius} metres, nearest first. */

@@ -1,9 +1,11 @@
 #version 460 core
+#include "common/frame.glsl"
 #include "common/curve.glsl"
 #include "common/agx.glsl"
 #include "exposure/tuning.glsl"
 #include "exposure/grade.glsl"
 #include "exposure/opened.glsl"
+#include "exposure/round.glsl"
 
 // The finished picture of the world as the eye sees it that is used to its light, and then made fit for a screen by AgX,
 // as it holds light much brighter than white.  Without AgX what is brighter is cut off, and the rest is left as it is with
@@ -38,8 +40,17 @@ vec3 pressed(vec3 light) {
 void main() {
     // The picture has fewer pixels than the screen if the settings menu says so.
     bool  larger = dFdx(uv.x) * float(textureSize(uPicture, 0).x) < 0.999;
-    vec3  colour = larger ? alongCurve(uPicture, uv) : max(textureLod(uPicture, uv, 0.0).rgb, 0.0);
-    if (uBlooms) colour = pow(pow(colour, vec3(2.2)) + vBloom * textureLod(uBloom, uv, 0.0).rgb, vec3(1.0 / 2.2));
+    vec2  at     = uv;
+    vec3  colour;
+    if (uOver > 0.0) {
+        at = placeInPicture(uv);
+        vec2  size = vec2(textureSize(uPicture, 0)), right = dFdx(at), up = dFdy(at);
+        float wide = length(right * size), high = length(up * size), most = max(wide, high);
+        colour = most > 1.3 ? meanAlong(uPicture, at, wide > high ? right : up, most) : alongCurve(uPicture, at);
+    } else {
+        colour = larger ? alongCurve(uPicture, uv) : max(textureLod(uPicture, uv, 0.0).rgb, 0.0);
+    }
+    if (uBlooms) colour = pow(pow(colour, vec3(2.2)) + vBloom * textureLod(uBloom, at, 0.0).rgb, vec3(1.0 / 2.2));
     if (!uToneMapped) colour = min(colour, 1.0);
     colour = opened(colour, vTimes, vContrast, vPivot);
 

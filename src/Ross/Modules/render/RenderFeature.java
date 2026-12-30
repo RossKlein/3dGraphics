@@ -45,6 +45,9 @@ public interface RenderFeature {
     /** The patches of water near the camera where this feature mirrors what stands around. Good after {@link #prepare}. */
     default List<Mirror> mirrors() { return List.of(); }
 
+    /** How many times larger than it is this feature draws the sky, from the middle of the picture on, so that the smoothing finds it again. */
+    default float skyZoom() { return 1; }
+
     /** Where this feature keeps the sun from everything, or null if it does not. Good after {@link #prepare}. */
     default SunShade shade() { return null; }
 

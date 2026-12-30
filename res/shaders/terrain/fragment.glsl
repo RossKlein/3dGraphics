@@ -39,7 +39,7 @@ void main() {
     vec3 facet = normalize(cross(dFdx(vRelPos), dFdy(vRelPos)));
     float footprint = max(length(dFdx(vRelPos.xz)), length(dFdy(vRelPos.xz)));
     lushHere = vLush;
-    awayHere = length(vRelPos.xz);
+    awayHere = length(vRelPos.xz - uMiddle.xy);
     SoilPlace place = soilPlace(vRing, vCell, vHeight, dFdx(vRelPos.xz), dFdy(vRelPos.xz));
     Soil  soil  = soilAt(place, n, vDamp, footprint);
     float grass = grassOver(soil, place, n, vRelPos, footprint);

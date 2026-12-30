@@ -84,6 +84,7 @@ public class JobModule {
         renderer.setGlossyLeaves(chosen.glossyLeaves());
         renderer.setBloom(chosen.bloom());
 
+        scenes.setPictureHeight(() -> Math.round(window.getH() * settings.now().pictureScale()));
         // Returns once the world can be drawn, so the first frame has something to show.
         scenes.start(aspect());
 
@@ -141,6 +142,9 @@ public class JobModule {
         scenes.update(inputHandler.take(), deltaTime, aspect());
     }
 
+    /** Most frames to draw in a second just now, or 0 for no limit. GL thread. */
+    double maxFps() { return scenes.wakesCard() ? 0 : settings.now().maxFps(); }
+
     public void renderJobs(double deltaTime) {
         GpuTimer timer = renderer.timer();
         try (Profiler.Scope frame = timer.frame()) {
@@ -151,9 +155,17 @@ public class JobModule {
 
             // Before drawn() is read, so that a world freed here cannot be the one drawn.
             scenes.freeRetired();
+            SceneManager.Rehearsal next = scenes.rehearsal();
+            if (next != null) {
+                try (Profiler.Scope s = timer.scope("rehearsal")) {
+                    renderer.rehearse(next.view(), next.scene().renderers());
+                }
+                next.done();
+            }
             SceneManager.Drawn drawn = scenes.drawn();
             // The mouse is read after drawn(), so it is never behind the tick.
-            renderer.draw(drawn.view(inputHandler.mouse()), drawn.scene().renderers(), drawn.scene().postPasses(), deltaTime);
+            renderer.draw(drawn.view(inputHandler.mouse()), drawn.scene().renderers(), drawn.scene().postPasses(),
+                          drawn.scene().leadsOn(), deltaTime);
         }
     }
 

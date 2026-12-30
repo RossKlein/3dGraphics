@@ -4,7 +4,26 @@
 
 You are a bird. The world is vast, procedurally generated, and beautiful. You fly. The goal is to capture the feeling of Subnautica but in the sky — a sense of scale, atmosphere, and discovery. The world rewards exploration: different biomes, weather, time of day, things to find.
 
-This is not a survival game at this stage. The first milestone is a world that feels alive and looks stunning to fly through.
+The first milestone was a world that feels alive and looks stunning to fly through. What is played in it follows here.
+
+---
+
+## The Game: One Life
+
+Decided on 2026-12-29.
+
+- **A bird's whole life, split into chapters.** Each chapter is a stage of that life with a game of its own.
+- **A narrator,** in the manner of The Stanley Parable: comic storytelling about your life, with sarcastic comparisons between the human condition and that of birds.
+- **An enormous sense of scale.** The world has it sideways already. Upwards it is still missing: a later round on biomes and trees is to make the jungle more massive.
+- **The opening:** from space past the sun, several planets and the moon, into the Earth and on into a nest, black, the inside of an egg, the shell cracks, very bright daylight, you are born. See [intro.md](intro.md).
+- **Chapter 1, the nest:** survive in it, push your siblings out, and do not be the weakling.
+
+Not decided:
+
+- Which bird. It sets how the nest, the egg and the chicks look, and what is hunted later.
+- The other chapters. Suggested: first flight, learning to hunt, leaving home, a mate and a nest, being the parent, old age. The last could end with the opening played backwards, from a nest out into space.
+- How the narrator is done. Suggested: lines that answer what the player does (waits, fails again, refuses), and not only a voice over what happens, because that is what makes The Stanley Parable funny. A line
+  must not come twice when a chapter is tried again.
 
 ---
 

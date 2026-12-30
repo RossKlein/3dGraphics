@@ -24,6 +24,7 @@ layout(location = 2) uniform vec2 uZoomBefore;     // of the projection: its sca
 layout(location = 3) uniform vec3 uMoved;          // metres that the camera has moved since
 layout(location = 4) uniform bool uAnyBefore;
 layout(location = 5) uniform float uSeconds;       // since the picture before
+layout(location = 6) uniform vec2 uSkyZoom;        // how many times larger than it is the sky is drawn, now and before
 
 // These two go from the first number near by to the second far away.
 const vec2  NEW      = vec2(0.15, 0.08);    // share of the new frame: less is steadier, but shows its trails longer
@@ -85,20 +86,21 @@ void main() {
     fragColor  = vec4(max(join(now), 0.0), reach.x);
     if (!uAnyBefore) return;
 
+    float speed  = speedOfAlpha(max(texelFetch(uScene, pixel, 0).a, texelFetch(uScene, nearestAt, 0).a));
     // By the nearest thing around, so that its edge moves along with it.
     vec2 ndc     = (vec2(nearestAt) + 0.5 - uShift) / size * 2.0 - 1.0;
-    vec3 ray     = transpose(mat3(uView)) * vec3(ndc.x / uProjection[0][0], ndc.y / uProjection[1][1], -1.0);
+    vec2 zoom    = nearest >= 1.0 ? uSkyZoom : vec2(1.0);
+    vec3 ray     = transpose(mat3(uView)) * vec3(ndc.x / (uProjection[0][0] * zoom.x), ndc.y / (uProjection[1][1] * zoom.x), -1.0);
     // All is divided by the distance, that of the sky being endless.
     vec3 then    = mat3(uViewBefore) * (ray + uMoved * ((1.0 - nearest) * -2.0 / uProjection[3][2]));
     if (then.z >= -1e-4) return;
-    vec2 at      = uv + 0.5 * (then.xy * uZoomBefore / -then.z - ndc);
+    vec2 at      = uv + 0.5 * (then.xy * uZoomBefore * zoom.y / -then.z - ndc);
     if (any(lessThan(at, vec2(0.0))) || any(greaterThan(at, vec2(1.0)))) return;
 
     // Any move at all counts here, or what is uncovered behind something near would remember it.
     mat3  turned = mat3(uView) - mat3(uViewBefore);
     float stands = 1.0 - min(1000.0 * (length(uMoved) + length(turned[0]) + length(turned[1]) + length(turned[2])), 1.0);
     // Pixels that it has moved by itself, and how much of the new frame that asks for.
-    float speed  = speedOfAlpha(max(texelFetch(uScene, pixel, 0).a, texelFetch(uScene, nearestAt, 0).a));
     float most   = mix(NEW.x, NEW.y, far), own = min(speed * uSeconds / covers, most);
     stands      *= 1.0 - own / most;
     reach        = max(reach, stands * KEPT * textureLod(uBefore, at, 0.0).a * vec3(1.0, TINTS, TINTS));

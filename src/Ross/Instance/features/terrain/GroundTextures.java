@@ -3,6 +3,7 @@ package Ross.Instance.features.terrain;
 import Ross.Instance.features.grass.GrassViews;
 import Ross.Modules.grass.Grass;
 import Ross.Modules.grass.GrassPictures;
+import Ross.Modules.math.Vec3f;
 import Ross.Modules.render.TexturePool;
 import Ross.Modules.soil.Soil;
 import Ross.Modules.soil.SoilRecipe;
@@ -12,6 +13,7 @@ import Ross.Modules.stone.StoneRecipe;
 import Ross.Modules.texture.Texture;
 import Ross.Modules.world.World;
 import Ross.Modules.world.terrain.surface.GroundType;
+import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
@@ -69,6 +71,16 @@ final class GroundTextures {
 
     /** A {@code vec4} and an {@code ivec4} for each ring, the first all together before the second. */
     private static final int RING_BYTES = 16;
+    /** Behind them, where the place is that the rings lie around. */
+    private static final int MIDDLE_AT = 2 * World.LOD_COUNT * RING_BYTES;
+    /** And then where the map of the far land is. */
+    private static final int FAR_AT = MIDDLE_AT + 16;
+    /** Fixed by a layout qualifier in the GLSL. */
+    private static final int FAR_UNIT = 25;
+
+    // Of the map of the far land: its heights, or 0 if there is none, its corner in the world and metres along its side.
+    private int    farTex;
+    private double farX, farZ, farSide;
 
     private int        heightTex;
     private int        colourTex;
@@ -99,7 +111,7 @@ final class GroundTextures {
         stoneBuffer = glGenBuffers();
         for (int i = 0; i < stoneTable.length; i++) stoneTable[i] = i % 4 == 3 ? 0 : -1;
         writeStones();
-        rings      = MemoryUtil.memCalloc(2 * World.LOD_COUNT * RING_BYTES);
+        rings      = MemoryUtil.memCalloc(FAR_AT + 16);
         ringBuffer = glGenBuffers();
         glBindBuffer(GL_UNIFORM_BUFFER, ringBuffer);
         glBufferData(GL_UNIFORM_BUFFER, rings, GL_DYNAMIC_DRAW);
@@ -254,8 +266,21 @@ final class GroundTextures {
     /** Metres to the land that waves run towards, negative before it, how much open water they come over, and how much rougher high land makes the sea. */
     int swellTex() { return swellTex; }
 
-    /** Says where the rings are now, seen from the camera. */
-    void place(TerrainRing[] placed, float camX, float camZ) {
+    /**
+     * Says where the rings are now, seen from the camera.
+     *
+     * @param centre that they lie around, in the world
+     * @param shaded how much the shadows of all trees count, 0 to 1
+     */
+    void place(TerrainRing[] placed, float camX, float camZ, Vec3f centre, float shaded) {
+        rings.putFloat(MIDDLE_AT, centre.x() - camX);
+        rings.putFloat(MIDDLE_AT + 4, centre.z() - camZ);
+        if (farTex != 0) {
+            rings.putFloat(FAR_AT, (float) (farX - camX));
+            rings.putFloat(FAR_AT + 4, (float) (farZ - camZ));
+            rings.putFloat(FAR_AT + 8, (float) (1 / farSide));
+            rings.putFloat(FAR_AT + 12, shaded);
+        }
         for (int lod = 0; lod < placed.length; lod++) {
             TerrainRing ring = placed[lod];
             int at = lod * RING_BYTES;
@@ -269,6 +294,34 @@ final class GroundTextures {
         glBindBuffer(GL_UNIFORM_BUFFER, ringBuffer);
         glBufferSubData(GL_UNIFORM_BUFFER, 0, rings);
         glBindBuffer(GL_UNIFORM_BUFFER, 0);
+    }
+
+    /**
+     * Has the ground go on beyond its rings.
+     *
+     * @param heights the texture of {@code common/farland.glsl}, which stays the caller's
+     * @param x       of its corner in the world, as is {@code z}
+     * @param side    metres along it
+     */
+    void goOn(int heights, double x, double z, double side) {
+        farTex  = heights;
+        farX    = x;
+        farZ    = z;
+        farSide = side;
+    }
+
+    /** From now on it takes the colours of forests from high up where its trees end, as the land beyond has them. */
+    void seenFromAbove() {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            ByteBuffer colour = stack.malloc(16);
+            for (GroundType type : GroundType.values()) {
+                if (type.litter() == null) continue;
+                putColour(colour, 0, type.fromAbove(0, 0), (float) type.litter().rotted());
+                glBindBuffer(GL_UNIFORM_BUFFER, kindBuffer);
+                glBufferSubData(GL_UNIFORM_BUFFER, LITTER_AT + type.ordinal() * 16, colour);
+            }
+            glBindBuffer(GL_UNIFORM_BUFFER, 0);
+        }
     }
 
     /** Notes that a rectangle of a ring has new kinds of ground, in its steps with exclusive ends. */
@@ -287,6 +340,7 @@ final class GroundTextures {
         glBindTextureUnit(WATER_UNIT, waterTex);
         glBindTextureUnit(SWELL_UNIT, swellTex);
         glBindTextureUnit(SHARES_UNIT, shares.texture());
+        glBindTextureUnit(FAR_UNIT, farTex);
         glBindBufferBase(GL_UNIFORM_BUFFER, RINGS_BLOCK, ringBuffer);
         glBindBufferBase(GL_UNIFORM_BUFFER, KINDS_BLOCK, kindBuffer);
         glBindBufferBase(GL_UNIFORM_BUFFER, STONES_BLOCK, stoneBuffer);
@@ -306,6 +360,7 @@ final class GroundTextures {
         glBindTextureUnit(WATER_UNIT, 0);
         glBindTextureUnit(SWELL_UNIT, 0);
         glBindTextureUnit(SHARES_UNIT, 0);
+        glBindTextureUnit(FAR_UNIT, 0);
     }
 
     /** Leaves unit 0 active. */

@@ -9,10 +9,11 @@ import java.util.Locale;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.ToDoubleFunction;
+import java.util.stream.Stream;
 
 /**
  * The document {@code res/ui/settings.rml}, a page of the {@link PauseMenu}: one row for each setting, which takes
- * effect and is saved as soon as it is clicked. Every method runs on the GL thread.
+ * effect and is saved as soon as it is clicked or slid. Every method runs on the GL thread.
  */
 final class SettingsMenu {
 
@@ -23,6 +24,9 @@ final class SettingsMenu {
     private static final String LESS     = "less-";
     private static final String MORE     = "more-";
     private static final String FLIP     = "flip-";
+    private static final String SLIDE    = "slide-";
+    /** Behind the name of a row's text in the data model: where its slider stands. */
+    private static final String AT       = "At";
 
     private static final UserSettings DEFAULT = UserSettings.DEFAULT;
 
@@ -30,23 +34,35 @@ final class SettingsMenu {
      * One row.
      *
      * @param id      of the row's elements, and the name of its text in the data model
-     * @param flips   true if the row has one button that goes back and forth, false if it has - and +
+     * @param flips   true if the row has one button that goes back and forth, false if it has - and + or a slider
+     * @param slide   its slider, or null if it has buttons
      * @param shown   what the row says
-     * @param stepped the settings after a click: 1 for + or the only button, -1 for -
+     * @param stepped the settings after a click: 1 for + or the only button, -1 for -. Null for a slider
      * @param reset   the settings with this one as it is by default
      */
-    private record Row(String id, String label, boolean flips, Function<UserSettings, String> shown,
+    private record Row(String id, String label, boolean flips, Slide slide, Function<UserSettings, String> shown,
                        BiFunction<UserSettings, Integer, UserSettings> stepped,
                        Function<UserSettings, UserSettings> reset) { }
 
+    /** A slider: its two ends, how far one step goes, and the setting it moves. */
+    private record Slide(double least, double most, double step, ToDoubleFunction<UserSettings> value,
+                         BiFunction<UserSettings, Double, UserSettings> with) {
+
+        /** Where it stands, which is one of its ends for a setting further out that was typed into the file. */
+        double at(UserSettings s) { return Math.max(least, Math.min(most, value.applyAsDouble(s))); }
+    }
+
     private static final List<Row> ROWS = List.of(
-            // In percent, because degrees per pixel say nothing to anyone.
-            number("sensitivity", "Mouse sensitivity",
-                    new double[] {10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100, 110, 120, 135, 150, 175, 200,
-                            250, 300, 400, 500},
+            // Times the default, because degrees per pixel say nothing to anyone. The sliders go by whole percent of it.
+            slider("sensitivity", "Mouse sensitivity", 5, 300, 5,
                     s -> 100.0 * s.mouseSensitivity() / DEFAULT.mouseSensitivity(),
                     (s, percent) -> s.withMouseSensitivity((float) (DEFAULT.mouseSensitivity() * percent / 100)),
-                    percent -> String.format(Locale.ROOT, "%.0f%%", percent)),
+                    SettingsMenu::times),
+            // Times the one above.
+            slider("flight", "Flight sensitivity", 5, 300, 5,
+                    s -> 100.0 * s.flightSensitivity(),
+                    (s, percent) -> s.withFlightSensitivity((float) (percent / 100)),
+                    SettingsMenu::times),
             number("speed", "Flying speed",
                     new double[] {5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 100, 120, 150, 200, 250, 300, 400, 500, 600, 800, 1000},
                     UserSettings::flySpeed,
@@ -89,14 +105,19 @@ final class SettingsMenu {
         this.rmlUi  = rmlUi;
         this.back   = back;
 
-        rmlUi.createDataModel(MODEL, new String[0], ROWS.stream().map(Row::id).toArray(String[]::new));
+        rmlUi.createDataModel(MODEL, new String[0],
+                ROWS.stream().flatMap(row -> Stream.of(row.id(), row.id() + AT)).toArray(String[]::new));
+        // Before there are sliders, which would tell that they were moved to nothing.
+        write();
         document = rmlUi.loadDocumentFromMemory(UiTemplate.fill("res/ui/settings.rml", "<!-- settings -->", rows()));
         if (document == 0) return;
 
         rmlUi.addEventListener(document, BACK_ID, "click");
         rmlUi.addEventListener(document, RESET_ID, "click");
         for (Row row : ROWS) {
-            if (row.flips()) {
+            if (row.slide() != null) {
+                rmlUi.addEventListener(document, SLIDE + row.id(), "change");
+            } else if (row.flips()) {
                 rmlUi.addEventListener(document, FLIP + row.id(), "click");
             } else {
                 rmlUi.addEventListener(document, LESS + row.id(), "click");
@@ -110,7 +131,14 @@ final class SettingsMenu {
         StringBuilder rml = new StringBuilder();
         for (Row row : ROWS) {
             rml.append("<div class=\"setting\"><span class=\"label\">").append(row.label()).append("</span>");
-            if (row.flips()) {
+            if (row.slide() != null) {
+                Slide slide = row.slide();
+                rml.append("<span class=\"percent\">{{").append(row.id()).append("}}</span>")
+                   .append("<input type=\"range\" id=\"").append(SLIDE).append(row.id())
+                   .append("\" min=\"").append(slide.least()).append("\" max=\"").append(slide.most())
+                   .append("\" step=\"").append(slide.step())
+                   .append("\" data-attr-value=\"").append(row.id()).append(AT).append("\"/>");
+            } else if (row.flips()) {
                 rml.append(button(FLIP, row, "flip", "{{" + row.id() + "}}"));
             } else {
                 rml.append(button(LESS, row, "step", "-"))
@@ -152,21 +180,53 @@ final class SettingsMenu {
                 settings = row.stepped().apply(settings, -1);
             }
         }
-        if (settings.equals(engine.settings.now())) return;
-        engine.changeSettings(settings);
+        change(settings);
+    }
+
+    /** A slider that was moved, by the mouse or by {@link #write()}. */
+    void slid(String elementId, String to) {
+        for (Row row : ROWS) {
+            if (!elementId.equals(SLIDE + row.id())) continue;
+            Slide  slide = row.slide();
+            double value = Double.parseDouble(to);
+            // It only stands on whole steps. One put to the step nearest to the setting has not changed it.
+            if (Math.abs(value - slide.at(engine.settings.now())) < 0.501 * slide.step()) return;
+            change(slide.with().apply(engine.settings.now(), value));
+        }
+    }
+
+    private void change(UserSettings wanted) {
+        if (wanted.equals(engine.settings.now())) return;
+        engine.changeSettings(wanted);
         write();
     }
 
     private void write() {
-        for (Row row : ROWS) rmlUi.setModelString(MODEL, row.id(), row.shown().apply(engine.settings.now()));
+        UserSettings now = engine.settings.now();
+        for (Row row : ROWS) {
+            rmlUi.setModelString(MODEL, row.id(), row.shown().apply(now));
+            if (row.slide() != null) rmlUi.setModelString(MODEL, row.id() + AT, Double.toString(row.slide().at(now)));
+        }
     }
 
     // ---- Kinds of row ------------------------------------------------------
 
+    /** 1.00 for 100 percent. */
+    private static String times(double percent) { return String.format(Locale.ROOT, "%.2f", percent / 100); }
+
+    /** @param step how far apart the values are that it can stand on */
+    private static Row slider(String id, String label, double least, double most, double step, ToDoubleFunction<UserSettings> value,
+                              BiFunction<UserSettings, Double, UserSettings> with, Function<Double, String> text) {
+        return new Row(id, label, false, new Slide(least, most, step, value, with),
+                s -> text.apply(value.applyAsDouble(s)),
+                null,
+                s -> with.apply(s, value.applyAsDouble(DEFAULT)));
+    }
+
     /** @param steps the values that - and + go through, from least to most */
     private static Row number(String id, String label, double[] steps, ToDoubleFunction<UserSettings> value,
                               BiFunction<UserSettings, Double, UserSettings> with, Function<Double, String> text) {
-        return new Row(id, label, false,
+        return new Row(id, label, false, null,
                 s -> text.apply(value.applyAsDouble(s)),
                 (s, way) -> with.apply(s, next(steps, value.applyAsDouble(s), way)),
                 s -> with.apply(s, value.applyAsDouble(DEFAULT)));
@@ -174,7 +234,7 @@ final class SettingsMenu {
 
     private static Row onOff(String id, String label, Function<UserSettings, Boolean> value,
                              BiFunction<UserSettings, Boolean, UserSettings> with) {
-        return new Row(id, label, true,
+        return new Row(id, label, true, null,
                 s -> value.apply(s) ? "On" : "Off",
                 (s, way) -> with.apply(s, !value.apply(s)),
                 s -> with.apply(s, value.apply(DEFAULT)));

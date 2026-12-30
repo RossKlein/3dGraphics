@@ -39,6 +39,7 @@ final class SettingsFile {
                 yes(lines, "maximized", d.maximized()),
                 (float) number(lines, "fov", d.fov(), 20, 110),
                 (float) number(lines, "mouseSensitivity", d.mouseSensitivity(), 0.0001, 10),
+                (float) number(lines, "flightSensitivity", d.flightSensitivity(), 0.01, 10),
                 (float) number(lines, "flySpeed", d.flySpeed(), 1, 1000),
                 yes(lines, "vsync", d.vsync()),
                 number(lines, "maxFps", d.maxFps(), 0, 1000),
@@ -77,6 +78,7 @@ final class SettingsFile {
         values.put("maximized", s.maximized());
         values.put("fov", s.fov());
         values.put("mouseSensitivity", s.mouseSensitivity());
+        values.put("flightSensitivity", s.flightSensitivity());
         values.put("flySpeed", s.flySpeed());
         values.put("vsync", s.vsync());
         values.put("maxFps", s.maxFps());

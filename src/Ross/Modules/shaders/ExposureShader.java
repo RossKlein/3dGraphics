@@ -1,5 +1,8 @@
 package Ross.Modules.shaders;
 
+import Ross.Modules.math.Vec3f;
+import Ross.Modules.view.Rounding;
+
 /**
  * One step of getting the eye used to the light. All is tuned in {@code res/shaders/exposure/tuning.glsl}. The sun comes
  * from the {@code FrameData} uniform block.
@@ -45,6 +48,18 @@ public class ExposureShader extends Shader {
     public void setBlooms(boolean blooms) {
         uniform1i("uBlooms", blooms ? 1 : 0);
     }
+
+    /** For {@link Step#SHOW}, once started: how the picture of the flat world is bent. */
+    public void setRounding(Rounding rounding) {
+        uniform1f("uOver", (float) rounding.over());
+        if (rounding.over() <= 0) return;
+        float high = (float) rounding.half(), wide = high * rounding.seen().aspect();
+        setAxis("uSeenRight", rounding.axis(wide, 0, 0));
+        setAxis("uSeenUp",    rounding.axis(0, high, 0));
+        setAxis("uSeenAhead", rounding.axis(0, 0, -1));
+    }
+
+    private void setAxis(String name, Vec3f v) { uniform3f(name, v.x, v.y, v.z); }
 
     @Override
     protected void bindAttributes() {

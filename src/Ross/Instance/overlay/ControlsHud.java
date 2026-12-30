@@ -12,12 +12,15 @@ import Ross.Modules.JobModule;
 import Ross.Modules.math.Vec3f;
 import Ross.Modules.profile.Profiler;
 import Ross.Modules.render.GpuScope;
+import Ross.Modules.physics.Colliders;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.render.RenderFrame;
 import Ross.Modules.render.RenderStage;
 import Ross.Modules.scene.Scene;
 import Ross.Modules.scene.SceneManager;
 import Ross.Modules.ui.RmlUi;
+import Ross.Modules.view.MovementController;
+import Ross.Modules.view.Sequence;
 import Ross.Modules.view.WorldClock;
 
 import org.lwjgl.glfw.GLFW;
@@ -25,8 +28,8 @@ import org.lwjgl.glfw.GLFW;
 import java.util.Locale;
 
 /**
- * UI overlay — RmlUi controls reference, live stats and the loading bar of a world on its way.
- * When paused (Esc), swaps the first two for the {@link PauseMenu},
+ * UI overlay — RmlUi live stats and the loading bar of a world on its way.
+ * When paused (Esc), swaps the first for the {@link PauseMenu}, which lists the controls too,
  * shows the normal cursor, and forwards mouse input to RmlUi.
  *
  * Time-of-day controls (work in both play and pause):
@@ -44,12 +47,12 @@ public class ControlsHud implements RenderFeature {
     private final SceneManager scenes;
 
     private RmlUi     rmlUi       = null;
-    private long      controlsDoc = 0;
+    private long      liveDoc     = 0;
     private PauseMenu pauseMenu   = null;
     private ProfilerPanel profiler = null;
 
     /** What is up, which lags a clock changed by someone else. */
-    private record Shown(boolean cursor, boolean menu, boolean controls) { }
+    private record Shown(boolean cursor, boolean menu, boolean live) { }
     private Shown shown = new Shown(false, false, true);
 
     private boolean escWasDown   = false;
@@ -96,7 +99,9 @@ public class ControlsHud implements RenderFeature {
         // Not only on a key: a world swapped in while paused brings a clock that is running.
         boolean paused = clock.isPaused();
         if (!paused && profiler.isHeld()) profiler.close();
-        show(new Shown(paused, paused && !profiler.isHeld(), !paused && !profiler.isOpen()));
+        Scene   scene = scenes.drawn().scene();
+        boolean dives = Worlds.isLand(scene.name()) && scene.view().isLed();    // which has the screen to itself
+        show(new Shown(paused, paused && !profiler.isHeld(), !paused && !profiler.isOpen() && !dives));
 
         // ---- Time-of-day controls (- / =) ----------------------------------
         boolean minusDown = engine.inputHandler.isKeyDown(GLFW.GLFW_KEY_MINUS);
@@ -174,18 +179,29 @@ public class ControlsHud implements RenderFeature {
     private void updateStats(RenderFrame frame, WorldClock clock) {
         Scene  scene = scenes.drawn().scene();
         String world = scene.name();
-        WorldKeys.Entry entry = WorldKeys.entry(world);
         // Until the first world has arrived there is nothing to steer or to report.
         rmlUi.setModelFloat("hud", "ready", world.equals(SceneManager.EMPTY) ? 0f : 1f);
-        // Only the overworld is made from its seed.
-        boolean seeded = world.equals(Worlds.OVERWORLD.name());
+        // Nothing else is made from its seed.
+        boolean seeded = Worlds.isLand(world);
         rmlUi.setModelFloat("hud", "seeded", seeded ? 1f : 0f);
         rmlUi.setModelString("hud", "seed", seeded ? Long.toHexString(scene.view().config().seed()) : "");
         String land = scene.landAt(frame.view().cameraPos());
         rmlUi.setModelString("hud", "biome", land == null ? "" : land);
         rmlUi.setModelString("hud", "worldId", world);
         rmlUi.setModelString("hud", "world", WorldKeys.title(world));
-        rmlUi.setModelFloat("hud", "orbits", entry != null && entry.orbits() ? 1f : 0f);
+        MovementController.Kind moves = scene.view().moves();
+        rmlUi.setModelFloat("hud", "orbits", moves == MovementController.Kind.ORBIT ? 1f : 0f);
+        rmlUi.setModelFloat("hud", "free", moves == MovementController.Kind.FREE ? 1f : 0f);
+        rmlUi.setModelFloat("hud", "walks", moves == MovementController.Kind.WALK ? 1f : 0f);
+        rmlUi.setModelFloat("hud", "bird", moves == MovementController.Kind.BIRD ? 1f : 0f);
+        rmlUi.setModelString("hud", "moves", moves.title);
+
+        Sequence sequence = scene.view().sequence();
+        rmlUi.setModelFloat("hud", "led", sequence != null ? 1f : 0f);
+        rmlUi.setModelFloat("hud", "space", 0f);
+        rmlUi.setModelString("hud", "moment", sequence == null ? "" : String.format(Locale.ROOT, "%.1f / %.0f s%s",
+                sequence.shown(), sequence.length(), sequence.isPlaying() ? "" : ", held"));
+        rmlUi.setModelString("hud", "earthAway", "");
 
         boolean stoned = world.equals(Worlds.STONES.name());
         rmlUi.setModelFloat("hud", "stoned", stoned ? 1f : 0f);
@@ -209,6 +225,7 @@ public class ControlsHud implements RenderFeature {
 
         rmlUi.setModelString("hud", "weather", Weather.chosen().title);
         rmlUi.setModelString("hud", "smoothing", engine.smoothing().title());
+        rmlUi.setModelString("hud", "collisions", Colliders.title());
 
         // Time display
         rmlUi.setModelString("hud", "timeOfDay", formatTime(clock.timeOfDay()));
@@ -228,7 +245,7 @@ public class ControlsHud implements RenderFeature {
 
         // Strings, because a bound float is printed with all its decimals.
         rmlUi.setModelString("hud", "fov",  String.format(Locale.ROOT, "%.0f\u00b0", frame.view().fov()));
-        rmlUi.setModelString("hud", "speed", String.format(Locale.ROOT, "%.0f m/s", scene.view().speed()));
+        rmlUi.setModelString("hud", "speed", formatSpeed(scene.view().speed()));
         rmlUi.setModelString("hud", "posX", formatPosition(frame.view().cameraPos().x()));
         rmlUi.setModelString("hud", "posY", formatPosition(frame.view().cameraPos().y()));
         rmlUi.setModelString("hud", "posZ", formatPosition(frame.view().cameraPos().z()));
@@ -241,9 +258,9 @@ public class ControlsHud implements RenderFeature {
         rmlUi.setModelFloat("loading", "active", loading == null ? 0f : 1f);
         if (loading == null) return;
         boolean first = scenes.drawn().scene().name().equals(SceneManager.EMPTY);
-        boolean made  = first || loading.name().equals(Worlds.OVERWORLD.name());
+        boolean made  = first || Worlds.isLand(loading.name());
         rmlUi.setModelFloat("loading", "first", first ? 1f : 0f);
-        rmlUi.setModelString("loading", "label", made ? "Making world" : "Loading " + WorldKeys.title(loading.name()));
+        rmlUi.setModelString("loading", "label", loading.sequence() ? "Getting the dive ready" : made ? "Making world" : "Loading " + WorldKeys.title(loading.name()));
         rmlUi.setModelString("loading", "percent", (int) (loading.progress() * 100f) + "%");
     }
 
@@ -254,8 +271,8 @@ public class ControlsHud implements RenderFeature {
         if (wanted.menu() != shown.menu()) {
             if (wanted.menu()) pauseMenu.show(); else pauseMenu.hide();
         }
-        if (wanted.controls() != shown.controls() && controlsDoc != 0) {
-            if (wanted.controls()) rmlUi.showDocument(controlsDoc); else rmlUi.hideDocument(controlsDoc);
+        if (wanted.live() != shown.live() && liveDoc != 0) {
+            if (wanted.live()) rmlUi.showDocument(liveDoc); else rmlUi.hideDocument(liveDoc);
         }
         shown = wanted;
     }
@@ -296,18 +313,12 @@ public class ControlsHud implements RenderFeature {
         return degrees == 0 ? "0\u00b0 level" : String.format(Locale.ROOT, "%d\u00b0 %s", Math.abs(degrees), degrees > 0 ? "up" : "down");
     }
 
-    private static String formatPosition(float coordinate) {
-        return String.format(Locale.ROOT, "%.1f", coordinate);
+    private static String formatSpeed(float speed) {
+        return String.format(Locale.ROOT, speed < 9.95f ? "%.1f m/s" : "%.0f m/s", speed);
     }
 
-    /** One line of the controls list for each world's key. */
-    private static String worldRows() {
-        StringBuilder rml = new StringBuilder();
-        for (WorldKeys.Entry entry : WorldKeys.WORLDS) {
-            rml.append("<div class=\"row\"><span class=\"key\">").append(entry.keyName())
-               .append("</span><span class=\"desc\">").append(entry.title()).append("</span></div>\n");
-        }
-        return rml.toString();
+    private static String formatPosition(float coordinate) {
+        return String.format(Locale.ROOT, "%.1f", coordinate);
     }
 
     // ---- GL init -----------------------------------------------------------
@@ -331,8 +342,8 @@ public class ControlsHud implements RenderFeature {
         }
 
         rmlUi.createDataModel("hud",
-            new String[]{"orbits", "ready", "seeded", "stoned", "treed", "grassy", "shrubby"},
-            new String[]{"worldId", "world", "seed", "biome", "stone", "tree", "treeDetail", "grass", "shrub", "bed", "smoothing", "weather", "timeOfDay", "fps", "mem", "fov", "speed", "posX", "posY", "posZ", "heading", "pitch"});
+            new String[]{"orbits", "ready", "seeded", "stoned", "treed", "grassy", "shrubby", "free", "walks", "bird", "led", "space"},
+            new String[]{"worldId", "world", "seed", "biome", "stone", "tree", "treeDetail", "grass", "shrub", "bed", "smoothing", "weather", "timeOfDay", "fps", "mem", "fov", "speed", "posX", "posY", "posZ", "heading", "pitch", "collisions", "moves", "moment", "earthAway"});
         rmlUi.createDataModel("loading",
             new String[]{"active", "first"},
             new String[]{"label", "percent"});
@@ -340,13 +351,12 @@ public class ControlsHud implements RenderFeature {
         // A style binding is read even while its panel is hidden, and an empty width is not valid.
         rmlUi.setModelString("loading", "percent", "0%");
 
-        controlsDoc = rmlUi.loadDocumentFromMemory(
-                UiTemplate.fill("res/ui/controls.rml", "<!-- world-rows -->", worldRows()));
+        liveDoc = rmlUi.loadDocument("res/ui/controls.rml");
         pauseMenu   = new PauseMenu(engine, scenes, rmlUi, this::resumeFromPause);
         profiler    = new ProfilerPanel(engine, rmlUi, this::place);
         long loadingDoc = rmlUi.loadDocument("res/ui/loading.rml");
 
-        if (controlsDoc != 0) rmlUi.showDocument(controlsDoc);
+        if (liveDoc != 0) rmlUi.showDocument(liveDoc);
         // Always shown; its data model hides the panel while nothing is loading.
         if (loadingDoc != 0) rmlUi.showDocument(loadingDoc);
 

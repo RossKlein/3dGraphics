@@ -2,6 +2,7 @@ package Ross.Modules.render;
 
 import Ross.Modules.profile.Profiler;
 import Ross.Modules.view.FrameSnapshot;
+import Ross.Modules.view.Rounding;
 
 import static org.lwjgl.opengl.GL33.*;
 
@@ -20,7 +21,7 @@ import java.util.List;
  *   near water, features draw into a side of the {@link Panorama}, now and then
  *   SHADED features, which look up those shadows
  *   {@link AmbientOcclusion} from their depth, then the {@link LightPass}, which lights them
- *   TRANSPARENT features → world buffer → smoothing → post-process passes → {@link Bloom}, eye adaptation → screen
+ *   TRANSPARENT features → world buffer → smoothing → post-process passes → {@link Bloom}, eye adaptation with {@link Rounding}, {@link Fade} → screen
  *   UI features → screen (drawn on top of the finished world, and so as bright as they are made)
  * </pre>
  *
@@ -36,6 +37,7 @@ public final class Renderer {
     private final AmbientOcclusion occlusion;
     private final Bloom            bloom;
     private final EyeAdaptation    eye;
+    private final Fade             fade;
     private final FrameUniforms    frameUniforms;
     private final ShadowMap        shadows;
     private final Panorama         panorama;
@@ -54,6 +56,7 @@ public final class Renderer {
     private boolean                glossy     = true;
     private boolean                blooms     = true;
     private Framebuffer            world;    // made and replaced by fitWorld
+    private boolean                rehearses;
 
     /**
      * @param width            of the window's framebuffer in pixels
@@ -71,6 +74,7 @@ public final class Renderer {
         occlusion        = new AmbientOcclusion();
         bloom            = new Bloom();
         eye              = new EyeAdaptation();
+        fade             = new Fade();
         frameUniforms    = new FrameUniforms();
         shadows          = new ShadowMap(shadowResolution, shadowDistance);
         panorama         = new Panorama();
@@ -132,15 +136,32 @@ public final class Renderer {
     // ---- Per-frame ---------------------------------------------------------
 
     /**
+     * Draws a frame of a world that is not shown yet, so that its first one that is takes no longer than others: what that needs is on the graphics
+     * card by then, and all that draws it has run before. Leaves alone what goes from one frame to the next, so that nothing is seen of it in the
+     * world that is shown. Before {@link #draw}.
+     */
+    public void rehearse(FrameSnapshot seen, List<RenderFeature> features) {
+        rehearses = true;
+        try {
+            draw(seen, features, List.of(), false, 0);
+        } finally {
+            rehearses = false;
+        }
+    }
+
+    /**
      * Draws the frame and leaves the default framebuffer bound.
      *
-     * @param view     the one snapshot that every feature and pass sees
+     * @param seen     what the camera sees. Every feature and pass gets the one snapshot that is drawn for it, see {@link Rounding}, but the UI this one
      * @param features drawn by {@link RenderStage}, in list order within a stage
      * @param passes   applied to the world buffer in list order
+     * @param leadsOn  whether the world that is shown after this one is to fade in over its last picture
      * @param seconds  since the previous frame
      */
-    public void draw(FrameSnapshot view, List<RenderFeature> features, List<PostProcessPass> passes, double seconds) {
+    public void draw(FrameSnapshot seen, List<RenderFeature> features, List<PostProcessPass> passes, boolean leadsOn, double seconds) {
         fitWorld();
+        Rounding      rounding = Rounding.of(seen);
+        FrameSnapshot view     = rounding.drawn();
         Sight       sight      = Sight.of(view);
         RenderFrame worldFrame = new RenderFrame(view, sight, world.getWidth(), world.getHeight(), seconds, 0, world::copyDepth,
                                                  world::copySmaller, shafts, light::kinds);
@@ -167,7 +188,7 @@ public final class Renderer {
             list.begin();
             fill(features, worldFrame);
         }
-        smoothing.upload(view, frameUniforms, world.getWidth(), world.getHeight());
+        uploadShifted(view);
         world.bind();
         glViewport(0, 0, world.getWidth(), world.getHeight());
         // The UI stage of the previous frame left depth writes off, which would also stop the depth clear.
@@ -201,9 +222,16 @@ public final class Renderer {
             if (smoothing.mode() != Smoothing.Mode.OFF) depth = world.copyDepth();
         }
 
+        if (rehearses) {
+            list.end();
+            return;
+        }
+
         Framebuffer picture;
         try (Profiler.Scope s = timer.scope("smoothing")) {
-            picture = smoothing.run(view, world, depth, seconds);
+            float skyZoom = 1;
+            for (int i = 0; i < features.size(); i++) skyZoom *= features.get(i).skyZoom();
+            picture = smoothing.run(view, world, depth, seconds, skyZoom);
         }
         // The passes and the UI are not to be shifted.
         frameUniforms.upload(view);
@@ -222,14 +250,23 @@ public final class Renderer {
             }
         }
         try (Profiler.Scope s = timer.scope("exposure")) {
-            eye.show(picture, glow, screen, toneMapped, corrected);
+            eye.show(picture, rounding, glow, screen, toneMapped, corrected);
+        }
+        try (Profiler.Scope s = timer.scope("fade")) {
+            if (leadsOn) fade.keep(screen); else fade.draw(screen, seconds);
         }
 
         screen.bind();
         glViewport(0, 0, screen.getWidth(), screen.getHeight());
         drawStage(RenderStage.UI, features,
-                  new RenderFrame(view, sight, screen.getWidth(), screen.getHeight(), seconds, 0, () -> 0, () -> 0, shafts, () -> 0));
+                  new RenderFrame(seen, sight, screen.getWidth(), screen.getHeight(), seconds, 0, () -> 0, () -> 0, shafts, () -> 0));
         list.end();
+    }
+
+    /** For drawing the world, shifted by a part of a pixel if its frames are blended. */
+    private void uploadShifted(FrameSnapshot view) {
+        if (rehearses) frameUniforms.upload(view);
+        else           smoothing.upload(view, frameUniforms, world.getWidth(), world.getHeight());
     }
 
     private void prepare(List<RenderFeature> features, RenderFrame frame) {
@@ -259,7 +296,7 @@ public final class Renderer {
         try (Profiler.Scope s = timer.scope("panorama")) {
             panorama.draw(view, features, frameUniforms, timer);
         }
-        smoothing.upload(view, frameUniforms, world.getWidth(), world.getHeight());
+        uploadShifted(view);
         light.goOn();
         glViewport(0, 0, world.getWidth(), world.getHeight());
     }

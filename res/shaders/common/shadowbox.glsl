@@ -1,10 +1,12 @@
 // Where the layers of the shadow map are, as ShadowMap has it.
 
 layout(std140, binding = 2) uniform Shadows {
-    vec4 uShadowRows[9];    // three rows a layer: camera-relative position to texture coordinates and depth
-    vec4 uShadowTexel;      // xyz: metres to a texel of each layer; w: how much shadows count, 0 for none
-    vec4 uShadowPieces;     // x: how many pieces of shadow/marks.glsl a layer has along a side
+    vec4 uShadowRows[12];   // three rows a layer: camera-relative position to texture coordinates and depth
+    vec4 uShadowTexel;      // metres to a texel of each layer; w is 0 while the last one is not there
+    vec4 uShadowPieces;     // x: how many pieces of shadow/marks.glsl a layer has along a side; y: how much shadows count, 0 for none; z: and those of the last layer
 };
+
+const int   SHADOW_LAYERS = 4;      // the last is only there while the camera comes down from afar, else every point is beside it
 
 const float SHADOW_BLEND = 0.1;    // share of the way from a layer's middle to its side, at the end, over which the next takes over
 

@@ -12,12 +12,16 @@ import java.util.List;
 import static org.lwjgl.opengl.GL45.*;
 
 /**
- * The sun's shadows: depth as the sun sees it, in three layers of ever wider boxes round the camera, and what
+ * The sun's shadows: depth as the sun sees it, in layers of ever wider boxes round the camera, and what
  * {@code res/shaders/common/shadow.glsl} needs to look things up in them.
  *
- * <p>All layers are drawn anew every frame, as what is drawn into them goes by what is in the picture, see {@link ShadowMarks}. A box is
+ * <p>All layers but the last are drawn anew every frame, as what is drawn into them goes by what is in the picture, see {@link ShadowMarks}. A box is
  * moved by two whole texels at a time, reckoned from the world's origin, so that edges do not crawl as the camera flies, nor what casts in a
  * weave of two.
+ *
+ * <p>While the camera comes down on a place from afar, see {@link FrameSnapshot#centre}, the boxes are round that place instead. They
+ * do not move then, so no edge of theirs runs over the land, and one more layer has the shadows of all trees there are. It takes long to draw,
+ * so that is done at the beginning and then kept.
  *
  * <p>High above the ground the middle layer is wider: nothing is near enough to show how fine it is otherwise.
  *
@@ -27,14 +31,14 @@ final class ShadowMap {
 
     private static final int LAYERS = ShadowFrame.LAYERS;
 
-    static final String[] LAYER_NAMES = { "near shadows", "middle shadows", "far shadows" };
+    static final String[] LAYER_NAMES = { "near shadows", "middle shadows", "far shadows", "farthest shadows" };
 
     private static final int BLOCK_BINDING = 2;    // Shadows in shadow.glsl
     private static final int TEXTURE_UNIT  = 7;
     private static final int DEPTHS_UNIT   = 6;    // the same texture, read without comparing
     private static final int BLOCK_FLOATS  = LAYERS * 12 + 8;
 
-    /** Of the distance that the widest layer reaches, what each reaches. */
+    /** Of the distance that shadows reach, what each layer reaches, but for the {@link #WHOLE} one. */
     private static final float[] SHARE = { 1f / 25, 1f / 5, 1 };
 
     /**
@@ -43,6 +47,21 @@ final class ShadowMap {
      */
     private static final float WIDER = 2, WIDER_FROM = 420, WIDER_UNTIL = 350;
     private static final int   MIDDLE = 1;
+
+    /** The layer that is only there while the camera comes down from afar, and the metres it reaches: as far as trees do. */
+    private static final int   WHOLE = 3;
+    private static final float WHOLE_REACHES = 4100;
+
+    /** Frames after which it is drawn once more, as something may still have been on its way to the graphics card at first. */
+    private static final int   WHOLE_AGAIN = 20;
+    /** Cosine of the angle that the sun may turn by, about half a degree, before it is drawn anew. */
+    private static final float WHOLE_TURNS = 0.99996f;
+
+    /** Metres from the camera to the middle of the boxes from which on it comes down from afar. */
+    private static final float AFAR = 1;
+
+    /** Rows for a layer that is not there: every point is far beside it. */
+    private static final float[] NOWHERE = { 0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0, 0 };
 
     /** Metres beyond its box that a layer's depth takes in toward and away from the sun: hills around, peaks below. */
     private static final float DEPTH_MARGIN = 500f;
@@ -73,7 +92,11 @@ final class ShadowMap {
     private final Mat4f[]       views       = new Mat4f[LAYERS];
     private final Mat4f[]       projections = new Mat4f[LAYERS];
     private final float[][]     planes      = new float[LAYERS][20];
-    private float strength;
+    private float strength, whole;
+
+    // Of the layer that is kept: the sun and the place that it was drawn for, and the frames since then
+    private Vec3f keptSun, keptPlace;
+    private int   keptFor;
 
     /**
      * @param resolution texels a side of each layer
@@ -83,7 +106,7 @@ final class ShadowMap {
         this.resolution = resolution;
         this.distance   = distance;
         marks = new ShadowMarks(resolution);
-        for (int i = 0; i < LAYERS; i++) radius[i] = distance * SHARE[i];
+        for (int i = 0; i < LAYERS; i++) radius[i] = i == WHOLE ? WHOLE_REACHES : distance * SHARE[i];
 
         texture = glCreateTextures(GL_TEXTURE_2D_ARRAY);
         glTextureStorage3D(texture, 1, GL_DEPTH_COMPONENT32F, resolution, resolution, LAYERS);
@@ -124,11 +147,31 @@ final class ShadowMap {
      */
     void place(FrameSnapshot frame, int frameHeight, boolean enabled, SunShade shade, float groundAway) {
         float middle = distance * SHARE[MIDDLE];
-        boolean wide = groundAway > (radius[MIDDLE] > middle ? WIDER_UNTIL : WIDER_FROM);
+        // It must not change on the way down, as one would see it
+        boolean wide = frame.left() < AFAR && groundAway > (radius[MIDDLE] > middle ? WIDER_UNTIL : WIDER_FROM);
         radius[MIDDLE] = wide ? WIDER * middle : middle;
         Vec3f sun = frame.sunDir();
         strength = enabled ? Math.max(0, Math.min(1, (sun.y() - SUN_LOW) / (SUN_HIGH - SUN_LOW))) : 0;
-        for (int i = 0; i < LAYERS; i++) due[i] = strength > 0 ? placeLayer(i, frame, frameHeight, shade) : null;
+        for (int i = 0; i < WHOLE; i++) due[i] = strength > 0 ? placeLayer(i, frame, frameHeight, sun, shade) : null;
+        whole      = strength > 0 ? ShadowFrame.ofAllTrees(frame) : 0;
+        due[WHOLE] = whole > 0 ? placeWhole(frame, frameHeight) : null;
+        if (whole <= 0) keptSun = null;
+    }
+
+    /** The layer if it is to be drawn in this frame, or null if what it has is still good. */
+    private ShadowFrame placeWhole(FrameSnapshot frame, int frameHeight) {
+        Vec3f   sun = frame.sunDir(), place = frame.centre();
+        boolean good = keptSun != null && sun.x() * keptSun.x() + sun.y() * keptSun.y() + sun.z() * keptSun.z() > WHOLE_TURNS
+                && place.x() == keptPlace.x() && place.y() == keptPlace.y() && place.z() == keptPlace.z();
+        if (!good) {
+            keptSun   = sun;
+            keptPlace = place;
+            keptFor   = 0;
+        }
+        // Where it is seen from changes all the time. Clouds move on, so their shade must not be in it.
+        ShadowFrame placed = placeLayer(WHOLE, frame, frameHeight, keptSun, SunShade.NONE);
+        int         since  = keptFor++;
+        return since == 0 || since == WHOLE_AGAIN ? placed : null;
     }
 
     /** The layer as this frame draws it, or null if it does not. Good after {@link #place}. */
@@ -173,10 +216,9 @@ final class ShadowMap {
         glBindSampler(DEPTHS_UNIT, plainly);
     }
 
-    private ShadowFrame placeLayer(int layer, FrameSnapshot frame, int frameHeight, SunShade shade) {
+    private ShadowFrame placeLayer(int layer, FrameSnapshot frame, int frameHeight, Vec3f sun, SunShade shade) {
         Mat4f view = views[layer], projection = projections[layer];
-        Vec3f sun    = frame.sunDir();
-        Vec3f camera = frame.cameraPos();
+        Vec3f camera = frame.cameraPos(), middle = frame.centre();
         float  r     = radius[layer];
         double texel = 2.0 * r / resolution;
 
@@ -191,7 +233,7 @@ final class ShadowMap {
 
         double[] c = centre[layer];
         double step = 2 * texel;
-        for (int k = 0; k < 3; k++) c[k] = Math.floor(along(a, k, camera) / step) * step;
+        for (int k = 0; k < 3; k++) c[k] = Math.floor(along(a, k, middle) / step) * step;
         float ox = (float) (along(a, 0, camera) - c[0]);
         float oy = (float) (along(a, 1, camera) - c[1]);
         float oz = (float) (along(a, 2, camera) - c[2]);
@@ -223,7 +265,7 @@ final class ShadowMap {
             for (int j = 0; j < 3; j++) rows[layer][4 * k + j] = (float) a[3 * k + j] * scale;
             rows[layer][4 * k + 3] = (float) (along(a, k, camera) - c[k]) * scale + 0.5f;
         }
-        return new ShadowFrame(layer, frame, frameHeight, new Sight(p), r, (float) texel, shade, marks, rows[layer]);
+        return new ShadowFrame(layer, frame, frameHeight, new Sight(p), r, (float) texel, layer == WHOLE, shade, marks, rows[layer]);
     }
 
     private void drawLayer(int layer, FrameSnapshot frame, List<RenderFeature> features, FrameUniforms uniforms,
@@ -263,15 +305,15 @@ final class ShadowMap {
 
     /**
      * For each layer the three rows that take a camera-relative position to its texture coordinates and depth, then
-     * the metres to a texel of each layer and how much the shadows count, and how many pieces of {@link ShadowMarks} a layer has.
+     * the metres to a texel of each layer, how many pieces of {@link ShadowMarks} a layer has, how much the shadows count, and those of the
+     * {@link #WHOLE} layer among them.
      */
     private void upload(float strength) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             FloatBuffer data = stack.callocFloat(BLOCK_FLOATS);
-            for (int i = 0; i < LAYERS; i++) data.put(rows[i]);
-            for (int i = 0; i < LAYERS; i++) data.put(2 * radius[i] / resolution);
-            data.put(strength);
-            data.put((float) resolution / ShadowMarks.PIECE).put(0).put(0).put(0);
+            for (int i = 0; i < LAYERS; i++) data.put(i == WHOLE && whole <= 0 ? NOWHERE : rows[i]);
+            for (int i = 0; i < LAYERS; i++) data.put(i == WHOLE && whole <= 0 ? 0 : 2 * radius[i] / resolution);
+            data.put((float) resolution / ShadowMarks.PIECE).put(strength).put(whole).put(0);
             glNamedBufferSubData(block, 0, data.flip());
         }
         glBindBufferBase(GL_UNIFORM_BUFFER, BLOCK_BINDING, block);

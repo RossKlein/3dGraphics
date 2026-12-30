@@ -3,6 +3,8 @@ package Ross.Instance.features.trees;
 import Ross.Modules.Job;
 import Ross.Modules.made.MadeStore;
 import Ross.Modules.math.Vec3f;
+import Ross.Modules.physics.Colliders;
+import Ross.Modules.physics.PhysicsFeature;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.scatter.SquareKey;
 import Ross.Modules.scatter.Squares;
@@ -27,6 +29,7 @@ public final class ForestFeature implements SceneFeature {
 
     private final ForestRenderer renderer;
     private final Versions.Key   key = new Versions.Key();
+    private final TreePhysics    physics;
     private final MadeStore      shared;
     private final boolean        level;
 
@@ -41,10 +44,13 @@ public final class ForestFeature implements SceneFeature {
     private ForestFeature(MadeStore shared, Squares squares, boolean level) {
         this.shared   = shared;
         this.renderer = new ForestRenderer(squares);
+        this.physics  = new TreePhysics(squares);
         this.level    = level;
     }
 
     @Override public RenderFeature renderer() { return renderer; }
+
+    @Override public PhysicsFeature<?> physics() { return physics; }
 
     @Override
     public List<Job> update(Tick tick) {
@@ -56,6 +62,13 @@ public final class ForestFeature implements SceneFeature {
     public void load(FeatureLoader loader) {
         renderer.textures().load(loader, shared);
         if (level) loader.load("forest:ground", cancelled -> TreeGallery.ground(), renderer::uploadGround);
+        for (int i = 0; i < Stand.SHAPES.size() && Colliders.possible(); i++) {
+            int shape = i;
+            loader.load("forest:solid-" + i, cancelled -> {
+                physics.add(shape);
+                return null;
+            }, nothing -> { });
+        }
         for (Detail detail : Detail.values()) {
             for (int i = 0; i < Stand.SHAPES.size(); i++) {
                 int shape = i;

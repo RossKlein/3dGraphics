@@ -1,5 +1,12 @@
 # v4 Flight Physics
 
+> **Out of date where it speaks of Bullet:** collisions will use Jolt, as planned in [collisions-and-changes.md](collisions-and-changes.md). How the bird
+> flies is still the plan.
+>
+> **A first sketch is built,** `BirdFlight`, seen through the eyes of the bird; F goes through flying freely, walking (`Walk`) and it (`Modes`). Its numbers
+> stand at the top of that class and are to be tuned by flying. Other than below, the nose is pointed by the player and lift follows from the angle
+> between the nose and the way, so that it glides and dives by itself, and never stalls, as that only felt like being stopped; there are no thermals, no crashes and no bird to be seen yet.
+
 ## Architecture Split
 
 Two systems, one responsibility each:

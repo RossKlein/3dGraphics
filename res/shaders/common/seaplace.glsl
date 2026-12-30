@@ -7,7 +7,8 @@ uniform float gridHeight;    // metres above the sea that its grid is made for
 
 const float TURN_   = 6.2831853;
 const float STEP    = TURN_ / float(COLUMNS);
-const float GROUND_ENDS = 3900.0;             // metres off to which there is ground to ask for its depth
+#include "common/farland.glsl"
+const float GROUND_ENDS = 3900.0;             // metres from the middle of the rings to which they are asked for the depth
 const vec2  ROOM_OVER = vec2(10.0, 90.0);     // metres off over which waves may be higher than the camera, which must not dive into them
 const float ROOM      = 0.55;                 // of the camera's height, how high they may be before that
 const float ASIDE     = 12.0;                 // metres to each side at which is asked which way the shore lies
@@ -60,7 +61,7 @@ Sea seaFrom(vec2 rest) {
     Sea   s;
     float far = length(rest), depth = 200.0;
     s.coast = Coast(2600.0, vec2(1.0, 0.0), depth, 0.0, 0.0, -1.0);
-    if (far < GROUND_ENDS) {
+    if (length(rest - uMiddle.xy) < GROUND_ENDS) {
         Patch here = patchAt(rest);
         float steep;
         if (here.ring >= 0) {
@@ -68,6 +69,7 @@ Sea seaFrom(vec2 rest) {
             s.coast = coastAt(rest, here, depth, far);
         }
     }
+    if (depth == 200.0 && uFar.z > 0.0) s.coast.depth = depth = -farHeightAt(rest);
     if (s.coast.rough < 0.0) s.coast.rough = roughness(rest, 0.0, 0.0);
     s.strength = waveStrength(rest, depth, s.coast.rough) * mix(vec4(1.0), mix(OPEN_SEA_LEFT_FLAT, OPEN_SEA_LEFT_ROUGH, s.coast.rough), s.coast.share);
 

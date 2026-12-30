@@ -23,6 +23,9 @@ import java.util.function.Supplier;
  * @param postPasses applied to the finished picture in this order, before the UI
  * @param prepare    given a supplier that turns true once the world is no longer wanted, returns the recipe to load;
  *                   null if this recipe is complete as it is
+ * @param next       the world whose sequence follows by itself once that of this one has ended, and gets ready while this one is shown; or null.
+ *                   It fades in over the last picture of this one. For as long as it is not ready, this one comes to rest shortly before its end
+ * @param nextFirst  whether this one is not shown before the next is ready, so that it can begin shortly before its end
  */
 public record SceneDefinition(
         String name,
@@ -30,11 +33,29 @@ public record SceneDefinition(
         Function<LiveSettings, MovementController> movement,
         Supplier<List<SceneFeature>> features,
         Supplier<List<PostProcessPass>> postPasses,
-        Function<BooleanSupplier, SceneDefinition> prepare) {
+        Function<BooleanSupplier, SceneDefinition> prepare,
+        Supplier<SceneDefinition> next,
+        boolean nextFirst) {
+
+    /** A recipe that nothing is known to follow. */
+    public SceneDefinition(String name, SceneConfig config, Function<LiveSettings, MovementController> movement,
+                           Supplier<List<SceneFeature>> features, Supplier<List<PostProcessPass>> postPasses,
+                           Function<BooleanSupplier, SceneDefinition> prepare) {
+        this(name, config, movement, features, postPasses, prepare, null, false);
+    }
 
     /** A recipe that is complete as it is. */
     public SceneDefinition(String name, SceneConfig config, Function<LiveSettings, MovementController> movement,
                            Supplier<List<SceneFeature>> features, Supplier<List<PostProcessPass>> postPasses) {
-        this(name, config, movement, features, postPasses, null);
+        this(name, config, movement, features, postPasses, null, null, false);
+    }
+
+    public SceneDefinition followedBy(Supplier<SceneDefinition> next) {
+        return new SceneDefinition(name, config, movement, features, postPasses, prepare, next, nextFirst);
+    }
+
+    /** The same, but not shown before what follows it is ready. */
+    public SceneDefinition onceNextIsReady() {
+        return new SceneDefinition(name, config, movement, features, postPasses, prepare, next, true);
     }
 }

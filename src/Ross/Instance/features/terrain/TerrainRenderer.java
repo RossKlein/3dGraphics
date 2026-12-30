@@ -85,15 +85,15 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
 
     @Override
     public void prepare(RenderFrame frame) {
-        Vec3f camera = frame.view().cameraPos();
+        Vec3f camera = frame.view().cameraPos(), centre = frame.view().centre();
         float camX = camera.x();
         float camZ = camera.z();
 
         for (TerrainRing ring : rings) {
-            ring.update(store, camX, camZ);
+            ring.update(store, centre.x(), centre.z());
         }
 
-        ground.place(rings, camX, camZ);
+        ground.place(rings, camX, camZ, centre, ShadowFrame.ofAllTrees(frame.view()));
         cameraX = camX;
         cameraZ = camZ;
         ground.treesEnd(TreeSquare.Trees.TREES.seen(camera.y()));
@@ -206,6 +206,14 @@ public final class TerrainRenderer implements RenderFeature, DrawnGround {
 
     /** From {@link #init} on. */
     TerrainRing[] rings() { return rings; }
+
+    // ---- For the land beyond it --------------------------------------------
+
+    /** As {@link GroundTextures#goOn} has it. */
+    void goOn(int heights, double x, double z, double side) { ground.goOn(heights, x, z, side); }
+
+    /** As {@link GroundTextures#seenFromAbove} has it. */
+    void seenFromAbove() { ground.seenFromAbove(); }
 
     // ---- The drawn ground, for other features -----------------------------
 

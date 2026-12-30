@@ -28,7 +28,7 @@ public final class Orbit implements MovementController {
     }
 
     @Override
-    public Camera move(Camera camera, InputState input, double seconds) {
+    public Camera move(Camera camera, InputState input, double seconds, Obstacles in) {
         return circle(camera, input.mouseX(), input.mouseY(), input.scroll());
     }
 
@@ -36,6 +36,10 @@ public final class Orbit implements MovementController {
     public Camera look(Camera camera, float mouseX, float mouseY) {
         return circle(camera, mouseX, mouseY, 0);
     }
+
+    @Override public boolean glides() { return false; }
+
+    @Override public Kind kind() { return Kind.ORBIT; }
 
     private Camera circle(Camera camera, float mouseX, float mouseY, float scroll) {
         // Rebuilding the position from the distance would let rounding make an idle camera creep.

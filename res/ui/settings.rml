@@ -29,6 +29,53 @@
             color: #ffcc44;
         }
 
+        /* The number of a slider, which is as wide as the buttons of the other rows. */
+        .setting .percent {
+            width: 56dp;
+            margin-right: 14dp;
+            flex-shrink: 0;
+            text-align: right;
+            color: #ffcc44;
+        }
+
+        input.range {
+            cursor: pointer;
+            flex-shrink: 0;
+            width: 168dp;
+            height: 30dp;
+            margin-top: 3dp;
+        }
+
+        /* A thin line, with edges that are not seen but can be clicked. */
+        slidertrack {
+            height: 4dp;
+            border-width: 13dp 0;
+            border-color: #00000000;
+            background-color: #ffffff33;
+        }
+
+        sliderprogress {
+            border-radius: 2dp;
+            background-color: #ffcc4499;
+        }
+
+        sliderbar {
+            width: 14dp;
+            height: 20dp;
+            margin-top: 5dp;
+            border-radius: 5dp;
+            background-color: #ffcc44;
+        }
+
+        sliderbar:hover, sliderbar:active {
+            background-color: #ffe08a;
+        }
+
+        sliderarrowdec, sliderarrowinc {
+            width: 0;
+            height: 0;
+        }
+
         .step, .flip {
             cursor: pointer;
             flex-shrink: 0;

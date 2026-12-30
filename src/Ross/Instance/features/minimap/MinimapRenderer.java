@@ -11,6 +11,7 @@ import Ross.Modules.world.terrain.region.RegionCoord;
 
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.BooleanSupplier;
 
 import static org.lwjgl.opengl.GL46.*;
 
@@ -42,9 +43,13 @@ final class MinimapRenderer implements RenderFeature {
 
     private volatile Size size = Size.SMALL;
 
+    private final BooleanSupplier hidden;
+
     private MinimapShader  shader;
     private FullscreenQuad quad;
     private int            texture;
+
+    MinimapRenderer(BooleanSupplier hidden) { this.hidden = hidden; }
 
     @Override public RenderStage stage() { return RenderStage.UI; }
 
@@ -80,7 +85,7 @@ final class MinimapRenderer implements RenderFeature {
         fill(x, z);
 
         Size now = size;
-        if (now == Size.NONE) return;
+        if (now == Size.NONE || hidden.getAsBoolean()) return;
         boolean small = now == Size.SMALL;
         float half = Math.min(frame.width(), frame.height()) * (small ? SMALL_SHARE : LARGE_SHARE) / 2;
         float centreX = small ? frame.width() - SMALL_MARGIN - half : frame.width() / 2f;

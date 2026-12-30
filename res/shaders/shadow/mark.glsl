@@ -39,12 +39,15 @@ void main() {
     metres     = least > 0.0 ? uProjection[3][2] / (-2.0 * least) : 1e9;
     float end  = min(metres * length(look), FAR_AIR), from = 0.0;
     look       = normalize(look);
-    for (int layer = 0; layer < 3; layer++) {
+    for (int layer = 0; layer < SHADOW_LAYERS; layer++) {
+        if (uShadowTexel[layer] <= 0.0) return;
         // Straight on in the layer too: where it is at the camera, and how far it goes on a metre
         vec3  at  = inLayer(layer, vec3(0.0)), pace = inLayer(layer, look) - at;
         vec2  way = max(abs(pace.xy), 1e-9);
-        vec2  out_ = (0.5 - (at.xy - 0.5) * sign(pace.xy)) / way;
+        vec2  side = (at.xy - 0.5) * sign(pace.xy), in_ = (-0.5 - side) / way, out_ = (0.5 - side) / way;
         float to   = min(end, min(out_.x, out_.y));
+        // The camera may still be beside the box, and get into it further on
+        from = max(from, max(in_.x, in_.y));
         if (to > from) {
             // a piece at a time, each as deep as its deeper end
             int   steps = clamp(int(ceil((to - from) * max(way.x, way.y) * uShadowPieces.x)), 1, MOST_STEPS);
@@ -56,8 +59,10 @@ void main() {
             }
         }
         // from where on the next layer is looked up too
-        vec2 soon = (0.5 * (1.0 - SHADOW_BLEND) - 1.0 / uShadowPieces.x - (at.xy - 0.5) * sign(pace.xy)) / way;
+        vec2 soon = (0.5 * (1.0 - SHADOW_BLEND) - 1.0 / uShadowPieces.x - side) / way;
         from = min(soon.x, soon.y);
+        // before it gets there too, so all along
+        if (any(greaterThan(abs(at.xy - 0.5), vec2(0.5 * (1.0 - SHADOW_BLEND) - 1.0 / uShadowPieces.x)))) from = 0.0;
         if (pace.z > 0.0) from = min(from, (1.0 - deeper(layer) - at.z) / pace.z);
         from = max(from, 0.0);
         if (from >= end) return;

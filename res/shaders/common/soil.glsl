@@ -532,6 +532,7 @@ const float MOSS_SOFT    = 0.20;                // how gradually it ends
 const float MOSS_UNDER   = 1.6;                 // how much leaves that stand out of it keep clear of it
 const float MOSS_THIN    = 0.45;                // how much of the light and dark of the leaves under it is seen
 const vec3  MOSS_YOUNG   = vec3(1.12, 1.05, 0.90), MOSS_OLD = vec3(0.88, 0.95, 1.10);    // times its colour
+const float FOREST_SHADED = 0.18;              // how much darker that is while the trees before it have shadows, as in farland/fragment.glsl
 const vec2  CANOPY       = vec2(0.35, 0.95);    // of the way to where trees end: over this the floor takes the colour of the forest
 
 float soilLight(vec3 colour) { return dot(colour, vec3(0.30, 0.59, 0.11)); }
@@ -731,7 +732,7 @@ vec3 soilMean(int type, float damp, Growth growth, float beach) {
     }
     vec3 whole = mix(first, second, soilShare(share, growth));
     if (uLitter[type].w < 0.0) return whole;
-    return mix(whole, uLitter[type].rgb, smoothstep(CANOPY.x, CANOPY.y, awayHere / uWitheredSecond.w));
+    return mix(whole, uLitter[type].rgb * (1.0 - FOREST_SHADED * uFar.w), smoothstep(CANOPY.x, CANOPY.y, awayHere / uWitheredSecond.w));
 }
 
 // How two kinds of ground run into each other: the one place that says which pair does it how.  a is the one there is more
@@ -811,7 +812,7 @@ float soilWaterOf(int ring, vec2 cell) {
 float soilUnder(SoilPlace at, float footprint) {
     float water = soilWaterOf(at.ring, at.cell);
     if (at.ring + 1 < LOD_COUNT) {
-        vec2  off   = abs(uRings[at.ring].xy / uRings[at.ring].z + at.cell - float(NV / 2));
+        vec2  off   = abs((uRings[at.ring].xy - uMiddle.xy) / uRings[at.ring].z + at.cell - float(NV / 2));
         float morph = smoothstep(MORPH_START, MORPH_END, max(off.x, off.y));
         if (morph > 0.0) {
             vec2 cell = (vec2(uRingOrigins[at.ring].xy - 2 * uRingOrigins[at.ring + 1].xy) + at.cell) * 0.5;
@@ -862,7 +863,7 @@ Soil soilAt(SoilPlace at, vec3 n, float damp, float footprint) {
     // Over its outer part a ring turns into the next coarser one, the colour as the shape does
     float morph = 0.0;
     if (at.ring == ring && ring + 1 < LOD_COUNT) {
-        vec2 off = abs(uRings[ring].xy / uRings[ring].z + cell - float(NV / 2));
+        vec2 off = abs((uRings[ring].xy - uMiddle.xy) / uRings[ring].z + cell - float(NV / 2));
         morph = smoothstep(MORPH_START, MORPH_END, max(off.x, off.y));
     }
     float shares[GROUND_TYPES];

@@ -24,7 +24,7 @@ void markAt(int layer, vec3 p) {
 // For one point, in the same layers as mapShadow in shadow.glsl: in the next where it is too far to the side of one, or too deep for it.
 void needShadow(vec3 rel) {
     float room = 1.0 / uShadowPieces.x;
-    for (int layer = 0; layer < 3; layer++) {
+    for (int layer = 0; layer < SHADOW_LAYERS; layer++) {
         vec3  p    = inLayer(layer, rel);
         float edge = 2.0 * max(abs(p.x - 0.5), abs(p.y - 0.5));
         if (edge >= 1.0 + room) continue;

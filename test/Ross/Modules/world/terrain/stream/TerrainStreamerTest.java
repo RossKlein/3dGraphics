@@ -15,12 +15,17 @@ import java.io.PrintStream;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 
-/** The promise about failures: what failed is made again after 1 s and after 5 s, with what waited for it, and no more. */
+/**
+ * The promise about failures: what failed is made again after 1 s and after 5 s, with what waited for it, and no more. And those about
+ * anchors: the first does not wait for the others, and ground stays as long as any of them wants it.
+ */
 public final class TerrainStreamerTest {
 
     /** The middle of region 0,0, and a tile there that needs no other region. */
     private static final double MIDDLE = 4096;
     private static final TileKey TILE = new TileKey(0, 64, 64);
+    private static final Anchor MIDDLE_OF_REGION = new Anchor(MIDDLE, MIDDLE), FAR_OFF = new Anchor(MIDDLE + 200_000, MIDDLE);
+    private static final List<Anchor> HERE = List.of(MIDDLE_OF_REGION), AWAY = List.of(FAR_OFF), BOTH = List.of(FAR_OFF, MIDDLE_OF_REGION);
     private static final String REGION_JOB = "terrain:region 0,0", TILE_JOB = "terrain:tile 0 64,64";
 
     /** Fails as often as it is told to. */
@@ -53,6 +58,9 @@ public final class TerrainStreamerTest {
                 () -> comesBack(new Failing(2, 0), REGION_JOB));
         Check.run("so is a failed tile", 30_000, () -> comesBack(new Failing(0, 2), TILE_JOB));
         Check.run("a third failure is the last, and is told once", 30_000, TerrainStreamerTest::givesUp);
+        Check.run("the first anchor gets all its jobs at once, before the few of another", 30_000, TerrainStreamerTest::firstComesFirst);
+        Check.run("it does not wait for another when it moves on", 30_000, TerrainStreamerTest::firstMovesOn);
+        Check.run("ground stays while an anchor wants it, and goes with the last", 30_000, TerrainStreamerTest::staysWhileHeld);
         Check.finish();
     }
 
@@ -60,13 +68,13 @@ public final class TerrainStreamerTest {
         TerrainStore    store    = new TerrainStore();
         TerrainStreamer streamer = streamer(pipeline, store);
         now = 100;
-        run(streamer.update(MIDDLE, MIDDLE));
+        run(streamer.update(HERE));
         for (int wait : new int[] {1, 5}) {
             that(!asked(streamer, failing), "asked for again at once");
             now += wait - 1;
             that(!asked(streamer, failing), "asked for again before " + wait + " s");
             now++;
-            List<Job> again = streamer.update(MIDDLE, MIDDLE);
+            List<Job> again = streamer.update(HERE);
             that(has(again, failing), "not asked for again after " + wait + " s");
             that(has(again, TILE_JOB), "the tile is not asked for again after " + wait + " s");
             run(again);
@@ -81,18 +89,18 @@ public final class TerrainStreamerTest {
         try {
             TerrainStreamer streamer = streamer(new Failing(100, 0), new TerrainStore());
             now = 100;
-            run(streamer.update(MIDDLE, MIDDLE));
+            run(streamer.update(HERE));
             for (int wait : new int[] {1, 5}) {
-                streamer.update(MIDDLE, MIDDLE);
+                streamer.update(HERE);
                 now += wait;
-                run(streamer.update(MIDDLE, MIDDLE));
+                run(streamer.update(HERE));
             }
             for (int i = 0; i < 5; i++) {
                 that(!asked(streamer, REGION_JOB), "asked for a fourth time");
                 now += 1000;
             }
             // nor after flying off and back
-            streamer.update(MIDDLE + 200_000, MIDDLE);
+            streamer.update(AWAY);
             that(!asked(streamer, REGION_JOB), "asked for a fourth time after coming back");
         } finally {
             System.setErr(err);
@@ -100,12 +108,49 @@ public final class TerrainStreamerTest {
         that(told.toString().split("Gave up on '" + REGION_JOB + "'", -1).length == 2, "not told once: " + told);
     }
 
+    /** Jobs that only read regions, for which all those that make some are waited for. */
+    private static List<Job> withoutRegions(List<Job> jobs) {
+        return jobs.stream().filter(job -> !job.name.startsWith("terrain:region ")).toList();
+    }
+
+    private static void firstComesFirst() {
+        TerrainStreamer alone = streamer(new Failing(0, 0), new TerrainStore()), both = streamer(new Failing(0, 0), new TerrainStore());
+        now = 100;
+        List<String> first = withoutRegions(alone.update(AWAY)).stream().map(job -> job.name).toList();
+        List<String> all   = withoutRegions(both.update(BOTH)).stream().map(job -> job.name).toList();
+        that(all.size() > first.size() && all.subList(0, first.size()).equals(first), "not its jobs first");
+        that(all.size() - first.size() <= 48, "another got " + (all.size() - first.size()) + " at once");
+        that(both.update(BOTH).isEmpty(), "another got more before any were done");
+        float made = both.made(MIDDLE_OF_REGION);
+        that(made >= 0 && made < .1f, "said to be there: " + made);
+    }
+
+    private static void firstMovesOn() {
+        TerrainStreamer streamer = streamer(new Failing(0, 0), new TerrainStore());
+        now = 100;
+        streamer.update(BOTH);
+        List<Job> more = streamer.update(List.of(new Anchor(FAR_OFF.x() + 2000, FAR_OFF.z()), MIDDLE_OF_REGION));
+        that(withoutRegions(more).size() > 48, "only " + more.size() + " jobs after moving 2 km");
+    }
+
+    private static void staysWhileHeld() throws InterruptedException {
+        TerrainStore    store    = new TerrainStore();
+        TerrainStreamer streamer = streamer(new Failing(0, 0), store);
+        now = 100;
+        run(streamer.update(HERE));
+        that(store.tile(TILE) != null, "the tile was not made");
+        streamer.update(BOTH);
+        that(store.tile(TILE) != null, "forgotten though an anchor is there");
+        streamer.update(AWAY);
+        that(store.tile(TILE) == null, "still there though no anchor is");
+    }
+
     private static TerrainStreamer streamer(TerrainPipeline pipeline, TerrainStore store) {
         return new TerrainStreamer(pipeline, store, () -> now * 1_000_000_000L);
     }
 
     private static boolean asked(TerrainStreamer streamer, String name) {
-        return has(streamer.update(MIDDLE, MIDDLE), name);
+        return has(streamer.update(HERE), name);
     }
 
     private static boolean has(List<Job> jobs, String name) {

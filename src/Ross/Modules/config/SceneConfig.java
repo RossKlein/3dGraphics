@@ -13,6 +13,7 @@ import Ross.Modules.math.Vec3f;
  *                    as the world allows
  * @param startPosition where the camera starts
  * @param flySpeed    camera speed in world units per second
+ * @param landEnds    metres to the side of the camera at which the land ends for one who is high up, if that is further than its rings reach
  */
 public record SceneConfig(
         long       seed,
@@ -21,16 +22,27 @@ public record SceneConfig(
         float      hazeDensity,
         float      nearPlane,
         Vec3f      startPosition,
-        float      flySpeed) {
+        float      flySpeed,
+        float      landEnds) {
+
+    /** With land as far as its rings reach. */
+    public SceneConfig(long seed, float timeOfDay, float hazeStart, float hazeDensity, float nearPlane, Vec3f startPosition, float flySpeed) {
+        this(seed, timeOfDay, hazeStart, hazeDensity, nearPlane, startPosition, flySpeed, 0);
+    }
 
     /** The same world made from another seed. */
     public SceneConfig withSeed(long seed) {
-        return new SceneConfig(seed, timeOfDay, hazeStart, hazeDensity, nearPlane, startPosition, flySpeed);
+        return new SceneConfig(seed, timeOfDay, hazeStart, hazeDensity, nearPlane, startPosition, flySpeed, landEnds);
     }
 
     /** The same world, entered somewhere else. */
     public SceneConfig withStartPosition(Vec3f startPosition) {
-        return new SceneConfig(seed, timeOfDay, hazeStart, hazeDensity, nearPlane, startPosition, flySpeed);
+        return new SceneConfig(seed, timeOfDay, hazeStart, hazeDensity, nearPlane, startPosition, flySpeed, landEnds);
+    }
+
+    /** The same world with land that goes on for so many metres. */
+    public SceneConfig withLandEnds(float landEnds) {
+        return new SceneConfig(seed, timeOfDay, hazeStart, hazeDensity, nearPlane, startPosition, flySpeed, landEnds);
     }
 
     /** Starts over a bay, facing a beach, cliffs of several kinds and mountains. */
@@ -63,6 +75,10 @@ public record SceneConfig(
     /** The gallery of bushes, moss and dead wood, lit as the others, starting above its avenue and looking at the dry grassland. */
     public static final SceneConfig ACCENTS =
             new SceneConfig(0L, 0.42f, 1500f, 0f, 0.2f, new Vec3f(-48f, 24f, 42f), 25f);
+
+    /** Space, in the opening. At midnight, so that the eye does not open wide for so much black; the light is the scene's own. Nothing comes nearer than 60 metres. */
+    public static final SceneConfig OPENING =
+            new SceneConfig(0L, 0f, 1500f, 0f, 8f, new Vec3f(0f, 0f, 0f), 0f);
 
     /** The test forest, lit as the galleries, starting before its edge at the height of its crowns. */
     public static final SceneConfig FOREST =

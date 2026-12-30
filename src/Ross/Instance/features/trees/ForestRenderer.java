@@ -49,7 +49,7 @@ final class ForestRenderer implements RenderFeature {
      * The most triangles of leaves in each layer of the shadow map and on the screen, where every one is drawn twice. Above that
      * trees lose leaves, the most hidden ones first.
      */
-    private static final int[] MOST = {6_000_000, 3_000_000, 3_000_000, 12_000_000};
+    private static final int[] MOST = {6_000_000, 3_000_000, 3_000_000, 3_000_000, 12_000_000};
     /** From this version on trees are so simple that all of their leaves stay. */
     private static final int SIMPLE = Detail.DISTANT.ordinal();
 
@@ -149,6 +149,8 @@ final class ForestRenderer implements RenderFeature {
     private final Picking[] pickings = new Picking[pictures.length];
 
     private float cameraX, cameraY, cameraZ;
+    /** The place that the trees are drawn around, from the camera. */
+    private float middleX, middleZ;
     /** A square within reach, and where its corner is from the camera. */
     private record Near(TreeSquare square, float x, float z, float cameraY) {
         /** Metres from the camera to one of its trees. */
@@ -158,9 +160,9 @@ final class ForestRenderer implements RenderFeature {
             return Versions.away(x + place[at], place[at + 1] - cameraY, z + place[at + 2]);
         }
 
-        /** The same along the ground. */
-        float along(int i) {
-            float dx = x + square.place()[i * Square.PLACE], dz = z + square.place()[i * Square.PLACE + 2];
+        /** Metres along the ground to it from a place that is itself given from the camera. */
+        float along(int i, float fromX, float fromZ) {
+            float dx = x + square.place()[i * Square.PLACE] - fromX, dz = z + square.place()[i * Square.PLACE + 2] - fromZ;
             return (float) Math.sqrt(dx * dx + dz * dz);
         }
 
@@ -264,18 +266,21 @@ final class ForestRenderer implements RenderFeature {
     /** Looks up the squares within reach, nearest first. */
     @Override
     public void find(RenderFrame frame) {
-        Vec3f camera = frame.view().cameraPos();
+        Vec3f camera = frame.view().cameraPos(), centre = frame.view().centre();
         cameraX = camera.x();
         cameraY = camera.y();
         cameraZ = camera.z();
+        middleX = centre.x() - cameraX;
+        middleZ = centre.z() - cameraZ;
         double side = LAYER.tile(), reach = LAYER.seen(cameraY);
         long[] order = new long[keys.length];
         int    count = 0;
-        for (int z = (int) Math.floor((cameraZ - reach) / side); z * side < cameraZ + reach; z++) {
-            for (int x = (int) Math.floor((cameraX - reach) / side); x * side < cameraX + reach; x++) {
-                double dx = Math.max(0, Math.max(x * side - cameraX, cameraX - (x + 1) * side));
-                double dz = Math.max(0, Math.max(z * side - cameraZ, cameraZ - (z + 1) * side));
+        for (int z = (int) Math.floor((centre.z() - reach) / side); z * side < centre.z() + reach; z++) {
+            for (int x = (int) Math.floor((centre.x() - reach) / side); x * side < centre.x() + reach; x++) {
+                double dx = outside(x * side, side, centre.x()), dz = outside(z * side, side, centre.z());
                 if (dx * dx + dz * dz > reach * reach) continue;
+                dx = outside(x * side, side, cameraX);
+                dz = outside(z * side, side, cameraZ);
                 int slot = Math.floorMod(z, WINDOW) * WINDOW + Math.floorMod(x, WINDOW);
                 if (keys[slot] == null || keys[slot].x() != x || keys[slot].z() != z) keys[slot] = new SquareKey(LAYER, x, z);
                 order[count++] = (long) (dx * dx + dz * dz) << 32 | slot;
@@ -289,6 +294,9 @@ final class ForestRenderer implements RenderFeature {
             if (square != null && square.count() > 0) near.add(new Near(square, (float) (key.minX() - cameraX), (float) (key.minZ() - cameraZ), cameraY));
         }
     }
+
+    /** How far a number is from a stretch of others, 0 within it. */
+    private static double outside(double from, double length, double at) { return Math.max(0, Math.max(from - at, at - from - length)); }
 
     @Override public Listing listing(RenderFrame frame) { return pickings[SCREEN].by(picking -> picking.screen(frame)); }
 
@@ -370,7 +378,7 @@ final class ForestRenderer implements RenderFeature {
                 if (!of.inSight(frame.sight())) continue;
                 for (int i = 0; i < of.square.count(); i++) {
                     if (!inSight(of, i, frame.sight())) continue;
-                    float away = seeming(of, i), gone = Noise.smooth(FADE * reach, reach, of.along(i)), from = 1;
+                    float away = seeming(of, i), gone = Noise.smooth(FADE * reach, reach, of.along(i, middleX, middleZ)), from = 1;
                     int   before = seen, leaves = 0;
                     for (int version = 0; version < DETAILS && from > gone; version++) {
                         float to = from;
@@ -732,8 +740,7 @@ final class ForestRenderer implements RenderFeature {
         long offset = bind(picture, Hiding.Lot.FIRST);
         draw(woodShadow, picture.runs[0], offset);
         draw(woodShadow, picture.runs[1], offset);
-        // the widest layer is too coarse for spots of light
-        draw(shadow.layer() == ShadowFrame.LAYERS - 1 ? unspottedShadow : leavesShadow, picture.runs[2], offset);
+        draw(shadow.coarse() ? unspottedShadow : leavesShadow, picture.runs[2], offset);
         picture.section.unbind(0);
         end();
     }

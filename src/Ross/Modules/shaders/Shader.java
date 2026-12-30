@@ -80,6 +80,10 @@ public abstract class Shader {
         GL20.glUniform3f(uniformLocation(name), x, y, z);
     }
 
+    protected void uniform2i(String name, int x, int y) {
+        GL20.glUniform2i(uniformLocation(name), x, y);
+    }
+
     protected void uniform1i(String name, int v) {
         GL20.glUniform1i(uniformLocation(name), v);
     }

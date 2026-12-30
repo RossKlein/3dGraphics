@@ -14,12 +14,7 @@ import org.lwjgl.glfw.GLFW;
  */
 public final class FreeFly implements MovementController {
 
-    private static final float FOV_PER_SCROLL_STEP = 0.5f;
-    private static final float MIN_FOV = 20f;
-    private static final float MAX_FOV = 110f;
-
-    /** Seconds of holding a bracket that halve or double the speed, and its limits in world units per second. */
-    private static final double DOUBLING  = 0.7;
+    /** World units per second. */
     private static final float  MIN_SPEED = 2f;
     private static final float  MAX_SPEED = 1000f;
 
@@ -30,36 +25,34 @@ public final class FreeFly implements MovementController {
 
     private final float        usualSpeed;
     private final LiveSettings settings;
+    private final Zoom         zoom;
+    private final Pace         pace;
 
     /** The settings that have been taken over. Used by the update thread only. */
     private UserSettings followed;
-
-    /** Written by the update thread only. */
-    private volatile float speed;
 
     /** @param usualSpeed of this world in world units per second, for a player who has not changed the flying speed */
     public FreeFly(float usualSpeed, LiveSettings settings) {
         this.usualSpeed = usualSpeed;
         this.settings   = settings;
         this.followed   = settings.now();
-        this.speed      = chosenSpeed(followed);
+        this.zoom       = new Zoom(settings);
+        this.pace       = new Pace(chosenSpeed(followed), MIN_SPEED, MAX_SPEED);
     }
 
-    @Override
-    public Camera move(Camera camera, InputState input, double seconds) {
-        UserSettings now = settings.now();
-        float fov = camera.fov();
-        if (now != followed) {
-            if (now.flySpeed() != followed.flySpeed()) speed = chosenSpeed(now);
-            if (now.fov() != followed.fov()) fov = now.fov();
-            followed = now;
-        }
+    Zoom zoom() { return zoom; }
 
-        changeSpeed(input, seconds);
+    @Override
+    public Camera move(Camera camera, InputState input, double seconds, Obstacles in) {
+        UserSettings now = settings.now();
+        if (now.flySpeed() != followed.flySpeed()) pace.set(chosenSpeed(now));
+        followed = now;
+
+        pace.change(input, seconds);
         Quaternion rotation = MouseLook.turn(camera.rotation(), input.mouseX(), input.mouseY(), now.mouseSensitivity());
-        Vec3f position = fly(camera.position(), rotation, input, (float) (speed * seconds));
-        fov = Math.max(MIN_FOV, Math.min(MAX_FOV, fov - FOV_PER_SCROLL_STEP * input.scroll()));
-        return new Camera(position, rotation, fov);
+        Vec3f position = fly(camera.position(), rotation, input, (float) (pace.speed() * seconds));
+        if (seconds > 0) position = in.way(camera.position(), position, seconds);
+        return new Camera(position, rotation, zoom.changed(camera.fov(), input));
     }
 
     @Override
@@ -69,21 +62,12 @@ public final class FreeFly implements MovementController {
     }
 
     private float chosenSpeed(UserSettings chosen) {
-        return within(usualSpeed * chosen.flySpeed() / UserSettings.DEFAULT.flySpeed());
+        return usualSpeed * chosen.flySpeed() / UserSettings.DEFAULT.flySpeed();
     }
 
-    private static float within(float speed) {
-        return Math.max(MIN_SPEED, Math.min(MAX_SPEED, speed));
-    }
+    @Override public float speed() { return pace.speed(); }
 
-    @Override public float speed() { return speed; }
-
-    private void changeSpeed(InputState input, double seconds) {
-        int change = (input.isKeyDown(GLFW.GLFW_KEY_RIGHT_BRACKET) ? 1 : 0)
-                   - (input.isKeyDown(GLFW.GLFW_KEY_LEFT_BRACKET) ? 1 : 0);
-        if (change == 0) return;
-        speed = within((float) (speed * Math.pow(2, change * seconds / DOUBLING)));
-    }
+    @Override public Kind kind() { return Kind.FREE; }
 
     private static Vec3f fly(Vec3f position, Quaternion rotation, InputState input, float distance) {
         Vec3f forward = rotation.rotate(rotation, FORWARD).mult(distance);

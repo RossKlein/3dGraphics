@@ -44,3 +44,27 @@ h1 {
     margin-top: 10dp;
     color: #aaaaaa;
 }
+
+/* ---- One row per world: key, name, and a mark on the one being shown ---- */
+.world {
+    display: flex;
+    text-align: left;
+}
+
+.world .key {
+    width: 32dp;
+    flex-shrink: 0;
+}
+
+.world .name {
+    flex-grow: 1;
+}
+
+.world .mark {
+    color: #ffcc44;
+    font-size: 12dp;
+}
+
+.world.current {
+    border-color: #ffcc44;
+}

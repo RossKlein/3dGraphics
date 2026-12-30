@@ -91,7 +91,7 @@ final class WaterRenderer implements RenderFeature {
         return id;
     }
 
-    @Override public void prepare(RenderFrame frame) { patches.update(frame.view().cameraPos()); }
+    @Override public void prepare(RenderFrame frame) { patches.update(frame.view().centre()); }
 
     @Override public List<Mirror> mirrors() { return patches.found(); }
 

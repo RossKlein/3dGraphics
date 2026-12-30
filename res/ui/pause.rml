@@ -12,28 +12,21 @@
             background-color: #4a9a4a;
         }
 
-        /* ---- One row per world: key, name, and a mark on the one being shown ---- */
-        .world {
-            display: flex;
-            text-align: left;
+        /* ---- Controls panel (top-left) ---- */
+        #controls-panel {
+            position: absolute;
+            top: 14dp;
+            left: 14dp;
+            width: 230dp;
         }
 
-        .world .key {
-            width: 32dp;
+        #controls-panel .key {
+            width: 92dp;
             flex-shrink: 0;
         }
 
-        .world .name {
-            flex-grow: 1;
-        }
-
-        .world .mark {
-            color: #ffcc44;
-            font-size: 12dp;
-        }
-
-        .world.current {
-            border-color: #ffcc44;
+        #controls-panel .desc {
+            color: #cccccc;
         }
 
         #quit-btn {
@@ -53,10 +46,68 @@
 
         <p class="title">WORLDS</p>
         <!-- world-buttons -->
+        <div id="galleries-btn" class="button world" data-class-current="<!-- in-a-gallery -->">
+            <span class="key"></span>
+            <span class="name">Galleries</span>
+            <span class="mark" data-if="<!-- in-a-gallery -->">current</span>
+        </div>
 
         <div id="quit-btn" class="button">Quit</div>
         <p class="hint" data-if="seeded">World seed {{seed}}</p>
         <p class="hint">Esc also resumes</p>
+    </div>
+
+    <!-- Controls reference. The rows that differ between flying and orbiting follow the world. -->
+    <div id="controls-panel" class="panel" data-if="ready">
+        <p class="title">CONTROLS</p>
+
+        <div data-if="free">
+            <div class="row"><span class="key">W A S D</span><span class="desc">Move</span></div>
+            <div class="row"><span class="key">Q / E</span><span class="desc">Up / down</span></div>
+            <div class="row"><span class="key">[ / ]</span><span class="desc">Slower / faster (hold)</span></div>
+            <div class="row"><span class="key">Mouse</span><span class="desc">Look around</span></div>
+            <div class="row"><span class="key">Wheel</span><span class="desc">Zoom</span></div>
+        </div>
+        <div data-if="walks">
+            <div class="row"><span class="key">W A S D</span><span class="desc">Walk</span></div>
+            <div class="row"><span class="key">Space</span><span class="desc">Jump</span></div>
+            <div class="row"><span class="key">[ / ]</span><span class="desc">Slower / faster (hold)</span></div>
+            <div class="row"><span class="key">Mouse</span><span class="desc">Look around</span></div>
+            <div class="row"><span class="key">Wheel</span><span class="desc">Zoom</span></div>
+        </div>
+        <div data-if="bird">
+            <div class="row"><span class="key">Space</span><span class="desc">Flap (hold)</span></div>
+            <div class="row"><span class="key">W A S D</span><span class="desc">Walk (when landed)</span></div>
+            <div class="row"><span class="key">W</span><span class="desc">Forward (less climb)</span></div>
+            <div class="row"><span class="key">S</span><span class="desc">Brake, go back, land</span></div>
+            <div class="row"><span class="key">A / D</span><span class="desc">Bank, then level</span></div>
+            <div class="row"><span class="key">[ / ]</span><span class="desc">Slower / faster (hold)</span></div>
+            <div class="row"><span class="key">Mouse</span><span class="desc">Bank / nose up, down</span></div>
+            <div class="row"><span class="key">Wheel</span><span class="desc">Zoom</span></div>
+        </div>
+        <div data-if="led">
+            <div class="row"><span class="key">Space</span><span class="desc">Hold / go on</span></div>
+            <div class="row"><span class="key">Left / Right</span><span class="desc">Wind (hold)</span></div>
+            <div class="row"><span class="key">R</span><span class="desc">From the start</span></div>
+            <div class="row" data-if="seeded"><span class="key">F</span><span class="desc">Take over</span></div>
+        </div>
+        <div data-if="orbits">
+            <div class="row"><span class="key">Mouse</span><span class="desc">Circle the model</span></div>
+            <div class="row"><span class="key">Wheel</span><span class="desc">Closer / further</span></div>
+        </div>
+
+        <div class="separator"/>
+
+        <div class="row" data-if="seeded && !led"><span class="key">F</span><span class="desc">Free / walk / bird</span></div>
+        <div class="row"><span class="key">- / =</span><span class="desc">Time of day</span></div>
+        <div class="row"><span class="key">F6</span><span class="desc">Shadows</span></div>
+        <div class="row"><span class="key">F9</span><span class="desc">Smoothing</span></div>
+        <div class="row" data-if="seeded"><span class="key">K</span><span class="desc">Weather</span></div>
+        <div class="row" data-if="seeded"><span class="key">M</span><span class="desc">Map size / hide</span></div>
+        <div class="row" data-if="treed"><span class="key">L</span><span class="desc">Tree detail</span></div>
+        <div class="row" data-if="seeded"><span class="key">C</span><span class="desc">Collisions</span></div>
+        <div class="row" data-if="seeded"><span class="key">V</span><span class="desc">Show colliders</span></div>
+        <div class="row"><span class="key">Enter</span><span class="desc">Profiler</span></div>
     </div>
 </body>
 </rml>

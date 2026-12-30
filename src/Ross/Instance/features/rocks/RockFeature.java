@@ -2,15 +2,19 @@ package Ross.Instance.features.rocks;
 
 import Ross.Modules.made.MadeStore;
 import Ross.Modules.made.TextureRecipe;
+import Ross.Modules.physics.Colliders;
+import Ross.Modules.physics.PhysicsFeature;
 import Ross.Modules.render.DrawnGround;
 import Ross.Modules.render.RenderFeature;
 import Ross.Modules.rock.RockCatalog;
 import Ross.Modules.rock.RockKind;
+import Ross.Modules.scatter.ScatterModel;
 import Ross.Modules.scatter.Squares;
 import Ross.Modules.scene.FeatureLoader;
 import Ross.Modules.scene.SceneFeature;
 import Ross.Modules.stone.StoneFiles;
 import Ross.Modules.stone.StoneRecipe;
+import Ross.Modules.world.terrain.stream.LandBelow;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -21,6 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * The rocks that lie about a world, and the textures of its stones. The meshes of its library are made on workers while
@@ -35,19 +40,24 @@ public final class RockFeature implements SceneFeature {
     private final MadeStore    store, shared;
     private final RockCatalog  catalog;
     private final RockRenderer renderer;
+    private final RockPhysics  physics;
 
     /**
      * @param store  of the world, which keeps its rocks
      * @param shared by all worlds, which keeps the textures of the stones: each is the same wherever it is used
+     * @param land   the same ground as is drawn, one for each that asks
      */
-    public RockFeature(MadeStore store, MadeStore shared, RockCatalog catalog, Squares squares, DrawnGround ground) {
+    public RockFeature(MadeStore store, MadeStore shared, RockCatalog catalog, Squares squares, DrawnGround ground, Supplier<LandBelow> land) {
         this.store    = store;
         this.shared   = shared;
         this.catalog  = catalog;
         this.renderer = new RockRenderer(catalog, squares, ground);
+        this.physics  = new RockPhysics(catalog, squares, land);
     }
 
     @Override public RenderFeature renderer() { return renderer; }
+
+    @Override public PhysicsFeature<?> physics() { return physics; }
 
     @Override
     public void load(FeatureLoader loader) {
@@ -59,7 +69,11 @@ public final class RockFeature implements SceneFeature {
         // One load per rock, so that the loading bar moves.
         for (RockKind kind : catalog.kinds()) {
             loader.load("rocks:" + kind.id(),
-                    cancelled -> store.get(new RockRecipe(kind), cancelled),
+                    cancelled -> {
+                        ScatterModel rock = store.get(new RockRecipe(kind), cancelled);
+                        if (rock != null && Colliders.possible()) physics.add(kind, rock);
+                        return rock;
+                    },
                     rock -> renderer.upload(kind, rock));
         }
 

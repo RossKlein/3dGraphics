@@ -30,6 +30,9 @@ import Ross.Modules.math.Vec4f;
  * @param hazeBend     1 if it does so evenly, more if hardly at first and then ever faster
  * @param aspect       window width / height
  * @param fov          vertical field of view in degrees
+ * @param clear        see {@link Camera}
+ * @param centre       the place that the world is drawn around, at any height. It is that of the camera, unless that comes down on a place
+ *                     from afar: all that it is going to see has to be there from the start
  * @param air          clouds and wind
  */
 public record FrameSnapshot(
@@ -48,6 +51,8 @@ public record FrameSnapshot(
         float hazeBend,
         float aspect,
         float fov,
+        float clear,
+        Vec3f centre,
         Air   air) {
 
     /**
@@ -56,9 +61,14 @@ public record FrameSnapshot(
      */
     private static final float SUN_LEAN = 0.85f;
 
-    static FrameSnapshot of(Camera camera, float timeOfDay, SceneConfig config, float aspect, Air air) {
+    static FrameSnapshot of(Camera camera, Vec3f centre, float timeOfDay, SceneConfig config, float aspect, Air air) {
         Mat4f view       = camera.rotation().toMatrix();
-        Mat4f projection = new Mat4f().infinitePerspective(camera.fov(), aspect, config.nearPlane());
+        Haze  haze       = Haze.from(camera.position().y, config);
+        return of(view, camera, centre, near(camera, aspect, config), timeOfDay, haze.start(), haze.density(), haze.bend(), aspect, air);
+    }
+
+    private static FrameSnapshot of(Mat4f view, Camera camera, Vec3f centre, float near, float timeOfDay, float hazeStart, float hazeDensity, float hazeBend, float aspect, Air air) {
+        Mat4f projection = new Mat4f().infinitePerspective(camera.fov(), aspect, near);
 
         float angle  = (float) ((timeOfDay - 0.5f) * 2.0 * Math.PI);
         Vec3f sunDir = new Vec3f((float) Math.sin(angle), (float) Math.cos(angle), SUN_LEAN).normalize();
@@ -81,14 +91,45 @@ public record FrameSnapshot(
             sunIntensity   = Math.max(0f, sunDir.y) * (float) Math.sqrt(1 + SUN_LEAN * SUN_LEAN);
         }
 
-        Haze haze = Haze.from(camera.position().y, config);
         return new FrameSnapshot(view, projection, camera.position(), camera.rotation(), timeOfDay, sunDir, sunIntensity, sunColor,
-                haze.start(), sunScreenX, sunScreenY, haze.density(), haze.bend(), aspect, camera.fov(), air);
+                hazeStart, sunScreenX, sunScreenY, hazeDensity, hazeBend, aspect, camera.fov(), camera.clear(), centre, air);
+    }
+
+    /**
+     * Metres that have to be clear for the picture to begin later than its world says, which the depth of what is far off gains by. If it is
+     * less there may still be leaves and the like, which nobody runs into.
+     */
+    private static final float OPEN = 50;
+
+    /** Where the picture begins, along the middle of it: not even in its corners beyond what is clear around the camera. */
+    private static float near(Camera camera, float aspect, SceneConfig config) {
+        float   begins = (float) (camera.clear() / corner(camera.fov(), aspect));
+        boolean open   = camera.clear() >= OPEN && camera.clear() < Float.MAX_VALUE;
+        return open ? begins : Math.min(config.nearPlane(), begins);
     }
 
     /** The same moment seen by another camera. */
-    FrameSnapshot from(Camera camera, SceneConfig config) {
-        return of(camera, timeOfDay, config, aspect, air);
+    FrameSnapshot from(Camera camera, Vec3f centre, SceneConfig config) {
+        return of(camera, centre, timeOfDay, config, aspect, air);
+    }
+
+    /** The same moment drawn by a camera in the same place that is turned another way and sees no less. */
+    FrameSnapshot drawnAs(Quaternion rotation, float fov) {
+        float  begins = -projection.m23() / 2;
+        double was    = corner(this.fov, aspect), is = corner(fov, aspect);
+        Camera camera = new Camera(cameraPos, rotation, fov, clear);
+        return of(rotation.toMatrix(), camera, centre, (float) (begins * was / is), timeOfDay, hazeStart, hazeDensity, hazeBend, aspect, air);
+    }
+
+    /** How far off a corner of the picture is, for each metre along its middle. */
+    private static double corner(double fov, double aspect) {
+        double up = Math.tan(Math.toRadians(fov / 2));
+        return Math.sqrt(1 + up * up * (1 + aspect * aspect));
+    }
+
+    /** Metres from the camera to the place that the world is drawn around: 0 unless it comes down on that from afar, see {@link #centre}. */
+    public double left() {
+        return Math.hypot(Math.hypot(centre.x() - cameraPos.x(), centre.y() - cameraPos.y()), centre.z() - cameraPos.z());
     }
 
     /** Which way the camera looks, in radians clockwise from north, which is towards -z. */
@@ -105,7 +146,7 @@ public record FrameSnapshot(
         return Math.asin(Math.max(-1, Math.min(1, up)));
     }
 
-    Camera camera() { return new Camera(cameraPos, rotation, fov); }
+    Camera camera() { return new Camera(cameraPos, rotation, fov, clear); }
 
     /** GLSL-compatible smoothstep. */
     private static float smoothstep(float edge0, float edge1, float x) {

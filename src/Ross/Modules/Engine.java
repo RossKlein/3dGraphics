@@ -14,6 +14,7 @@ public class Engine {
     protected Runnable updateLoop(JobModule jobModule) {
         return () -> {
             Profiler.join(Lane.TICK);
+            keepTimerFine();
 
             final long TIME_PER_TICK = (long) (1e9 / jobModule.config.ticksPerSecond());
             long lastTime, thisTime, elapsedTime, sleepTime = 0;
@@ -51,10 +52,10 @@ public class Engine {
             thisTime = System.nanoTime();
             elapsedTime = thisTime-lastTime;
             deltaTime = elapsedTime / 1e9;
-            if (jobModule.settings.now().maxFps() != maxFps) {
-                maxFps       = jobModule.settings.now().maxFps();
+            if (jobModule.maxFps() != maxFps) {
+                maxFps       = jobModule.maxFps();
                 timePerFrame = maxFps > 0 ? (long) (1e9 / maxFps) : 0;
-                sleepTime    = 0;    // the time that is owed was counted with the old limit
+                sleepTime    = elapsedTime - timePerFrame;    // none is owed or to be waited for yet, as that was counted with the old limit
             }
             sleepTime += timePerFrame - elapsedTime;
             lastTime = thisTime;
@@ -73,6 +74,22 @@ public class Engine {
         }
         // The update thread may be waiting on a tick; shutdown releases it.
         jobModule.scheduler.shutdown();
+    }
+
+    /**
+     * Java asks Windows for its fine timer only while a thread sleeps some number of milliseconds that ten does not divide. A tick's
+     * pause of just ten could last over twenty, which was seen as a jolt in flight. One thread that never wakes keeps it fine for all.
+     */
+    private static void keepTimerFine() {
+        Thread sleeper = new Thread(() -> {
+            try {
+                Thread.sleep(Long.MAX_VALUE);
+            } catch (InterruptedException e) {
+                // the program ends
+            }
+        }, "keeps the timer fine");
+        sleeper.setDaemon(true);
+        sleeper.start();
     }
 
     private void sleep(long time) {

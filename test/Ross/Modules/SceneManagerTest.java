@@ -12,6 +12,9 @@ import Ross.Modules.scene.FeatureLoader;
 import Ross.Modules.scene.SceneDefinition;
 import Ross.Modules.scene.SceneFeature;
 import Ross.Modules.scene.SceneManager;
+import Ross.Modules.tree.V;
+import Ross.Modules.view.Led;
+import Ross.Modules.view.Sequence;
 import Ross.Modules.view.Tick;
 
 import java.util.List;
@@ -26,6 +29,7 @@ public final class SceneManagerTest {
         Check.run("a replaced world is freed once it is not drawn and its jobs have ended",
                 SceneManagerTest::swap);
         Check.run("a second request drops the world that is still loading", SceneManagerTest::secondRequest);
+        Check.run("a world follows by itself once the sequence before it has ended and it is ready", SceneManagerTest::follows);
         Check.finish();
     }
 
@@ -114,11 +118,61 @@ public final class SceneManagerTest {
         scheduler.shutdown();
     }
 
+    private static void follows() throws Exception {
+        // Ready long before the end: it waits for that.
+        JobScheduler scheduler = new JobScheduler(3, 2);
+        SceneManager scenes = opening(scheduler, 0.4, new Fake());
+        scheduler.drainGl(Double.MAX_VALUE);
+        for (int i = 0; i < 5; i++) tick(scenes);
+        Check.equal("opening", drawn(scenes), "drawn before the sequence has ended");
+        play(scenes, 1.2);
+        Check.equal("land", drawn(scenes), "drawn after it");
+        scheduler.shutdown();
+
+        // Not ready at the end: the last picture stays until it is.
+        scheduler = new JobScheduler(3, 2);
+        Fake land = new Fake();
+        land.started = new CountDownLatch(1);
+        land.release = new CountDownLatch(1);
+        scenes = opening(scheduler, 0.1, land);
+        scheduler.drainGl(Double.MAX_VALUE);
+        Check.await(land.started, "the load of the land to start");
+        play(scenes, 0.3);
+        Check.equal("opening", drawn(scenes), "drawn while the land is not ready");
+        Check.equal(true, scenes.loading() != null, "whether it says that it waits");
+        land.release.countDown();
+        for (int i = 0; i < 200 && !drawn(scenes).equals("land"); i++) {
+            scheduler.drainGl(Double.MAX_VALUE);
+            play(scenes, 0.01);
+        }
+        Check.equal("land", drawn(scenes), "drawn once it is");
+        scheduler.shutdown();
+    }
+
+    private static SceneManager opening(JobScheduler scheduler, double seconds, Fake land) {
+        SceneManager scenes = new SceneManager(scheduler, LiveSettings.of(UserSettings.DEFAULT));
+        scenes.request(new SceneDefinition("opening", SceneConfig.OPENING,
+                settings -> Led.flying(new Sequence(seconds), at -> new V(0, 0, 0), at -> new V(1, 0, 0)),
+                () -> List.of(new Fake()),
+                List::of).followedBy(() -> world("land", land)));
+        scenes.start(ASPECT);
+        return scenes;
+    }
+
+    /** Ticks for some time, as sequences go by the clock. */
+    private static void play(SceneManager scenes, double seconds) throws InterruptedException {
+        long until = System.nanoTime() + (long) (seconds * 1e9);
+        while (System.nanoTime() < until) {
+            tick(scenes);
+            Thread.sleep(5);
+        }
+    }
+
     // ---- Helpers ----------------------------------------------------------
 
     private static SceneDefinition world(String name, Fake feature) {
         return new SceneDefinition(name, SceneConfig.OVERWORLD,
-                settings -> (camera, input, seconds) -> camera,
+                settings -> (camera, input, seconds, in) -> camera,
                 () -> List.of(feature),
                 List::of);
     }

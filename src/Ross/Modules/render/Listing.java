@@ -10,7 +10,7 @@ public abstract class Listing {
 
     /** The numbers of the pictures: first the layers of the shadow map, then these. */
     public static final int SCREEN = ShadowFrame.LAYERS, PANORAMA = SCREEN + 1, PICTURES = PANORAMA + 1;
-    private static final String[] NAMES = {"near shadows", "middle shadows", "far shadows", "screen", "panorama"};
+    private static final String[] NAMES = {"near shadows", "middle shadows", "far shadows", "farthest shadows", "screen", "panorama"};
 
     private final String name;
     /** Nanoseconds that {@link #pick} took the last time. */

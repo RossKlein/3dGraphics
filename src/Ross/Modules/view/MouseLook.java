@@ -9,6 +9,9 @@ final class MouseLook {
     // Direction in camera space.
     private static final Vec3f UP = new Vec3f(0, 1, 0);
 
+    /** Degrees above and below level that somebody can look who stands upright. */
+    private static final double STEEPEST = 88;
+
     private MouseLook() { }
 
     /**
@@ -27,5 +30,13 @@ final class MouseLook {
         Quaternion turned = rotation.mult(rotation, pitch);
         // Rounding errors would otherwise build up from tick to tick.
         return rotation.mult(yaw, turned).normalize();
+    }
+
+    /** As {@link #turn}, but never past straight up or down. */
+    static Quaternion turnUpright(Quaternion rotation, float mouseX, float mouseY, float sensitivity) {
+        if (mouseX == 0 && mouseY == 0) return rotation;
+        double pitch = Math.toDegrees(Attitude.of(rotation).pitch());
+        double up    = Math.max(-STEEPEST - pitch, Math.min(STEEPEST - pitch, -sensitivity * mouseY));
+        return turn(rotation, mouseX, (float) (-up / sensitivity), sensitivity);
     }
 }

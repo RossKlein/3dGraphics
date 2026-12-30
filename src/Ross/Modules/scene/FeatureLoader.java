@@ -15,17 +15,23 @@ public final class FeatureLoader {
     private final JobGroup     group;
     private final Job          rendererReady;
     private final List<Job>    pending;
+    private final int          pictureHeight;
 
     /**
      * @param rendererReady the job that initialises the feature's renderer, or null if it has none
      * @param pending       receives a job for each load; the world is ready when all of them are done
+     * @param pictureHeight see {@link #pictureHeight}
      */
-    FeatureLoader(JobScheduler scheduler, JobGroup group, Job rendererReady, List<Job> pending) {
+    FeatureLoader(JobScheduler scheduler, JobGroup group, Job rendererReady, List<Job> pending, int pictureHeight) {
         this.scheduler     = scheduler;
         this.group         = group;
         this.rendererReady = rendererReady;
         this.pending       = pending;
+        this.pictureHeight = pictureHeight;
     }
+
+    /** Pixels that the world is drawn with from the top to the bottom, as of now, so that nothing finer is loaded than can be seen. */
+    public int pictureHeight() { return pictureHeight; }
 
     /**
      * Runs {@code load} on a worker, then {@code upload} with its result on the GL thread, once the feature's renderer

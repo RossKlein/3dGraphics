@@ -4,6 +4,7 @@ import Ross.Instance.features.clouds.CloudFeature;
 import Ross.Instance.features.mist.MistRenderer;
 import Ross.Instance.features.mist.ShaftRenderer;
 import Ross.Instance.features.corals.CoralFeature;
+import Ross.Instance.features.dive.DiveFeature;
 import Ross.Instance.features.accents.AccentFeature;
 import Ross.Instance.features.accents.AccentGalleryFeature;
 import Ross.Instance.features.grass.GrassGalleryFeature;
@@ -16,6 +17,7 @@ import Ross.Instance.features.rocks.StoneGalleryFeature;
 import Ross.Instance.features.sea.SeaRenderer;
 import Ross.Instance.features.sky.SkyRenderer;
 import Ross.Instance.features.teapot.TeapotFeature;
+import Ross.Instance.features.terrain.FarLandFeature;
 import Ross.Instance.features.terrain.SurroundingsRenderer;
 import Ross.Instance.features.terrain.TerrainFeature;
 import Ross.Instance.features.trees.ForestFeature;
@@ -29,11 +31,16 @@ import Ross.Modules.render.GodRaysPass;
 import Ross.Modules.rock.RockCatalog;
 import Ross.Modules.rock.RockKind;
 import Ross.Modules.rock.RockSize;
+import Ross.Modules.scene.Scene;
 import Ross.Modules.scene.SceneDefinition;
 import Ross.Modules.scene.SceneFeature;
+import Ross.Modules.view.Dive;
 import Ross.Modules.view.FreeFly;
+import Ross.Modules.view.HandOver;
+import Ross.Modules.view.Modes;
 import Ross.Modules.view.Orbit;
 import Ross.Modules.view.Tick;
+import Ross.Modules.world.terrain.LandingPlace;
 import Ross.Modules.world.terrain.TerrainPipeline;
 import Ross.Modules.world.terrain.region.Region;
 import Ross.Modules.world.terrain.region.RegionCoord;
@@ -62,32 +69,37 @@ public final class Worlds {
      * for before the world is loaded, the same one every time.
      */
     public static SceneDefinition overworld(long seed) {
-        if (seed == SceneConfig.OVERWORLD.seed()) return overworld(SceneConfig.OVERWORLD);
+        if (seed == SceneConfig.OVERWORLD.seed()) return overworld(SceneConfig.OVERWORLD, null);
 
         SceneConfig config = SceneConfig.OVERWORLD.withSeed(seed);
         return new SceneDefinition(
                 "overworld",
                 config,
-                settings -> new FreeFly(config.flySpeed(), settings),
+                settings -> new Modes(config.flySpeed(), settings),
                 List::of,
                 List::of,
-                cancelled -> overworld(config.withStartPosition(startPlace(seed, cancelled))));
+                cancelled -> overworld(config.withStartPosition(startPlace(seed, cancelled)), null));
     }
 
-    private static SceneDefinition overworld(SceneConfig config) {
+    /** @param landing where the dive leads to, or null if that is still to be looked for once it is wanted */
+    private static SceneDefinition overworld(SceneConfig config, LandingPlace landing) {
         return new SceneDefinition(
                 "overworld",
                 config,
-                settings -> new FreeFly(config.flySpeed(), settings),
-                () -> overworldFeatures(config),
+                settings -> new HandOver(new Modes(config.flySpeed(), settings), settings),
+                () -> overworldFeatures(config, landing),
                 () -> List.of(new GodRaysPass()));
     }
 
-    /** New each time. The rocks, trees, bushes and corals lie and stand where the ground's streaming has them placed, so they share its store. */
-    private static List<SceneFeature> overworldFeatures(SceneConfig config) {
+    /**
+     * New each time. The rocks, trees, bushes and corals lie and stand where the ground's streaming has them placed, so they share its store.
+     */
+    private static List<SceneFeature> overworldFeatures(SceneConfig config, LandingPlace landing) {
         MadeStore      made    = MadeStore.of(Long.toHexString(config.seed()));
         TerrainFeature terrain = new TerrainFeature(sharedStore(), config);
+        FarLandFeature beyond  = terrain.farLand(made);
         MistRenderer   mist    = new MistRenderer(terrain.drawnGround());
+        DiveFeature    dive    = new DiveFeature(terrain, beyond, landing, cancelled -> findLanding(config.seed(), cancelled));
         return List.of(
                 SceneFeature.drawing(new SkyRenderer()),
                 // before the ground, much of which they hide, so that it is not lit there
@@ -95,15 +107,17 @@ public final class Worlds {
                 new AccentFeature(sharedStore(), terrain.squares()),
                 SceneFeature.drawing(new GrassRenderer(terrain.drawnGround())),
                 terrain,
+                beyond,
                 SceneFeature.drawing(new SurroundingsRenderer(terrain.drawnGround())),
-                new RockFeature(made, sharedStore(), terrain.rocks(), terrain.squares(), terrain.drawnGround()),
+                new RockFeature(made, sharedStore(), terrain.rocks(), terrain.squares(), terrain.drawnGround(), terrain::below),
                 new CoralFeature(sharedStore(), terrain.squares(), terrain.drawnGround()),
                 SceneFeature.drawing(new SeaRenderer(terrain.drawnGround())),
                 SceneFeature.drawing(terrain.water()),
                 new CloudFeature(),    // over all water
                 SceneFeature.drawing(mist),
                 SceneFeature.drawing(new ShaftRenderer(terrain.drawnGround(), mist)),
-                new MinimapFeature(terrain.regions()),
+                new MinimapFeature(terrain.regions(), dive::isPlaying),
+                dive,
                 clearingOut(made));
     }
 
@@ -200,6 +214,43 @@ public final class Worlds {
                          (region.firstCellZ + z) * (float) RegionCoord.CELL_SIZE);
     }
 
+    // ---- The way down to the nest ------------------------------------------
+
+    /** What the dive is called, which is no scene of its own. */
+    public static final String DIVE = "dive";
+
+    /** Whether a scene of this name is land made from its seed, and not a gallery or space. */
+    public static boolean isLand(String name) { return name.equals(OVERWORLD.name()); }
+
+    /**
+     * An overworld for whoever begins with the dive in it: it is loaded around the tree by the coast that this leads to, the same one every
+     * time. One that is there already can play it as well, see {@link DiveFeature}.
+     */
+    public static SceneDefinition dive(long seed) {
+        SceneConfig config = SceneConfig.OVERWORLD.withSeed(seed);
+        return new SceneDefinition(
+                OVERWORLD.name(),
+                config,
+                settings -> new Modes(config.flySpeed(), settings),
+                List::of,
+                List::of,
+                cancelled -> {
+                    LandingPlace landing = findLanding(seed, cancelled);
+                    if (landing != null) return overworld(config.withStartPosition(new Dive(landing.top(), landing.seaward()).centre()), landing);
+                    if (cancelled.getAsBoolean()) return null;
+                    throw new IllegalStateException("No tree by a coast to come down to in the world of seed " + Long.toHexString(seed));
+                });
+    }
+
+    /** With a pipeline of its own, as this may run beside those of a world. */
+    private static LandingPlace findLanding(long seed, BooleanSupplier cancelled) {
+        return LandingPlace.find(new TerrainPipeline(seed), SEARCHED, cancelled);
+    }
+
+    /** The seed of the land that a scene shows, or the usual one. */
+    public static long seedOf(Scene scene) {
+        return isLand(scene.name()) ? scene.view().config().seed() : OVERWORLD.config().seed();
+    }
     public static final SceneDefinition TEAPOT = new SceneDefinition(
             "teapot",
             SceneConfig.TEAPOT,

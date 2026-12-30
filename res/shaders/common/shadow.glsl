@@ -3,7 +3,7 @@
 #include "common/cloudshade.glsl"
 #include "common/shadowbox.glsl"
 
-// Three layers of ever wider boxes round the camera.
+// Layers of ever wider boxes round the camera, or round the place that it comes down on from afar.
 layout(binding = 7) uniform sampler2DArrayShadow shadowMaps;
 layout(binding = 6) uniform sampler2DArray       shadowDepths;    // the same, to read what depth is in them
 
@@ -12,7 +12,7 @@ const float SHADOW_MARGIN = 500.0;
 
 const float SHADOW_OFFSET  = 1.5;    // texels that a point is moved out along its face before it is looked up
 const float SHADOW_BIAS    = 0.7;    // and texels nearer to the sun, more the more the face is turned from it
-const float SHADOW_BLUR[3] = float[](1.0, 1.3, 1.6);    // texels between taps, by layer; the first has softShadow
+const float SHADOW_BLUR[SHADOW_LAYERS] = float[](1.0, 1.3, 1.6, 1.0);    // texels between taps, by layer; the first has softShadow
 
 // The sun is no point, so a shadow is the softer the further off what casts it is: that of a high leaf more than that of
 // a trunk at its foot.  In the nearest layer alone, as the others blur by more than this anyway.
@@ -80,7 +80,7 @@ float shadowLayer(int layer, vec3 rel, vec3 n, float facing, out float edge) {
                    * float((2 - abs(x)) * (2 - abs(y)));
         }
     }
-    return sum / 16.0;
+    return layer == SHADOW_LAYERS - 1 ? mix(1.0, sum / 16.0, uShadowPieces.z) : sum / 16.0;
 }
 
 // Under a cloud, how much of the sun's light still comes through, from all over the cloud: nothing there casts a shadow.
@@ -90,10 +90,11 @@ float mapShadow(vec3 rel, vec3 n);
 
 // The share of the sun that reaches a point in the air, at one look, with hard edges between the layers.  shadow/marks.glsl has to know of it.
 float airShadow(vec3 rel) {
-    for (int layer = 0; layer < 3; layer++) {
+    for (int layer = 0; layer < SHADOW_LAYERS; layer++) {
         vec3 p = inLayer(layer, rel);
         if (2.0 * max(abs(p.x - 0.5), abs(p.y - 0.5)) >= 1.0 - SHADOW_BLEND || p.z >= 1.0) continue;
-        return mix(1.0, textureGrad(shadowMaps, vec4(p.xy, float(layer), p.z), vec2(0.0), vec2(0.0)), uShadowTexel.w);
+        return mix(1.0, textureGrad(shadowMaps, vec4(p.xy, float(layer), p.z), vec2(0.0), vec2(0.0)),
+                   layer == SHADOW_LAYERS - 1 ? uShadowPieces.y * uShadowPieces.z : uShadowPieces.y);
     }
     return 1.0;
 }
@@ -108,20 +109,20 @@ float sunShadow(vec3 rel, vec3 n) {
 
 // The same without clouds.
 float mapShadow(vec3 rel, vec3 n) {
-    float strength = uShadowTexel.w;
+    float strength = uShadowPieces.y;
     if (strength <= 0.0) return 1.0;
     float facing = dot(n, uSunDir);
     // Turned from the sun it has none anyway, and counts as in shadow without a look.
     if (facing <= -0.1) return 1.0 - strength;
 
-    for (int layer = 0; layer < 3; layer++) {
+    for (int layer = 0; layer < SHADOW_LAYERS; layer++) {
         float edge;
         float lit = shadowLayer(layer, rel, n, facing, edge);
         if (edge >= 1.0) continue;
         float next = smoothstep(1.0 - SHADOW_BLEND, 1.0, edge);
         if (next > 0.0) {
             float ignored;
-            lit = mix(lit, layer < 2 ? shadowLayer(layer + 1, rel, n, facing, ignored) : 1.0, next);
+            lit = mix(lit, layer < SHADOW_LAYERS - 1 ? shadowLayer(layer + 1, rel, n, facing, ignored) : 1.0, next);
         }
         return mix(1.0, lit, strength);
     }
