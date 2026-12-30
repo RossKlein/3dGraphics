@@ -42,6 +42,8 @@ public class WorldKeys implements SceneFeature {
             new Entry(GLFW.GLFW_KEY_F8, "F8", "forest",    "Test forest",  false, seed -> Worlds.FOREST),
             new Entry(GLFW.GLFW_KEY_F11, "F11", "grasses", "Grass gallery", true, seed -> Worlds.GRASSES),
             new Entry(GLFW.GLFW_KEY_F10, "F10", "accents", "Shrub gallery", true, seed -> Worlds.ACCENTS),
+            new Entry(GLFW.GLFW_KEY_F12, "F12", Worlds.OPENING, "Opening", false, Worlds::opening),
+            new Entry(GLFW.GLFW_KEY_O, "O", "debug-opening", "Debug opening", false, Worlds::debugOpening),
             new Entry(GLFW.GLFW_KEY_N, "N", Worlds.DIVE, "Dive to the nest", false, Worlds::dive));
 
     /** An overworld that has not been seen before. Its seed is printed, so that it can be found again. */

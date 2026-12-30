@@ -18,6 +18,7 @@ import Ross.Modules.render.RenderFrame;
 import Ross.Modules.render.RenderStage;
 import Ross.Modules.scene.Scene;
 import Ross.Modules.scene.SceneManager;
+import Ross.Modules.space.SpacePath;
 import Ross.Modules.ui.RmlUi;
 import Ross.Modules.view.MovementController;
 import Ross.Modules.view.Sequence;
@@ -198,10 +199,11 @@ public class ControlsHud implements RenderFeature {
 
         Sequence sequence = scene.view().sequence();
         rmlUi.setModelFloat("hud", "led", sequence != null ? 1f : 0f);
-        rmlUi.setModelFloat("hud", "space", 0f);
+        rmlUi.setModelFloat("hud", "space", world.equals(Worlds.OPENING) ? 1f : 0f);
         rmlUi.setModelString("hud", "moment", sequence == null ? "" : String.format(Locale.ROOT, "%.1f / %.0f s%s",
                 sequence.shown(), sequence.length(), sequence.isPlaying() ? "" : ", held"));
-        rmlUi.setModelString("hud", "earthAway", "");
+        rmlUi.setModelString("hud", "earthAway", !world.equals(Worlds.OPENING) ? ""
+                : String.format(Locale.ROOT, "%,.0f km", SpacePath.kilometresLeft(sequence.shown())));
 
         boolean stoned = world.equals(Worlds.STONES.name());
         rmlUi.setModelFloat("hud", "stoned", stoned ? 1f : 0f);

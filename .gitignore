@@ -7,3 +7,4 @@ out/*
 worlds/
 settings.properties
 profiles/
+fetched/

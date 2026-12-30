@@ -57,8 +57,8 @@ vec4 stoneFace(ivec4 stone, int layer, uint key, bool turned, vec4 p, vec2 dpdx,
 // fine, large  the point in metres, y across the beds; they may differ by whole repeats of their textures
 // n            normal of the surface there
 // away         metres from the camera
-vec4 stoneSurface(int slot, uint seed, bool free, vec3 fine, vec3 large, vec3 n, vec3 dpdx, vec3 dpdy, float away) {
-    ivec4 stone = uStones[slot];
+// stone        its layers, as in uStones
+vec4 stoneSurface(ivec4 stone, uint seed, bool free, vec3 fine, vec3 large, vec3 n, vec3 dpdx, vec3 dpdy, float away) {
     if (stone.z < 0) return vec4(0.0);      // not there yet
     bool  turned  = free && (stone.w & 1) == 0;
     float strong  = mix(STONE_KEPT, STONE_RELIEF, smoothstep(STONE_CLOSE.x, STONE_CLOSE.y, away));
@@ -87,6 +87,10 @@ vec4 stoneSurface(int slot, uint seed, bool free, vec3 fine, vec3 large, vec3 n,
 
     return vec4(weight.x * vec3(0.0, x.y, x.x) + weight.y * vec3(y.x, 0.0, y.y) + weight.z * vec3(z.xy, 0.0),
                 STONE_SHADE * dot(weight, vec3(x.z, y.z, z.z)));
+}
+
+vec4 stoneSurface(int slot, uint seed, bool free, vec3 fine, vec3 large, vec3 n, vec3 dpdx, vec3 dpdy, float away) {
+    return stoneSurface(uStones[slot], seed, free, fine, large, n, dpdx, dpdy, away);
 }
 
 // The same for the ground, and for the plates that are a skin of it: laid out in the world, its beds level, so that it

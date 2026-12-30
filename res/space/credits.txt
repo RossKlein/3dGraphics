@@ -1,0 +1,6 @@
+earth.jpg   NASA Earth Observatory, "Blue Marble: Next Generation" with topography and bathymetry, December 2004
+            world.topo.bathy.200412.3x5400x2700.jpg from assets.science.nasa.gov
+            Whoever uses it is asked to credit "NASA Earth Observatory".
+
+stars       NASA's Goddard Space Flight Center Scientific Visualization Studio, "Deep Star Maps 2020", by Ernie Wright; Gaia DR2: ESA/Gaia/DPAC
+            starmap_2020_16k.exr from assets.science.nasa.gov, which Ross.Instance.FetchStars fetches and makes fetched/stars.bin of

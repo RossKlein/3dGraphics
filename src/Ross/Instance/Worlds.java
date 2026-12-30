@@ -11,11 +11,14 @@ import Ross.Instance.features.grass.GrassGalleryFeature;
 import Ross.Instance.features.grass.GrassGalleryRenderer;
 import Ross.Instance.features.grass.GrassRenderer;
 import Ross.Instance.features.minimap.MinimapFeature;
+import Ross.Instance.features.rocks.AsteroidFeature;
 import Ross.Instance.features.rocks.RockFeature;
 import Ross.Instance.features.rocks.RockGalleryFeature;
 import Ross.Instance.features.rocks.StoneGalleryFeature;
 import Ross.Instance.features.sea.SeaRenderer;
 import Ross.Instance.features.sky.SkyRenderer;
+import Ross.Instance.features.space.DustRenderer;
+import Ross.Instance.features.space.SpaceFeature;
 import Ross.Instance.features.teapot.TeapotFeature;
 import Ross.Instance.features.terrain.FarLandFeature;
 import Ross.Instance.features.terrain.SurroundingsRenderer;
@@ -34,11 +37,14 @@ import Ross.Modules.rock.RockSize;
 import Ross.Modules.scene.Scene;
 import Ross.Modules.scene.SceneDefinition;
 import Ross.Modules.scene.SceneFeature;
+import Ross.Modules.space.SpacePath;
 import Ross.Modules.view.Dive;
 import Ross.Modules.view.FreeFly;
 import Ross.Modules.view.HandOver;
+import Ross.Modules.view.Led;
 import Ross.Modules.view.Modes;
 import Ross.Modules.view.Orbit;
+import Ross.Modules.view.Sequence;
 import Ross.Modules.view.Tick;
 import Ross.Modules.world.terrain.LandingPlace;
 import Ross.Modules.world.terrain.TerrainPipeline;
@@ -247,9 +253,32 @@ public final class Worlds {
         return LandingPlace.find(new TerrainPipeline(seed), SEARCHED, cancelled);
     }
 
-    /** The seed of the land that a scene shows, or the usual one. */
+    /** {@link SceneDefinition#name} of the opening. */
+    public static final String OPENING = "opening";
+
+    /** The flight through space that the game is to begin with, from its start. The land of the seed gets ready for the dive meanwhile. */
+    public static SceneDefinition opening(long seed) { return opening(seed, 0); }
+
+    /** Seconds of the opening that the one for finding faults leaves out. */
+    private static final double DEBUG_BEGINS = 14;
+
+    /** For finding faults in how it changes to the dive: it gets the land ready first, as the dive alone does, and then begins shortly before that. */
+    public static SceneDefinition debugOpening(long seed) { return opening(seed, DEBUG_BEGINS).onceNextIsReady(); }
+
+    private static SceneDefinition opening(long seed, double begins) {
+        Sequence sequence = new Sequence(begins, SpacePath.SECONDS, SpacePath.QUIET_FROM, SpacePath.QUIET_UNTIL);
+        return new SceneDefinition(
+                OPENING,
+                SceneConfig.OPENING.withSeed(seed),
+                settings -> Led.flying(sequence, SpacePath::eye, SpacePath::ahead),
+                () -> List.of(new SpaceFeature(sequence), new AsteroidFeature(MadeStore.of(Long.toHexString(seed)), sharedStore(), new RockCatalog(seed), sequence),
+                              SceneFeature.drawing(new DustRenderer())),
+                List::of).followedBy(() -> dive(seed));
+    }
+
+    /** The seed of the land that a scene shows or leads to, or the usual one. */
     public static long seedOf(Scene scene) {
-        return isLand(scene.name()) ? scene.view().config().seed() : OVERWORLD.config().seed();
+        return isLand(scene.name()) || scene.name().equals(OPENING) ? scene.view().config().seed() : OVERWORLD.config().seed();
     }
     public static final SceneDefinition TEAPOT = new SceneDefinition(
             "teapot",

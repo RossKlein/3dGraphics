@@ -193,6 +193,16 @@ public final class MeshPool {
     }
 
     /**
+     * Draws one mesh, whose record the shader looks up by its number and which is known to be in sight. The pool must be bound.
+     *
+     * @param number the shader finds it in {@code gl_BaseInstance}
+     */
+    public void draw(Range mesh, int number) {
+        glDrawElementsInstancedBaseVertexBaseInstance(GL_TRIANGLES, mesh.indexCount(), GL_UNSIGNED_SHORT,
+                (long) mesh.firstIndex() * Short.BYTES, 1, mesh.baseVertex(), number);
+    }
+
+    /**
      * Draws many meshes, each any number of times, in one call. What is in sight is for the caller to pick, as
      * {@link ScatterRenderer} does. The pool must be bound, and a buffer of draw commands
      * too, as {@link FrameList.Section#bind} does.
