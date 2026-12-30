@@ -16,7 +16,7 @@ layout(location = 1) uniform vec4 uClouds_[CLOUDS];   // where from the camera; 
 #include "space/ray.glsl"
 
 const vec3  COLOUR = vec3(0.52, 0.44, 0.36);    // gamma-encoded
-const float THICK  = 0.030;     // to tune: what the middle of one cloud keeps back
+const float THICK  = 0.110;     // to tune: what the middle of one cloud keeps back
 const float BRIGHT = 0.10;      // to tune: of the light on it
 const float AHEAD  = 0.62;      // how much of that goes on nearly the way it came, so that it glows around the sun
 const float ASIDE  = 0.35;      // what is seen from every side

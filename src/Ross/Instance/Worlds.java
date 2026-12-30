@@ -4,6 +4,7 @@ import Ross.Instance.features.clouds.CloudFeature;
 import Ross.Instance.features.mist.MistRenderer;
 import Ross.Instance.features.mist.ShaftRenderer;
 import Ross.Instance.features.corals.CoralFeature;
+import Ross.Instance.features.dive.BlackRenderer;
 import Ross.Instance.features.dive.DiveFeature;
 import Ross.Instance.features.accents.AccentFeature;
 import Ross.Instance.features.accents.AccentGalleryFeature;
@@ -105,7 +106,7 @@ public final class Worlds {
         TerrainFeature terrain = new TerrainFeature(sharedStore(), config);
         FarLandFeature beyond  = terrain.farLand(made);
         MistRenderer   mist    = new MistRenderer(terrain.drawnGround());
-        DiveFeature    dive    = new DiveFeature(terrain, beyond, landing, cancelled -> findLanding(config.seed(), cancelled));
+        DiveFeature    dive    = new DiveFeature(sharedStore(), terrain, beyond, landing, cancelled -> findLanding(config.seed(), cancelled));
         return List.of(
                 SceneFeature.drawing(new SkyRenderer()),
                 // before the ground, much of which they hide, so that it is not lit there
@@ -124,6 +125,7 @@ public final class Worlds {
                 SceneFeature.drawing(new ShaftRenderer(terrain.drawnGround(), mist)),
                 new MinimapFeature(terrain.regions(), dive::isPlaying),
                 dive,
+                SceneFeature.drawing(new BlackRenderer(dive::black)),
                 clearingOut(made));
     }
 
@@ -242,7 +244,7 @@ public final class Worlds {
                 List::of,
                 cancelled -> {
                     LandingPlace landing = findLanding(seed, cancelled);
-                    if (landing != null) return overworld(config.withStartPosition(new Dive(landing.top(), landing.seaward()).centre()), landing);
+                    if (landing != null) return overworld(config.withStartPosition(landing.nest().place().toVec3f()), landing);
                     if (cancelled.getAsBoolean()) return null;
                     throw new IllegalStateException("No tree by a coast to come down to in the world of seed " + Long.toHexString(seed));
                 });
@@ -250,7 +252,7 @@ public final class Worlds {
 
     /** With a pipeline of its own, as this may run beside those of a world. */
     private static LandingPlace findLanding(long seed, BooleanSupplier cancelled) {
-        return LandingPlace.find(new TerrainPipeline(seed), SEARCHED, cancelled);
+        return LandingPlace.find(new TerrainPipeline(seed), SEARCHED, Dive::ahead, cancelled);
     }
 
     /** {@link SceneDefinition#name} of the opening. */
@@ -260,7 +262,7 @@ public final class Worlds {
     public static SceneDefinition opening(long seed) { return opening(seed, 0); }
 
     /** Seconds of the opening that the one for finding faults leaves out. */
-    private static final double DEBUG_BEGINS = 14;
+    private static final double DEBUG_BEGINS = SpacePath.SECONDS - 3;
 
     /** For finding faults in how it changes to the dive: it gets the land ready first, as the dive alone does, and then begins shortly before that. */
     public static SceneDefinition debugOpening(long seed) { return opening(seed, DEBUG_BEGINS).onceNextIsReady(); }
@@ -270,7 +272,7 @@ public final class Worlds {
         return new SceneDefinition(
                 OPENING,
                 SceneConfig.OPENING.withSeed(seed),
-                settings -> Led.flying(sequence, SpacePath::eye, SpacePath::ahead),
+                settings -> Led.flying(sequence, SpacePath::eye, SpacePath::ahead, SpacePath::high),
                 () -> List.of(new SpaceFeature(sequence), new AsteroidFeature(MadeStore.of(Long.toHexString(seed)), sharedStore(), new RockCatalog(seed), sequence),
                               SceneFeature.drawing(new DustRenderer())),
                 List::of).followedBy(() -> dive(seed));

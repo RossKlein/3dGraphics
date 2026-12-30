@@ -152,7 +152,7 @@ public final class SceneManagerTest {
     private static SceneManager opening(JobScheduler scheduler, double seconds, Fake land) {
         SceneManager scenes = new SceneManager(scheduler, LiveSettings.of(UserSettings.DEFAULT));
         scenes.request(new SceneDefinition("opening", SceneConfig.OPENING,
-                settings -> Led.flying(new Sequence(seconds), at -> new V(0, 0, 0), at -> new V(1, 0, 0)),
+                settings -> Led.flying(new Sequence(seconds), at -> new V(0, 0, 0), at -> new V(1, 0, 0), at -> 70),
                 () -> List.of(new Fake()),
                 List::of).followedBy(() -> world("land", land)));
         scenes.start(ASPECT);

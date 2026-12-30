@@ -2,5 +2,17 @@ earth.jpg   NASA Earth Observatory, "Blue Marble: Next Generation" with topograp
             world.topo.bathy.200412.3x5400x2700.jpg from assets.science.nasa.gov
             Whoever uses it is asked to credit "NASA Earth Observatory".
 
+jupiter.jpg NASA/JPL/Space Science Institute, "Cassini's Best Maps of Jupiter (Cylindrical Map)", PIA07782
+            PIA07782.tif from assets.science.nasa.gov, 3601 x 1801, saved as 3600 x 1800
+
+moon.jpg    NASA's Goddard Space Flight Center Scientific Visualization Studio, "CGI Moon Kit", by Ernie Wright
+            lroc_color_poles_8k.tif from assets.science.nasa.gov, 8192 x 4096
+
+mars.jpg    NASA / Jet Propulsion Lab / USGS, Viking colour mosaic MDIM 2.1, in the public domain
+            Mars_Viking_MDIM21_ClrMosaic_1km.jpg from Wikimedia Commons, 21339 x 10670, saved as 8192 x 4096
+
+sun.jpg     NASA's Goddard Space Flight Center Scientific Visualization Studio, "Full Map of the Sun's Surface" (30362), by Marit Jentoft-Nilsen; STEREO and SDO
+            euvi_aia304_2012_carrington.tif from assets.science.nasa.gov, 4104 x 2304, saved as 4096 x 2048 and as brightness only
+
 stars       NASA's Goddard Space Flight Center Scientific Visualization Studio, "Deep Star Maps 2020", by Ernie Wright; Gaia DR2: ESA/Gaia/DPAC
             starmap_2020_16k.exr from assets.science.nasa.gov, which Ross.Instance.FetchStars fetches and makes fetched/stars.bin of

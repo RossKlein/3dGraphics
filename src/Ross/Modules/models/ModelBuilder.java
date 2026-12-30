@@ -28,6 +28,21 @@ public class ModelBuilder {
         return new Model(vaoId, indices.length, new int[]{ebo, vbo0, vbo1, vbo2});
     }
 
+    /** With two texture coordinates a vertex, for whoever binds the textures. */
+    public Model buildModel(float[] vertices, int[] indices, float[] colors, float[] normals, float[] uvCoordinates) {
+        int vaoId = GL30.glGenVertexArrays();
+        GL30.glBindVertexArray(vaoId);
+
+        int ebo  = bindIndices(indices);
+        int vbo0 = storeDataInAttributeList(0, 3, vertices);
+        int vbo1 = storeDataInAttributeList(1, 4, colors);
+        int vbo2 = storeDataInAttributeList(2, 3, normals);
+        int vbo3 = storeDataInAttributeList(3, 2, uvCoordinates);
+
+        GL30.glBindVertexArray(0);
+        return new Model(vaoId, indices.length, new int[]{ebo, vbo0, vbo1, vbo2, vbo3});
+    }
+
     public TexturedModel buildModel(float[] vertices, int[] indices, float[] colors, float[] normals,
                                     float[] uvCoordinates, Texture texture) {
         int vaoId = GL30.glGenVertexArrays();

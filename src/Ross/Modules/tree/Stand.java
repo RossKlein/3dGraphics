@@ -122,6 +122,12 @@ public final class Stand {
             return wood;
         }
 
+        /** Where something could be put on its limbs. None on a palm. */
+        public List<Perch> perches() {
+            if (habit == Habit.COCONUT || habit == Habit.CANE) return List.of();
+            return JungleTree.perches(Species.of(habit).spray, habit.roll(seed), seed, cell());
+        }
+
         private Cell cell() {
             SplittableRandom random = new SplittableRandom(seed);
             // Somewhere of its own, as the noise that bends its outline goes by the place.

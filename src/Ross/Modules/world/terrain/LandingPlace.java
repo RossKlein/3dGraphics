@@ -1,5 +1,7 @@
 package Ross.Modules.world.terrain;
 
+import Ross.Modules.nest.Nest;
+import Ross.Modules.nest.NestSite;
 import Ross.Modules.scatter.Square;
 import Ross.Modules.scatter.SquareKey;
 import Ross.Modules.tree.Stand;
@@ -9,16 +11,20 @@ import Ross.Modules.world.terrain.placement.Scatter;
 import Ross.Modules.world.terrain.region.Region;
 import Ross.Modules.world.terrain.region.RegionCoord;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
+import java.util.function.UnaryOperator;
 
 /**
- * A tall tree in the jungle a little way behind a coast, for something to come down on from over the sea.
+ * A nest on a tall tree in the jungle a little way behind a coast, for something to come down on from over the sea.
  *
- * @param top     of the tree, in the world
  * @param seaward unit vector along the ground to where the sea lies
  */
-public record LandingPlace(V top, V seaward) {
+public record LandingPlace(Nest nest, V seaward) {
 
     /** Metres from the coast that the tree stands at, about, and by how many more or fewer it may. */
     private static final float BEHIND = 280, GIVE = 100;
@@ -41,16 +47,21 @@ public record LandingPlace(V top, V seaward) {
     /** Of 3, enough not to look any further. */
     private static final double GOOD = 2.7;
 
-    /** Metres around the place within which the tallest tree is taken. */
+    /** Metres around the place within which the tallest trees are looked at. */
     private static final double NEAR = 110;
+
+    /** How many of those are, the tallest first, until a nest on one can be seen this well from where one comes, 0 to 1. */
+    private static final int    TREES = 4;
+    private static final double SEEN = .9;
 
     /**
      * Looks for one. Takes up to a few seconds, so it belongs on a worker.
      *
      * @param searched regions, in this order, until one of them has a good enough place
+     * @param ahead    unit vector along which one comes down, given the one to the sea
      * @return the same one every time, or null if there is none or it was cancelled
      */
-    public static LandingPlace find(TerrainPipeline pipeline, List<RegionCoord> searched, BooleanSupplier cancelled) {
+    public static LandingPlace find(TerrainPipeline pipeline, List<RegionCoord> searched, UnaryOperator<V> ahead, BooleanSupplier cancelled) {
         RegionCoord best  = null;
         int         bestX = 0, bestZ = 0;
         V           sea   = null;
@@ -76,9 +87,9 @@ public record LandingPlace(V top, V seaward) {
             if (most >= GOOD) break;
         }
         if (best == null) return null;
-        V top = tallest(pipeline, best, (best.firstCellX() + bestX) * (double) RegionCoord.CELL_SIZE,
-                        (best.firstCellZ() + bestZ) * (double) RegionCoord.CELL_SIZE, cancelled);
-        return top == null ? null : new LandingPlace(top, sea);
+        Nest nest = nest(pipeline, best, (best.firstCellX() + bestX) * (double) RegionCoord.CELL_SIZE,
+                         (best.firstCellZ() + bestZ) * (double) RegionCoord.CELL_SIZE, ahead.apply(sea), cancelled);
+        return nest == null ? null : new LandingPlace(nest, sea);
     }
 
     /** Null where it is as far to it on all sides. */
@@ -122,33 +133,40 @@ public record LandingPlace(V top, V seaward) {
         return region.shoreDistance(atX, atZ) < 0;
     }
 
-    /** The top of the tallest tree near a place, or null if none stands there or it was cancelled. */
-    private static V tallest(TerrainPipeline pipeline, RegionCoord where, double x, double z, BooleanSupplier cancelled) {
+    private record Candidate(TreeSquare stand, int tree, double tall) { }
+
+    /** On one of the tallest trees near a place, or null if none stands there or it was cancelled. */
+    private static Nest nest(TerrainPipeline pipeline, RegionCoord where, double x, double z, V ahead, BooleanSupplier cancelled) {
         // With its streams this time, as no tree stands in those.
         Region region = pipeline.region(where, cancelled);
         if (region == null) return null;
+        // The rocks that trees keep off may ask for the one beside it.
+        Map<RegionCoord, Region> regions = new HashMap<>(Map.of(where, region));
         TreeSquare.Trees layer = TreeSquare.Trees.TREES;
         Scatter trees = pipeline.scatters.stream().filter(each -> each.layers().contains(layer)).findFirst().orElseThrow();
-        V      top  = null;
-        double most = 0;
+        List<Candidate> all = new ArrayList<>();
         for (int sz = square(z - NEAR); sz <= square(z + NEAR); sz++) {
             for (int sx = square(x - NEAR); sx <= square(x + NEAR); sx++) {
-                SquareKey  key   = new SquareKey(layer, sx, sz);
-                TreeSquare stand = (TreeSquare) trees.place(key, coord -> coord.equals(where) ? region : null, cancelled);
+                TreeSquare stand = (TreeSquare) trees.place(new SquareKey(layer, sx, sz), coord -> regions.computeIfAbsent(coord, other -> pipeline.region(other, cancelled)), cancelled);
                 if (stand == null) return null;
                 for (int i = 0; i < stand.count(); i++) {
-                    float[] place = stand.place();
-                    int     at    = i * Square.PLACE;
-                    double  treeX = key.minX() + place[at], treeZ = key.minZ() + place[at + 2];
-                    double  tall  = place[at + 3] * Stand.SHAPES.get(stand.kind()[i]).height();
-                    if (tall <= most || Math.hypot(treeX - x, treeZ - z) > NEAR) continue;
-                    most = tall;
-                    top  = new V(treeX, place[at + 1] + tall, treeZ);
+                    V foot = stand.foot(i);
+                    if (Math.hypot(foot.x() - x, foot.z() - z) > NEAR) continue;
+                    all.add(new Candidate(stand, i, stand.place()[i * Square.PLACE + 3] * Stand.SHAPES.get(stand.kind()[i]).height()));
                 }
             }
         }
-        return top;
+        all.sort(Comparator.comparingDouble(Candidate::tall).reversed());
+        NestSite best  = null;
+        int      tried = 0;
+        for (Candidate each : all) {
+            if (cancelled.getAsBoolean()) return null;
+            NestSite site = NestSite.on(each.stand, each.tree, ahead);
+            if (site == null) continue;    // a palm
+            if (best == null || site.open() > best.open()) best = site;
+            if (best.open() >= SEEN || ++tried == TREES) break;
+        }
+        return best == null ? null : best.nest();
     }
-
     private static int square(double metres) { return (int) Math.floor(metres / TreeSquare.Trees.TREES.tile()); }
 }

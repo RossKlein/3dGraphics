@@ -10,6 +10,7 @@ import Ross.Modules.space.Body;
 import Ross.Modules.space.Globe;
 import Ross.Modules.space.SpacePath;
 import Ross.Modules.space.StarMap;
+import Ross.Modules.texture.ColourBlocks;
 import Ross.Modules.tree.V;
 import Ross.Modules.view.Sequence;
 import Ross.textures.TextureLoader;
@@ -17,6 +18,8 @@ import Ross.textures.TextureLoader;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.Map;
 
 import static org.lwjgl.opengl.GL46.*;
 
@@ -35,13 +38,15 @@ public final class SpaceRenderer implements RenderFeature {
     private final Sequence sequence;
     private final StarMap  map;
     private final Body[]   farthestFirst = Body.values();
+    /** The textures that the bodies are painted with. */
+    private final Map<Body, Integer> maps = new EnumMap<>(Body.class);
 
     private SpaceShader    stars, bodies;
     private FullscreenQuad quad;
     private GpuScope       gpu;
-    private int            earth, sky;
+    private int            sky;
 
-    /** @param map of the stars, or null to make some up */
+    /** @param map of the stars, or null for a black sky */
     public SpaceRenderer(Sequence sequence, StarMap map) {
         this.sequence = sequence;
         this.map      = map;
@@ -51,10 +56,9 @@ public final class SpaceRenderer implements RenderFeature {
 
     @Override
     public void init(GpuScope gpu) {
-        stars  = gpu.own(map == null ? SpaceShader.stars() : SpaceShader.starMap(), SpaceShader::exit);
+        stars  = gpu.own(SpaceShader.stars(), SpaceShader::exit);
         bodies = gpu.own(SpaceShader.bodies(), SpaceShader::exit);
         quad   = gpu.own(new FullscreenQuad(), FullscreenQuad::dispose);
-        earth  = gpu.own(glCreateTextures(GL_TEXTURE_2D), id -> glDeleteTextures(id));
         this.gpu = gpu;
     }
 
@@ -78,16 +82,35 @@ public final class SpaceRenderer implements RenderFeature {
         glCompressedTextureSubImage2D(sky, strip.level() - finest, 0, strip.top(), strip.width(), strip.height(), GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT, blocks);
     }
 
-    /** @param map of all of it, from 180 degrees west to 180 east and from the north pole to the south pole. GL thread, once, before the first frame */
-    void showEarth(TextureLoader.Image map) {
-        int levels = 32 - Integer.numberOfLeadingZeros(Math.max(map.width(), map.height()));
+    private int newMap(Body body) {
+        int texture = gpu.own(glCreateTextures(GL_TEXTURE_2D), id -> glDeleteTextures(id));
+        maps.put(body, texture);
+        smooth(texture);
+        return texture;
+    }
+
+    /**
+     * GL thread, once for each body, before the first frame.
+     *
+     * @param map of all of it, from 180 degrees west to 180 east and from the north pole to the south pole
+     */
+    void show(Body body, TextureLoader.Image map) {
+        int texture = newMap(body), levels = 32 - Integer.numberOfLeadingZeros(Math.max(map.width(), map.height()));
         // Read as light, so that it is smoothed as that.
-        glTextureStorage2D(earth, levels, GL_SRGB8, map.width(), map.height());
+        glTextureStorage2D(texture, levels, GL_SRGB8, map.width(), map.height());
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glTextureSubImage2D(earth, 0, 0, 0, map.width(), map.height(), GL_RGB, GL_UNSIGNED_BYTE, map.pixels());
+        glTextureSubImage2D(texture, 0, 0, 0, map.width(), map.height(), GL_RGB, GL_UNSIGNED_BYTE, map.pixels());
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        glGenerateTextureMipmap(earth);
-        smooth(earth);
+        glGenerateTextureMipmap(texture);
+    }
+
+    /** As the other, for large maps. */
+    void show(Body body, ColourBlocks map) {
+        int texture = newMap(body);
+        glTextureStorage2D(texture, map.levels().length, GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM, map.width(), map.height());
+        for (int i = 0; i < map.levels().length; i++) {
+            glCompressedTextureSubImage2D(texture, i, 0, 0, map.width() >> i, map.height() >> i, GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM, map.levels()[i]);
+        }
     }
 
     /** Evenly, as the eye sees it. */
@@ -95,13 +118,15 @@ public final class SpaceRenderer implements RenderFeature {
 
     @Override
     public void draw(RenderFrame frame) {
-        stars.startShader();
-        stars.loadZoom(skyZoom());
-        if (map != null) {
+        if (map == null) {
+            glClearBufferfv(GL_COLOR, 0, new float[] {0, 0, 0, 1});
+        } else {
+            stars.startShader();
+            stars.loadZoom(skyZoom());
             stars.loadGlobe(Globe.SKY);
             glBindTextureUnit(0, sky);
+            quad.draw();
         }
-        quad.draw();
 
         V eye = SpacePath.eye(sequence.shown());
         Arrays.sort(farthestFirst, Comparator.comparingDouble(body -> -body.place().to(eye)));
@@ -111,19 +136,19 @@ public final class SpaceRenderer implements RenderFeature {
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(GL_ALWAYS);
         bodies.startShader();
-        bodies.loadGlobe(Globe.EARTH);
-        glBindTextureUnit(0, earth);
         for (Body body : farthestFirst) {
             V      way  = body.place().minus(eye);
             double away = way.length() / body.radius;
             V      sun  = Body.SUN.place().minus(body.place()).times(1 / body.radius);
+            bodies.loadGlobe(Globe.of(body));
+            glBindTextureUnit(0, maps.get(body));
             if (body != Body.MOON) {
                 glDepthMask(false);
-                bodies.loadBody(way.unit(), away, sun, body, true, body == Body.EARTH);
+                bodies.loadBody(way.unit(), away, sun, body, true);
                 quad.draw();
             }
             glDepthMask(true);
-            bodies.loadBody(way.unit(), away, sun, body, false, body == Body.EARTH);
+            bodies.loadBody(way.unit(), away, sun, body, false);
             quad.draw();
         }
         bodies.stopShader();

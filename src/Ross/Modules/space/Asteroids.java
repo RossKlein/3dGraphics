@@ -6,11 +6,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.SplittableRandom;
 
-/** The field of rocks around Neptune that the opening flies through, and the dust between them. In metres, as {@link SpacePath}. */
+/** The belts of rocks that the opening flies through, between the planets, and the dust between them. In metres, as {@link SpacePath}. */
 public final class Asteroids {
 
     // ---- To tune ----
-    /** How many there are. */
+    /** How many there are in each belt. */
     private static final int    ROCKS = 1000;
     /** Metres that they reach to each side of its way, and above and below it. */
     private static final double WIDE = 2300, HIGH = 1100;
@@ -26,9 +26,10 @@ public final class Asteroids {
     private static final double TUMBLES = 0.5;
 
     /** Metres from the middle of a cloud of dust to where it is about a third as thick, the least and the most. */
-    private static final double DUST_LEAST = 700, DUST_MOST = 1700;
-    /** How many clouds there are. The shader has to know. */
-    public static final int DUST = 14;
+    private static final double DUST_LEAST = 350, DUST_MOST = 1500;
+    /** How many clouds there are in each belt, and in all. The shader has to know. */
+    private static final int DUST_EACH = 20;
+    public static final int DUST = DUST_EACH * SpacePath.BELT_COUNT;
 
     /**
      * One rock.
@@ -54,14 +55,19 @@ public final class Asteroids {
      * @param medium and one of medium size
      */
     public static List<Rock> rocks(double small, double medium) {
-        SplittableRandom random = new SplittableRandom(41);
-        List<V>          way    = new ArrayList<>();
-        for (double at = SpacePath.FIELD_FROM - 1; at <= SpacePath.FIELD_UNTIL + 1; at += 0.005) way.add(SpacePath.eye(at));
         List<Rock> all = new ArrayList<>();
+        for (int belt = 0; belt < SpacePath.BELT_COUNT; belt++) addRocks(belt, small, medium, all);
+        return List.copyOf(all);
+    }
+
+    private static void addRocks(int belt, double small, double medium, List<Rock> all) {
+        SplittableRandom random = new SplittableRandom(41 + belt);
+        List<V>          way    = new ArrayList<>();
+        for (double at = SpacePath.inBelt(belt, 0) - 1; at <= SpacePath.inBelt(belt, 1) + 1; at += 0.005) way.add(SpacePath.eye(at));
         for (int i = 0; i < ROCKS; i++) {
             // One that finds no room is left out.
             for (int tries = 0; tries < 20; tries++) {
-                Rock   rock   = rock(random);
+                Rock   rock   = rock(random, belt);
                 // Of a ball that surely has all of it.
                 double radius = 0.8 * rock.scale * (rock.small ? small : medium);
                 if (!fits(rock.place, radius, way)) continue;
@@ -69,21 +75,20 @@ public final class Asteroids {
                 break;
             }
         }
-        return List.copyOf(all);
     }
 
-    private static Rock rock(SplittableRandom random) {
+    private static Rock rock(SplittableRandom random, int belt) {
         boolean isSmall = random.nextDouble() < SMALL;
         double  scale   = LARGER * (LEAST + ((isSmall ? MOST_SMALL : MOST_MEDIUM) - LEAST) * Math.pow(random.nextDouble(), RARE));
-        V       place   = somewhere(random, 1);
+        V       place   = somewhere(random, belt, 1);
         V       axis    = V.towards(random.nextDouble() * 2 * Math.PI, Math.asin(random.nextDouble() * 2 - 1));
         return new Rock(place, scale, isSmall, random.nextDouble(), axis, random.nextDouble() * 2 * Math.PI, (random.nextDouble() * 2 - 1) * TUMBLES,
                 random.nextDouble());
     }
 
-    /** A place in the field, which is thinner towards its ends and its sides. @param reach share of its width that it may be from the way */
-    private static V somewhere(SplittableRandom random, double reach) {
-        double at    = SpacePath.FIELD_FROM + (SpacePath.FIELD_UNTIL - SpacePath.FIELD_FROM) * (0.65 * random.nextDouble() + 0.35 * random.nextDouble());
+    /** A place in a belt, which is thinner towards its ends and its sides. @param reach share of its width that it may be from the way */
+    private static V somewhere(SplittableRandom random, int belt, double reach) {
+        double at    = SpacePath.inBelt(belt, 0.65 * random.nextDouble() + 0.35 * random.nextDouble());
         V      from  = SpacePath.eye(at), ahead = SpacePath.eye(at + 0.01).minus(from).unit(), right = ahead.cross(V.UP).unit(), up = right.cross(ahead);
         double round = random.nextDouble() * 2 * Math.PI, off = reach * Math.pow(random.nextDouble(), 0.6);
         return from.plus(right, off * WIDE * Math.cos(round)).plus(up, off * HIGH * Math.sin(round));
@@ -99,7 +104,7 @@ public final class Asteroids {
     public static List<Cloud> dust() {
         SplittableRandom random = new SplittableRandom(7);
         List<Cloud>      all    = new ArrayList<>();
-        for (int i = 0; i < DUST; i++) all.add(new Cloud(somewhere(random, 0.8), DUST_LEAST + (DUST_MOST - DUST_LEAST) * random.nextDouble()));
+        for (int i = 0; i < DUST; i++) all.add(new Cloud(somewhere(random, i / DUST_EACH, 0.8), DUST_LEAST + (DUST_MOST - DUST_LEAST) * random.nextDouble()));
         return List.copyOf(all);
     }
 

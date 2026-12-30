@@ -21,7 +21,7 @@ public final class Sequence {
      * While it has to wait for something it does not get to its end: it comes to rest this many seconds before that, over about as many as the
      * second number has.
      */
-    private static final double STOPS = 0.5, SLOWS = 1;
+    private static final double STOPS = 0.3, SLOWS = 0.5;
     /** How much of its pace it gets back in each second once it need not wait any more. */
     private static final double RISES = 2;
 

@@ -17,7 +17,7 @@ import java.util.HexFormat;
 
 /**
  * Gets NASA's picture of the sky and makes the file of it that the game uses, see {@link StarMap}. Run it once on each computer, from the project's
- * folder: by its green arrow, or {@code scripts/fetch-stars.bat}. The game shows made up stars until then.
+ * folder: by its green arrow, or {@code scripts/fetch-stars.bat}. The game has a black sky without stars until then.
  *
  * <p>Argument, if any: the picture, if it is on this computer already. It is left where it is then.
  */

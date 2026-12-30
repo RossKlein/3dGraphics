@@ -75,6 +75,25 @@ public final class JungleTree {
         return tree.wood.get(0);
     }
 
+    /** Of a limb that something is to be put on: metres of its radius at least, how much it may rise or fall to a metre of its length, and metres between two places. */
+    private static final double STURDY = .10, LEVEL = .5, APART = .5;
+
+    /** Places on top of those limbs that are about level and not too thin, in the same tree. */
+    static List<Perch> perches(Spray spray, Growth growth, long seed, Cell cell) {
+        JungleTree  tree = new JungleTree(spray, growth, seed, cell.x(), cell.z(), cell, null);
+        List<Perch> out  = new ArrayList<>();
+        for (Limb limb : tree.limbs) {
+            if (tree.broken.contains(limb)) continue;
+            int steps = (int) Math.max(4, limb.length() / APART);
+            for (int i = 1; i < steps; i++) {
+                double t = i / (double) steps, r = limb.radius(t), rise = limb.direction(t).y();
+                if (r < STURDY || Math.abs(rise) > LEVEL) continue;
+                out.add(new Perch(limb.point(t).plus(V.UP, r / Math.sqrt(1 - rise * rise)), r));
+            }
+        }
+        return out;
+    }
+
     /** @param detail null for {@link #solid} */
     private JungleTree(Spray spray, Growth growth, long seed, double x, double z, Cell cell, Detail detail) {
         this.seed   = seed;

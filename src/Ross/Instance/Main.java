@@ -32,9 +32,10 @@ public class Main {
         //   F5             the stone gallery, also in the pause menu
         //   F11            the grass gallery, also in the pause menu
         //   F12            the opening from its start, which leads into the dive, also in the pause menu; there Space holds it, the arrow keys wind it, R begins anew
-        //   O              the opening from its 14th second, once the land is ready for the dive, for finding faults in how they join
-        //   N              the dive from high above the sea to a tree by the coast of the same world, which stays loaded, also in the pause menu; the keys are
+        //   O              the last 3 s of the opening, once the land is ready for the dive, for finding faults in how they join
+        //   N              the dive from high above the sea into an egg in a nest by the coast of the same world, which stays loaded, also in the pause menu; the keys are
         //                  those of the opening, and F takes over at any time
+        //   B              the nest: 1.2 m across, or a third larger
         //   - / =          time of day, 15 minutes a press
         //   F6             shadows off and on
         //   M              the map: small, large, none

@@ -2,11 +2,8 @@ package Ross.Modules.tree;
 
 import Ross.Modules.made.WorkingMemory;
 import Ross.Modules.texture.ColourPacker;
-import Ross.Modules.texture.ColourTexture;
 import Ross.Modules.texture.Painting;
-import Ross.Modules.texture.Texture;
 
-import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
@@ -40,8 +37,7 @@ public record BarkRecipe(Bark bark) implements TreeTextureRecipe {
             Painting painting = new Painting(2 * TEXELS, Bark.METRES, SEED + bark.ordinal());
             bark.paint(painting);
             if (cancelled.getAsBoolean()) return null;
-            ColourTexture made = ColourPacker.pack(painting, mean(painting), RELIEF, MAX_SLOPE, new float[3]);
-            return new TreeTexture(texture(made, made.colour(), 4), texture(made, made.slope(), 2));
+            return TreeTextureRecipe.of(ColourPacker.pack(painting, mean(painting), RELIEF, MAX_SLOPE, new float[3]));
         });
     }
 
@@ -55,18 +51,5 @@ public record BarkRecipe(Bark bark) implements TreeTextureRecipe {
         }
         int n = p.red.length;
         return Painting.rgb((float) (r / n), (float) (g / n), (float) (b / n));
-    }
-
-    /** With whatever channels there are in the first of four. */
-    private static Texture texture(ColourTexture made, byte[][] levels, int channels) {
-        ByteBuffer[] out = new ByteBuffer[levels.length];
-        for (int level = 0; level < out.length; level++) {
-            int count = levels[level].length / channels;
-            out[level] = ByteBuffer.allocateDirect(count * 4);
-            for (int i = 0; i < count; i++) {
-                for (int c = 0; c < channels; c++) out[level].put(i * 4 + c, levels[level][i * channels + c]);
-            }
-        }
-        return new Texture(made.texels(), made.metres(), made.maxSlope(), made.lowest(), made.highest(), out);
     }
 }

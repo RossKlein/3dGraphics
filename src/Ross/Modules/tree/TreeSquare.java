@@ -52,6 +52,29 @@ public record TreeSquare(SquareKey key, short[] kind, float[] place, int[] look,
 
     public float sin(int i) { return 2 * (look[i * LOOK] >> 16) / 32767f * ((look[i * LOOK + 1] >> 16) / 32767f); }
 
+    /** Where its foot is in the world. */
+    public V foot(int i) {
+        int at = i * PLACE;
+        return new V(key.minX() + place[at], place[at + 1], key.minZ() + place[at + 2]);
+    }
+
+    /** Its own number as the wind has it, 0 to 1. */
+    public double own(int i) { return (look[i * LOOK + NUMBER] & 255) / 255.0; }
+
+    /**
+     * Where something on it is without the wind, metres from its foot, as {@code tree/vertex.glsl} has it. Only for what is well above its roots.
+     *
+     * @param at metres from the foot before it is turned and stretched
+     */
+    public V placed(int i, V at) {
+        double wide = number(i, WIDE), cos = cos(i) * wide, sin = sin(i) * wide, up = at.y() * place[i * PLACE + 3];
+        double straight = number(i, STRAIGHT), bowed = number(i, BEND) * straight * (1 - Math.exp(-up / straight));
+        return new V(cos * at.x() + sin * at.z() + number(i, LEAN_X) * up - number(i, RISE_X) * bowed, up,
+                     -sin * at.x() + cos * at.z() + number(i, LEAN_Z) * up - number(i, RISE_Z) * bowed);
+    }
+
+    private double number(int i, int word) { return Float.intBitsToFloat(look[i * LOOK + word]); }
+
     /** Puts one together. */
     public static final class Builder {
         private final SquareKey key;

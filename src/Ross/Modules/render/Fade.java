@@ -18,7 +18,7 @@ final class Fade {
      * How fast the old picture grows, by this share of its size in each second. That is what the Earth grows by at the end of the opening, so that
      * the camera is not seen to slow down as long as anything is left of it.
      */
-    private static final double GROWS = 4.1;
+    private static final double GROWS = 5.1;
 
     /**
      * Longest step of a frame. The first one of a world takes long and would swallow part of the fade, but the picture has to be as large after it as

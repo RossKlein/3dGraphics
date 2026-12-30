@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
+import java.util.function.Function;
 
 /**
  * Loads images from the classpath in two halves, so that the slow decode can run
@@ -29,6 +30,21 @@ public final class TextureLoader {
      * @param channels components per pixel of the result: 3 (RGB) or 4 (RGBA)
      */
     public static Image decode(String classpathPath, int channels) {
+        return decoded(classpathPath, channels, image -> {
+            // Copied to a garbage-collected buffer: a cancelled load drops the
+            // result without ever freeing it.
+            ByteBuffer pixels = BufferUtils.createByteBuffer(image.pixels.remaining());
+            pixels.put(image.pixels.duplicate()).flip();
+            return new Image(pixels, image.width, image.height, channels);
+        });
+    }
+
+    /**
+     * As {@link #decode}, but without a copy, for large images that something else is made of.
+     *
+     * @param use gets the image, whose pixels are gone once it returns
+     */
+    public static <T> T decoded(String classpathPath, int channels, Function<Image, T> use) {
         ByteBuffer file = readResource(classpathPath);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             IntBuffer w = stack.mallocInt(1);
@@ -40,13 +56,12 @@ public final class TextureLoader {
                 throw new IllegalStateException("STB failed to load [" + classpathPath + "]: "
                         + STBImage.stbi_failure_reason());
             }
-            // Copied to a garbage-collected buffer: a cancelled load drops the
-            // result without ever freeing it.
-            ByteBuffer pixels = BufferUtils.createByteBuffer(decoded.remaining());
-            // A duplicate, because STB is given the address at the buffer's position to free.
-            pixels.put(decoded.duplicate()).flip();
-            STBImage.stbi_image_free(decoded);
-            return new Image(pixels, w.get(0), h.get(0), channels);
+            try {
+                // A duplicate, because STB is given the address at the buffer's position to free.
+                return use.apply(new Image(decoded.duplicate(), w.get(0), h.get(0), channels));
+            } finally {
+                STBImage.stbi_image_free(decoded);
+            }
         } finally {
             MemoryUtil.memFree(file);
         }

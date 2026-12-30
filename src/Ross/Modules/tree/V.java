@@ -1,5 +1,7 @@
 package Ross.Modules.tree;
 
+import Ross.Modules.math.Vec3f;
+
 /** A point or a direction, metres, y up. */
 public record V(double x, double y, double z) {
 
@@ -18,6 +20,8 @@ public record V(double x, double y, double z) {
     public V minus(V o) { return new V(x - o.x, y - o.y, z - o.z); }
 
     public V times(double k) { return new V(k * x, k * y, k * z); }
+
+    public Vec3f toVec3f() { return new Vec3f((float) x, (float) y, (float) z); }
 
     public double dot(V o) { return x * o.x + y * o.y + z * o.z; }
 

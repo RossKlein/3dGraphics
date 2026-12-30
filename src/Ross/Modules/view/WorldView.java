@@ -54,6 +54,7 @@ public final class WorldView {
         }
         double step = Math.max(0, Math.min(MAX_STEP_SECONDS, seconds));
         weather.advance(step);
+        if (controller.led() != null) controller.led().breathe(weather.air());
         camera = controller.move(camera, input, step, obstacles);
         trail  = trail.on(camera.position(), System.nanoTime());
         return new Tick(step, input, camera, centre());
@@ -85,7 +86,7 @@ public final class WorldView {
      * @param landEnds as for {@link #lead}
      */
     public FrameSnapshot preview(Led.Path path, double seconds, Vec3f around, float landEnds, float aspect) {
-        return FrameSnapshot.of(path.at(seconds, camera), around, clock.timeOfDay(), config.withLandEnds(landEnds), aspect, weather.air());
+        return FrameSnapshot.of(path.at(seconds, camera, weather.air()), around, clock.timeOfDay(), config.withLandEnds(landEnds), aspect, weather.air());
     }
 
     /** @param aspect window width / height */
@@ -115,7 +116,7 @@ public final class WorldView {
     public FrameSnapshot look(FrameSnapshot frame, Trail trail, long now, float mouseX, float mouseY) {
         Led led = controller.led();
         if (led != null) {
-            Camera shown = led.show(frame.camera(), now);
+            Camera shown = led.show(frame.camera(), frame.air(), now);
             return frame.from(shown, led.around(shown), config);
         }
         return look(frame, controller.glides() ? trail.at(now) : frame.cameraPos(), mouseX, mouseY);
